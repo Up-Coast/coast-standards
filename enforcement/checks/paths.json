@@ -93,13 +93,15 @@
           "docs/**"
         ],
         "design_bundle": [
-          "design/**"
+          "design/**",
+          "**/design_handoff*/**"
         ],
         "tests": [
           "Tests/**",
           "**/Tests/**",
           "**/*Tests.swift",
-          "**/*UITests/**"
+          "**/*UITests/**",
+          "**/*Tests/**"
         ],
         "ui": [
           "**/Views/**",
@@ -203,13 +205,15 @@
           "docs/**"
         ],
         "design_bundle": [
-          "design/**"
+          "design/**",
+          "**/design_handoff*/**"
         ],
         "tests": [
           "Tests/**",
           "**/Tests/**",
           "**/*Tests.swift",
-          "**/*UITests/**"
+          "**/*UITests/**",
+          "**/*Tests/**"
         ],
         "ui": [
           "**/Views/**",
@@ -322,7 +326,8 @@
           "docs/**"
         ],
         "design_bundle": [
-          "design/**"
+          "design/**",
+          "**/design_handoff*/**"
         ],
         "tests": [
           "**/src/test/**",
@@ -437,7 +442,8 @@
           "docs/**"
         ],
         "design_bundle": [
-          "design/**"
+          "design/**",
+          "**/design_handoff*/**"
         ],
         "tests": [
           "__tests__/**",
@@ -549,7 +555,8 @@
           "docs/**"
         ],
         "design_bundle": [
-          "design/**"
+          "design/**",
+          "**/design_handoff*/**"
         ],
         "tests": [
           "__tests__/**",
@@ -654,7 +661,8 @@
           "docs/**"
         ],
         "design_bundle": [
-          "design/**"
+          "design/**",
+          "**/design_handoff*/**"
         ],
         "tests": [
           "tests/**",

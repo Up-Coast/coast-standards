@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.0.2 — 2026-12-01
+
+The duplicated-code check skips the scanner's non-code path classes, a project's own included.
+
+### Changed
+
+- The duplicated-code check skips exactly what the scanner calls not code: the `tests`, `plans`, `docs`, `generated` and `design_bundle` path classes, with a project's own `.coast/paths.json` merged in. A folder a project marks as plans is no longer counted as code. The test and design globs move from the layout table into those classes (`**/*Tests/**` joins the iOS and macOS test class; `**/design_handoff*/**` joins every design bundle class). `check_rules.py --non-code-globs` prints the list.
+
 ## 2.0.1 — 2026-12-01
 
 Design exports (design/, design_handoff*/) are not counted for duplicated code.

@@ -34,7 +34,8 @@
 #                    (`--exit-code`, jscpd 5.1.2, see enforcement/TOOLCHAIN.md).
 #                    There is no allowance for clones a project already had:
 #                    duplicated code is fixed, never carried. Test code is not
-#                    counted (the layout table's jscpd_ignore lists test paths).
+#                    counted (the scanner's non-code path classes are skipped:
+#                    tests, plans, docs, generated files, design bundles).
 #   gh-ruleset       tool:gh-ruleset — read-only, through `gh api`: the
 #                    default branch carries an active ruleset with
 #                    pull_request, deletion and non_fast_forward rules and
@@ -1044,7 +1045,11 @@ jscpd_seat() {
     echo "FAIL pre-push toolchain:0:jscpd: jscpd is not installed — npm install -g jscpd@5.1.2 (enforcement/TOOLCHAIN.md), or set JSCPD_BIN" >&2
     return 1
   fi
-  ignore=$layout_jscpd_ignore   # the layout table's list, rendered into layout.sh
+  # The layout table's list (dependencies, build output, the layer's own files, data and prose),
+  # then every folder the scanner's path classes call not code: tests, plans, docs, generated
+  # files and design bundles, with the project's own paths.json merged in.
+  non_code=$(python3 "$checks/check_rules.py" --non-code-globs --platform "$platform") || return 1
+  ignore="$layout_jscpd_ignore,$non_code"
   scratch=${TMPDIR:-/tmp}/${layout_temp_prefix}jscpd.$$
   mkdir -p "$scratch"
   # shellcheck disable=SC2086

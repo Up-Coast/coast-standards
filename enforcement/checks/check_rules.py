@@ -941,6 +941,22 @@ def load_tables(platform, paths_override=None, config=None):
     return tables[platform], PathClasses(paths[platform])
 
 
+NON_CODE_CLASSES = ("tests", "plans", "docs", "generated", "design_bundle")
+
+
+def non_code_globs(paths):
+    """The globs of every class that is not the project's code, each anchored anywhere in the tree
+    (``**/``) as jscpd's ``--ignore`` reads it. One definition: the scanner's own path classes, with
+    a project's paths.json merged in, so a folder a project calls plans is never counted as code."""
+    globs = []
+    for name in NON_CODE_CLASSES:
+        for glob in paths.classes.get(name, []):
+            anchored = glob if glob.startswith("**/") else "**/" + glob
+            if anchored not in globs:
+                globs.append(anchored)
+    return globs
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="The rules scanner.")
     parser.add_argument("base", nargs="?")
@@ -958,9 +974,16 @@ def main(argv=None):
     parser.add_argument("--measure", metavar="ID", help="print MEASURE and MEASURE-FILE lines for adopt.py from --log")
     parser.add_argument("--has-baseline", metavar="ID", help="exit 0 when the ratchet baseline carries an entry for ID, else 1")
     parser.add_argument("--per-file", action="store_true", help="with --has-baseline: the entry must carry the per-file map")
+    parser.add_argument("--non-code-globs", action="store_true",
+                        help="print, comma-separated, the globs of the classes that are not the project's code "
+                             "(tests, plans, docs, generated, design bundles) — the jscpd seat skips them")
     parser.add_argument("--today", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
+    if args.non_code_globs:
+        _, paths = load_tables(args.platform, args.paths_override)
+        print(",".join(non_code_globs(paths)))
+        return 0
     modes = [bool(args.staged), bool(args.files), bool(args.tree), bool(args.base), bool(args.ratchet), bool(args.has_baseline), bool(args.measure)]
     counted = args.count is not None or args.log is not None
     if sum(modes) != 1 or (args.base and not args.head) or (args.ratchet and not counted) or (args.measure and not args.log):

@@ -918,8 +918,11 @@ class Adoption:
         if command is None:
             self.say("note", "jscpd", f"jscpd is not installed; install jscpd@{JSCPD_PIN} — the pre-push jscpd seat refuses without it")
             return
+        globs = subprocess.run([sys.executable, os.path.join(CHECKS_DIR, "check_rules.py"), "--non-code-globs",
+                                "--platform", self.platform], cwd=self.project, capture_output=True, text=True).stdout.strip()
+        ignore = ",".join(part for part in (self.layout.jscpd_ignore, globs) if part)
         with tempfile.TemporaryDirectory() as scratch:
-            done = subprocess.run([*command, ".", "--min-tokens", JSCPD_MIN_TOKENS, "--ignore", self.layout.jscpd_ignore,
+            done = subprocess.run([*command, ".", "--min-tokens", JSCPD_MIN_TOKENS, "--ignore", ignore,
                                    "--reporters", "json", "--output", scratch, "--silent"],
                                   cwd=self.project, capture_output=True, text=True)
             report = os.path.join(scratch, "jscpd-report.json")

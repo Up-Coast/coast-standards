@@ -1284,6 +1284,11 @@ class HookTests(unittest.TestCase):
         self.project.write("Tests/AppTests/TwoTests.swift", test_body.replace("check(", "checkAgain("))
         code, out = self.project.hook("pre-push", "--seat", "jscpd", env=env)
         self.assertEqual(code, 0, out)
+        # Nor is a copy in a plans folder or a design hand-off export: the scanner's non-code classes.
+        self.project.write("plans/sketch/Copy.swift", test_body)
+        self.project.write("design_handoff_app/support/Copy.swift", test_body)
+        code, out = self.project.hook("pre-push", "--seat", "jscpd", env=env)
+        self.assertEqual(code, 0, out)
         # A repeated block in a plan or a note is not duplicated code: not a clone.
         self.project.write("docs/plan.md", "## Steps\n" + "\n".join(f"- step {i}: compute the value, add it to the total, log it" for i in range(20)) + "\n")
         self.project.write("docs/notes.md", "## Steps again\n" + "\n".join(f"- step {i}: compute the value, add it to the total, log it" for i in range(20)) + "\n")
