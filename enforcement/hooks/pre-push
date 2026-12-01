@@ -30,11 +30,11 @@
 #                    doc-comments built-in); this seat prints the whole-tree
 #                    count as an advisory — a legacy tree's debt is not a
 #                    rewrite day nobody sanctioned (decision 2)
-#   jscpd            tool:jscpd — duplicated code; refuses NEW clones against
-#                    the committed baseline, the state dir's jscpd-baseline.json
-#                    (`--baseline … --fail-on-new-clones`, jscpd 5.1.2, see
-#                    enforcement/TOOLCHAIN.md); past the baseline's deadline
-#                    any clone refuses (`--exit-code`, decision 2)
+#   jscpd            tool:jscpd — duplicated code; ANY clone outside tests refuses
+#                    (`--exit-code`, jscpd 5.1.2, see enforcement/TOOLCHAIN.md).
+#                    There is no allowance for clones a project already had:
+#                    duplicated code is fixed, never carried. Test code is not
+#                    counted (the layout table's jscpd_ignore lists test paths).
 #   gh-ruleset       tool:gh-ruleset — read-only, through `gh api`: the
 #                    default branch carries an active ruleset with
 #                    pull_request, deletion and non_fast_forward rules and
@@ -1044,62 +1044,36 @@ jscpd_seat() {
     echo "FAIL pre-push toolchain:0:jscpd: jscpd is not installed — npm install -g jscpd@5.1.2 (enforcement/TOOLCHAIN.md), or set JSCPD_BIN" >&2
     return 1
   fi
-  baseline=$state/jscpd-baseline.json
-  if [ ! -f "$baseline" ]; then
-    echo "FAIL pre-push $baseline:0:jscpd: no clone baseline — run enforcement/adopt.py with jscpd installed to write it" >&2
-    return 1
-  fi
-  verdict=$(python3 -c '
-import datetime, json, sys
-data = json.load(open(sys.argv[1]))
-if data.get("clones") is None:
-    print("unwritten"); sys.exit(0)
-deadline = data.get("deadline") or ""
-try:
-    past = datetime.date.fromisoformat(deadline) < datetime.date.today()
-except ValueError:
-    print("baddate"); sys.exit(0)
-print("past" if past else "open")
-' "$baseline")
-  case "$verdict" in
-    unwritten)
-      echo "FAIL pre-push $baseline:0:jscpd: the clone baseline was never written (jscpd was missing when adopt.py ran) — install jscpd and re-run adopt.py" >&2
-      return 1 ;;
-    baddate)
-      echo "FAIL pre-push $baseline:0:jscpd: the baseline deadline is not a date (YYYY-MM-DD)" >&2
-      return 1 ;;
-  esac
-  ignore=$layout_jscpd_ignore   # the layout table's list, rendered into layout.sh (adopt.py measures with the same one)
+  ignore=$layout_jscpd_ignore   # the layout table's list, rendered into layout.sh
   scratch=${TMPDIR:-/tmp}/${layout_temp_prefix}jscpd.$$
   mkdir -p "$scratch"
-  if [ "$verdict" = past ]; then
-    printf 'jscpd: the baseline deadline has passed — every clone now refuses (decision 2)\n'
-    # shellcheck disable=SC2086
-    $bin . --min-tokens 50 --ignore "$ignore" --reporters json --output "$scratch" --exit-code --silent
-    status=$?
-  else
-    # shellcheck disable=SC2086
-    $bin . --min-tokens 50 --ignore "$ignore" --baseline "$baseline" --fail-on-new-clones --reporters json --output "$scratch" --silent
-    status=$?
-  fi
-  if [ $status -ne 0 ]; then
-    echo "FAIL pre-push $baseline:0:jscpd: new duplicated code (jscpd found clones not in the baseline) — extract the shared piece; the count may only fall [DRY-5]" >&2
+  # shellcheck disable=SC2086
+  $bin . --min-tokens 50 --ignore "$ignore" --reporters json --output "$scratch" --silent >/dev/null 2>&1
+  if [ ! -f "$scratch/jscpd-report.json" ]; then
+    echo "FAIL pre-push toolchain:0:jscpd: jscpd wrote no report" >&2
     rm -rf "$scratch"
     return 1
   fi
   python3 -c '
 import json, sys
-report = json.load(open(sys.argv[1]))["statistics"]["total"]["clones"]
-base = json.load(open(sys.argv[2])).get("clones")
-if isinstance(base, int) and report < base:
-    print(f"jscpd: {report} clones in the tree, below the baseline of {base} — lower it: adopt.py <project> --lower-baselines (the deadline does not move; an agent may run it)")
-else:
-    print(f"jscpd: {report} clones in the tree, none new against the baseline of {base}")
-' "$scratch/jscpd-report.json" "$baseline"
+report = json.load(open(sys.argv[1]))
+clones = report["duplicates"]
+if not clones:
+    print("jscpd: no duplicated code")
+    sys.exit(0)
+for clone in clones:
+    a, b = clone["firstFile"], clone["secondFile"]
+    where = "%s:%s" % (a["name"], a["start"])
+    words = "lines %s-%s repeat %s lines %s-%s" % (a["start"], a["end"], b["name"], b["start"], b["end"])
+    print("FAIL pre-push %s:jscpd: duplicated code — %s; extract the shared piece [DRY-5]" % (where, words), file=sys.stderr)
+print(f"jscpd: {len(clones)} duplicated block(s) — every one refuses; fix them, never carry them", file=sys.stderr)
+sys.exit(1)
+' "$scratch/jscpd-report.json"
+  status=$?
   rm -rf "$scratch"
-  return 0
+  return $status
 }
-wants jscpd && scoped jscpd && run "jscpd (no new clones)" jscpd_seat
+wants jscpd && scoped jscpd && run "jscpd (no duplicated code)" jscpd_seat
 
 # ------------------------------------------------------------------ gh-ruleset: main is protected
 gh_ruleset_seat() {

@@ -62,12 +62,11 @@ the founder's decision, recorded.
   ``tests-missing`` 1 for a project with no test target at all — the rule is "zero NEW warnings", so a
   repository that already carries some ratchets them down instead of being
   refused wholesale; a count of zero writes nothing and the seat stays
-  strict); ``.coast/jscpd-baseline.json`` from jscpd's
-  own ``--update-baseline`` fingerprints plus the clone count — or
-  ``"clones": null`` with a note when jscpd is not installed. On a re-run a
+  strict). Duplicated code has no baseline: adopt.py reports how many clones
+  the tree has outside tests, and the push refuses every one. On a re-run a
   count that fell is lowered (dates kept); a count that rose is left as it
   is and reported — nothing here raises a baseline. ``--lower-baselines``
-  writes ONLY these two files from the tree as it stands (the project's own
+  writes ONLY the ratchet baseline from the tree as it stands (the project's own
   installed checks measure it) and installs nothing: it is the answer to a
   push refused for a count that fell, and an agent may run it, because a
   baseline can only tighten under it — the deadline and every other governing
@@ -175,7 +174,7 @@ SEATS = (
     ("lint", "the platform's linter with the shipped config"), ("format", "the formatter in check mode"),
     ("rules-scan", "the rules scanner on what is pushed and on the tree"),
     ("doc-comments", "the whole-tree doc-comment count (advisory)"),
-    ("jscpd", "no new duplicated code"), ("gh-ruleset", "the default branch is protected"),
+    ("jscpd", "no duplicated code"), ("gh-ruleset", "the default branch is protected"),
 )
 JSCPD_PIN = "5.1.2"
 JSCPD_MIN_TOKENS = "50"
@@ -850,12 +849,12 @@ class Adoption:
         return score
 
     def lower_baselines(self):
-        """Only the two baselines, from the tree as it stands: a count that fell is lowered, one that rose is
+        """Only the ratchet baseline, from the tree as it stands: a count that fell is lowered, one that rose is
         left and reported, and nothing is installed. The project's own installed scanner does the measuring, so the
         number written is the number the next push judges — not a newer standards checkout's."""
         clean_git_env()
         self.write_ratchet_baseline(scanner=self.path(os.path.join(self.layout["checks_dir"], "check_rules.py")))
-        self.write_jscpd_baseline()
+        self.report_clones()
 
     def write_ratchet_baseline(self, scanner=None):
         if scanner is None or not os.path.isfile(scanner):
@@ -906,44 +905,30 @@ class Adoption:
             return ["npx", "--no-install", "jscpd"]
         return None
 
-    def write_jscpd_baseline(self):
+    def report_clones(self):
+        """Duplicated code has no allowance (DRY-5): the push refuses every clone outside tests, so this
+        only measures and says how many there are to fix. A clone baseline from an earlier release is
+        removed: nothing reads it any more, and keeping it would suggest clones may be carried."""
         relative = self.state("jscpd-baseline.json")
-        existing = self.load_json(relative)
-        deadline = (self.today + _dt.timedelta(days=self.config["ratchet_days"])).isoformat()
+        if os.path.isfile(self.path(relative)):
+            self.say("would remove" if self.dry_run else "removed", relative, "duplicated code has no allowance any more")
+            if not self.dry_run:
+                os.remove(self.path(relative))
         command = self.find_jscpd()
         if command is None:
-            if existing is None:
-                self.put_json(relative, {"version": 1, "fingerprints": {}, "clones": None,
-                                         "note": f"jscpd was not installed when adopt.py ran; install jscpd@{JSCPD_PIN} and re-run adopt.py — the pre-push jscpd seat refuses until this is written",
-                                         "written": self.today.isoformat(), "by": self.by, "deadline": deadline, "moves": []})
-            else:
-                self.say("note", relative, "jscpd is not installed; the clone baseline was not refreshed")
+            self.say("note", "jscpd", f"jscpd is not installed; install jscpd@{JSCPD_PIN} — the pre-push jscpd seat refuses without it")
             return
         with tempfile.TemporaryDirectory() as scratch:
-            scratch_baseline = os.path.join(scratch, "baseline.json")
             done = subprocess.run([*command, ".", "--min-tokens", JSCPD_MIN_TOKENS, "--ignore", self.layout.jscpd_ignore,
-                                   "--baseline", scratch_baseline, "--update-baseline",
                                    "--reporters", "json", "--output", scratch, "--silent"],
                                   cwd=self.project, capture_output=True, text=True)
             report = os.path.join(scratch, "jscpd-report.json")
-            if done.returncode != 0 or not os.path.isfile(report) or not os.path.isfile(scratch_baseline):
-                self.say("note", relative, f"jscpd did not produce a report: {done.stderr.strip() or done.stdout.strip()[:200]}")
+            if not os.path.isfile(report):
+                self.say("note", "jscpd", f"jscpd did not produce a report: {done.stderr.strip() or done.stdout.strip()[:200]}")
                 return
             clones = json.loads(read_bytes(report))["statistics"]["total"]["clones"]
-            fingerprints = json.loads(read_bytes(scratch_baseline)).get("fingerprints", {})
-        if existing is None or existing.get("clones") is None:
-            data = {"version": 1, "fingerprints": fingerprints, "clones": clones, "written": self.today.isoformat(),
-                    "by": self.by, "deadline": deadline, "moves": [],
-                    "_comment": f"jscpd {JSCPD_PIN} clone baseline (enforcement/README.md decision 2): the pre-push seat refuses clones absent from these fingerprints; the count may only fall; past the deadline any clone refuses."}
-        elif clones < existing.get("clones", 0):
-            self.say("note", relative, f"clones fell {existing.get('clones')} → {clones}; lowered (deadline {existing.get('deadline')} stays)")
-            data = dict(existing, fingerprints=fingerprints, clones=clones)
-        elif clones > existing.get("clones", 0):
-            self.say("note", relative, f"{clones} clones in the tree, above the baseline of {existing.get('clones')} — NOT raised; the push refuses the new ones")
-            data = existing
-        else:
-            data = existing
-        self.put_json(relative, data)
+        if clones:
+            self.say("note", "jscpd", f"{clones} duplicated block(s) outside tests — the push to the default branch refuses every one until they are fixed")
 
     def set_hooks_path(self):
         hooks = self.layout["hooks_dir"]
@@ -1046,7 +1031,7 @@ class Adoption:
         self.install_claude_md()
         self.bind_theme()
         self.write_ratchet_baseline()
-        self.write_jscpd_baseline()
+        self.report_clones()
         if self.seeds or os.path.isfile(self.path(self.state("seeds.json"))):
             self.put_json(self.state("seeds.json"), dict(sorted(self.seeds.items())))
         self.set_hooks_path()
@@ -1137,7 +1122,7 @@ def main(argv=None):
                         help="install from a published release of the standards (e.g. 1.2.0, or 'latest') fetched into "
                              f"{CACHE_DIR} instead of from this copy; the way to adopt or upgrade without a clone")
     parser.add_argument("--lower-baselines", action="store_true",
-                        help="write only the ratchet and jscpd baselines from the tree as it stands: a count that fell is "
+                        help="write only the ratchet baseline from the tree as it stands: a count that fell is "
                              "lowered, one that rose is left and reported, nothing is installed. The answer to a push refused "
                              "for a count that fell; an agent may run it (it can only tighten)")
     parser.add_argument("--measure-tools", nargs="?", const="build,format,lint,tests", metavar="SEATS",
@@ -1191,7 +1176,7 @@ def main(argv=None):
     first_adoption = not os.path.isfile(platform_file)
     config = build_config(project, args, first_adoption)
     if args.lower_baselines and (args.init or args.measure_tools or args.secret_scan):
-        print("adopt.py: --lower-baselines writes the two baselines and nothing else — it takes no other switch")
+        print("adopt.py: --lower-baselines writes the ratchet baseline and nothing else — it takes no other switch")
         return 2
     adoption = Adoption(project, platform, args.dry_run, by, today, args.jscpd_bin, args.secret_scan,
                         "" if args.lower_baselines else args.measure_tools, layout, config)

@@ -11,7 +11,7 @@ Every setting you can change, and where it lives. The installer creates all of t
 | `.coast/paths.json` | Which of your files are which | [Paths file](#paths-file) |
 | `.coast/xcode-scheme` | The Xcode scheme to build | [Other project files](#other-project-files) |
 | `.coast/module-kinds.json` | Swift module layering | [Other project files](#other-project-files) |
-| `.coast/ratchet-baseline.json`, `.coast/jscpd-baseline.json` | Baseline counts | [Baselines](#baselines) |
+| `.coast/ratchet-baseline.json` | Baseline counts | [Baselines](#baselines) |
 | `.coast/standards-version` | The release your project carries | [Versions and releases](#versions-and-releases) |
 
 `.coast/config.json` and `.coast/rules-exceptions.json` define what is enforced. AI agents are refused when they try to edit them, so only a person changes them.
@@ -257,7 +257,6 @@ A baseline is a count of problems the project already had when it installed the 
 | File | What it holds |
 |---|---|
 | `.coast/ratchet-baseline.json` | Scanner counts and tool counts (build warnings, linter and formatter findings, a missing test target). Each has a date, a deadline and, for tools, a per-file map. |
-| `.coast/jscpd-baseline.json` | The duplicated-code count. |
 
 - Do not edit the counts by hand.
 - To lower a count that fell, run the installer with `--lower-baselines` (or run a normal install again).

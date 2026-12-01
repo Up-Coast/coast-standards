@@ -98,7 +98,7 @@ An agent holds two short files on every task: [`00-priority-rules.md`](rules/00-
 | `.githooks/` | Three git hooks: `pre-commit`, `commit-msg` and `pre-push`. The installer sets `core.hooksPath` to this folder. |
 | `.coast/hooks/claude-hook.py` and `.claude/settings.json` | The Claude Code session hooks (guard-rails for AI agents). |
 | `.coast/config.json` | Your settings. See [Customize](#customize). |
-| `.coast/ratchet-baseline.json` and `.coast/jscpd-baseline.json` | The baselines: counts of problems the project already had. |
+| `.coast/ratchet-baseline.json` | The baselines: counts of problems the project already had. Duplicated code has none: every copy refuses. |
 | `.coast/standards-version` | The release your project carries. |
 | `docs/domain-rules.md` | Your project's copy of the rules for its platform. Only added when the file does not exist. |
 | Linter and formatter configs | For example `.swiftlint.yml` or `eslint.config.mjs`. Only added when you do not have one. |

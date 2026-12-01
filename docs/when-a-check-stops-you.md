@@ -46,7 +46,7 @@ Below, `.coast/` is your project's checks folder and `<standards>` is your copy 
    python3 <standards>/enforcement/adopt.py <project> --lower-baselines
    ```
 
-   This only rewrites `.coast/ratchet-baseline.json` and `.coast/jscpd-baseline.json`. It only lowers counts and never moves a deadline. An AI agent may run it itself.
+   This only rewrites `.coast/ratchet-baseline.json`. It only lowers counts and never moves a deadline. An AI agent may run it itself.
 2. Commit the updated baseline file together with your change.
 3. Push again.
 

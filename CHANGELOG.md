@@ -4,6 +4,15 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.0.0 — 2026-12-01
+
+Duplicated code has no allowance: every copy outside tests refuses the push; test code is not counted.
+
+### Changed
+
+- **Duplicated code has no allowance.** The pre-push `jscpd` seat refuses every duplicated block outside tests, and lists each one. There is no clone baseline and no deadline: a project that already has copies fixes them before its next push to the default branch. `adopt.py` reports the count and removes `.coast/jscpd-baseline.json`; `--lower-baselines` writes only the ratchet baseline.
+- **Test code is not counted for duplication.** The layout table's `jscpd_ignore` lists test paths (`Tests/`, `tests/`, `test/`, `*Tests/`, `androidTest/`, `__tests__/`, `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`).
+
 ## 1.21.1 — 2026-12-01
 
 test-criterion-tag skips sample tests written inside quoted literals.

@@ -106,7 +106,7 @@ A first adoption:
 4. Writes linter configs and `docs/domain-rules.md` if missing.
 5. Records the theme file in `.coast/paths.json`.
 6. Measures existing problems and writes `.coast/ratchet-baseline.json`, with a deadline `ratchet_days` (default 90) away.
-7. Writes `.coast/jscpd-baseline.json`.
+7. Reports how many duplicated blocks the tree has outside tests (the push refuses every one), and removes a `.coast/jscpd-baseline.json` an earlier release wrote.
 8. Rewrites the marked block in `CLAUDE.md`.
 9. Sets `core.hooksPath` to `.githooks`, remembering any previous hooks path.
 10. Scans tracked files for secrets, and exits 1 if it finds any.
@@ -466,7 +466,7 @@ Then the checks run in this order, and any failure stops the push:
 | `format` | `swift-format lint --strict` (or ratchet) | `ktlint` | `prettier --check .` | `ruff format --check .` |
 | `rules-scan` | the scanner on the pushed lines, then `--tree` once | same | same | same |
 | `doc-comments` | whole-tree count, advisory | same | same | same |
-| `jscpd` | `jscpd . --min-tokens 50 --baseline .coast/jscpd-baseline.json --fail-on-new-clones` | same | same | same |
+| `jscpd` | `jscpd . --min-tokens 50` (any clone refuses; test paths are ignored) | same | same | same |
 | `gh-ruleset` | read-only `gh api` check that the default branch has an active ruleset with `pull_request`, `deletion`, `non_fast_forward` and no bypass | same | same | same |
 
 - **Time limit.** Test runs are stopped after `tests_deadline_seconds` (default 900), and the push is refused with a message saying a test is hanging.
@@ -586,7 +586,7 @@ Without `--platform`, the installer reads `.coast/platform`, or else:
 | `.coast/platform`, `.coast/standards-version` | governing | The platform, and the adopted release. |
 | `.coast/seeds.json`, `.coast/installed.json` | governing | Seed hashes, and the files the last run installed (so later runs remove stale ones). |
 | `.coast/paths.json` | governing; written once | Path-class overrides. |
-| `.coast/ratchet-baseline.json`, `.coast/jscpd-baseline.json` | governing | Baselines. |
+| `.coast/ratchet-baseline.json` | governing | Baselines. |
 | `.coast/previous-hooks-path` | governing | The previous hooks path. |
 | `.coast/rules-exceptions.json`, `.coast/module-kinds.json` | governing; written by a person | Exceptions, and module layers. |
 | `.coast/xcode-scheme` | optional; written by a person | The Xcode scheme to build. |

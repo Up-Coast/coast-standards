@@ -44,7 +44,7 @@ The pre-push hook runs:
 - the linter and the formatter
 - the scanner, on everything added since the remote and on the whole tree
 - the whole-tree doc-comment count (advisory only)
-- jscpd: no new duplicated code compared with `{{STATE_DIR}}/jscpd-baseline.json`
+- jscpd: no duplicated code outside tests, ever (there is no allowance for existing copies)
 - the protected-main ruleset check
 
 What runs depends on what the push changed:
@@ -65,7 +65,7 @@ Each baseline has a deadline. After its deadline, the check blocks.
 
 **When a count FELL,** the push is refused until the baseline is lowered. Record it yourself:
 
-1. Run `adopt.py <project> --lower-baselines` from the standards repo. It writes only the two baselines (`ratchet-baseline.json` and `jscpd-baseline.json`) and only ever lowers a count.
+1. Run `adopt.py <project> --lower-baselines` from the standards repo. It writes only `ratchet-baseline.json` and only ever lowers a count.
 2. Commit the baseline file together with your change.
 
 Do not hand this to a person. Raising a count or moving a deadline is a person's decision.

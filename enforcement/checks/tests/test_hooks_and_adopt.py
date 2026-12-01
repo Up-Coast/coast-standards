@@ -1271,15 +1271,19 @@ class HookTests(unittest.TestCase):
         if jscpd is None:
             self.fail("jscpd is not installed; the pre-push seat cannot be proven — npm install -g jscpd@5.1.2, or set JSCPD_BIN")
         env = clean_env(JSCPD_BIN=jscpd)
-        # The baseline adopt.py wrote holds no clones; the seat passes on the clean tree.
+        # Criterion DRY-5: there is no clone baseline; the seat passes on the clean tree.
         code, out = self.project.adopt("--jscpd-bin", jscpd)
         self.assertEqual(code, 0, out)
-        baseline = json.loads(self.project.read(".coast/jscpd-baseline.json"))
-        self.assertEqual(baseline["clones"], 0)
-        self.assertEqual(baseline["deadline"], "2026-12-03")
+        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".coast/jscpd-baseline.json")))
         code, out = self.project.hook("pre-push", "--seat", "jscpd", env=env)
         self.assertEqual(code, 0, out)
-        self.assertIn("gate: jscpd (no new clones)", out)
+        self.assertIn("gate: jscpd (no duplicated code)", out)
+        # Duplication in test code is not counted (the owner's decision): a copied test block passes.
+        test_body = "import XCTest\nfunc check(input: Int) -> Int {\n    var total = 0\n" + BLOCK + "    return total\n}\n"
+        self.project.write("Tests/AppTests/OneTests.swift", test_body)
+        self.project.write("Tests/AppTests/TwoTests.swift", test_body.replace("check(", "checkAgain("))
+        code, out = self.project.hook("pre-push", "--seat", "jscpd", env=env)
+        self.assertEqual(code, 0, out)
         # A repeated block in a plan or a note is not duplicated code: not a clone.
         self.project.write("docs/plan.md", "## Steps\n" + "\n".join(f"- step {i}: compute the value, add it to the total, log it" for i in range(20)) + "\n")
         self.project.write("docs/notes.md", "## Steps again\n" + "\n".join(f"- step {i}: compute the value, add it to the total, log it" for i in range(20)) + "\n")
@@ -1290,7 +1294,8 @@ class HookTests(unittest.TestCase):
         code, out = self.project.hook("pre-push", "--seat", "jscpd", env=env)
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL pre-push", out)
-        self.assertIn(":jscpd:", out)
+        self.assertIn(":jscpd: duplicated code", out)
+        self.assertIn("Two.swift", out)
         self.assertIn("the push was refused", out)
 
     def test_the_first_push_after_adoption_holds_only_lines_from_the_adoption_on(self):

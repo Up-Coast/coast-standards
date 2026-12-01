@@ -24,31 +24,13 @@ Descriptions are quoted from `jscpd --help` of the pinned binary. `docs/rust.md`
 
 | Flag | What the tool says | How the hook uses it |
 |---|---|---|
-| `--baseline <FILE>` | *"Path to a clone baseline file (e.g. .jscpd-baseline.json): clones whose fingerprint is absent from it are reported as new"* | Points at `.coast/jscpd-baseline.json`. |
-| `--fail-on-new-clones [<N>]` | *"Exit 1 when more than N new clones are found (default N: 0; requires --baseline or --baseline-from-ref)"* | Refuses any duplicated code not already in the baseline. |
-| `--update-baseline` | *"Rewrite the baseline file from the current run, creating it if missing, and print added/removed fingerprint counts (requires --baseline)"* | `adopt.py` runs it on a scratch copy, then merges the fingerprints into the project's baseline. A direct rewrite would drop every key except `version` and `fingerprints`. |
-| `--baseline-from-ref <REF>` | *"Compare against an ephemeral baseline built from a git ref's tree (e.g. origin/main)"* | Not used. The committed baseline is needed because it carries the deadline. |
-| `--exit-code [<EXIT_CODE>]` | *"Exit with code if duplicates found (default code: 1)"* | Used after the baseline's deadline has passed: any duplicated code is refused. |
 | `--min-tokens <MIN_TOKENS>` | *"Minimum number of tokens to consider a duplicate"* | 50, the README default and the value in the design (enforcement/README.md §5.3). |
-| `--reporters json` with `--output <OUTPUT>` | The JSON report | `statistics.total.clones` gives the clone count the baseline is compared with. |
-| `--ignore <IGNORE>` | *"File-level glob patterns to ignore, e.g. "**/node_modules/**" (comma-separated)"* | Skips the folders in the `jscpd_ignore` list in `enforcement/checks/layout.json` (dependencies, build output, the installed checks). |
+| `--reporters json` with `--output <OUTPUT>` | The JSON report | `duplicates` lists every clone; the hook refuses when it is not empty and names each pair of places. There is no baseline: duplicated code is never carried (2.0.0). |
+| `--ignore <IGNORE>` | *"File-level glob patterns to ignore, e.g. "**/node_modules/**" (comma-separated)"* | Skips the folders in the `jscpd_ignore` list in `enforcement/checks/layout.json` (dependencies, build output, the installed checks, and test code, which is not counted for duplication). |
 | `--silent` | *"Do not write detection progress and result to console"* | Keeps the hook output short. |
 
 jscpd respects `.gitignore` by default. `--no-gitignore` turns that off; the hook never uses it.
 
-### The baseline file
-
-jscpd reads this shape (checked by running it):
-
-```text
-{"version": 1, "fingerprints": {"<hash>": 1, …}}
-```
-
-jscpd ignores extra top-level keys when reading. So `.coast/jscpd-baseline.json` can also hold the baseline fields the hook needs: `clones`, `written`, `by`, `deadline` and `moves`. A baseline is a count of existing problems that may only go down.
-
 ### Tested behaviour
 
-Tested with the pinned binary on 2026-09-04:
-
-- A tree with one copied block, and a baseline that contains that block, passes `--fail-on-new-clones` (exit 0).
-- A second copy is reported as `[NEW]` and refused (exit 1, *"ERROR: jscpd found 1 new clones not in the baseline (allowed: 0)"*).
+`tests/test_hooks_and_adopt.py` proves it with the pinned binary: a clean tree passes, a copied block in the code is refused and named, and the same copied block in test files passes.

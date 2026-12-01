@@ -455,7 +455,7 @@ Per-platform patterns live in `rules_signatures.json`. This table summarises the
 
 | Rule | Check |
 |---|---|
-| 00 §1 duplicated logic, 02 DRY, PAY-3 recomputation | `tool:jscpd`: `jscpd . --min-tokens 50 --baseline .coast/jscpd-baseline.json --fail-on-new-clones` in the pre-push hook. After the baseline's deadline it runs with `--exit-code`, so any clone refuses. |
+| 00 §1 duplicated logic, 02 DRY, PAY-3 recomputation | `tool:jscpd`: `jscpd . --min-tokens 50` in the pre-push hook. Any clone outside tests refuses; there is no baseline (2.0.0). |
 | 00 §4 data never in version control, 07 secret scan before first push | `scan:secret-literal` on every push; a full scan of tracked files at first adoption (`adopt.py`). |
 | 07 protected main | `tool:gh-ruleset`: read-only through `gh api`. Requires an active ruleset on the default branch with `pull_request`, `deletion`, `non_fast_forward` and no bypass actors. Prints a note when `gh` is absent or offline. |
 | 02 zero new warnings, C-4 | `tool:warnings-as-errors`: build with warnings as errors (`-warnings-as-errors`, `allWarningsAsErrors`, `tsc` errors), or the tool ratchet (section 4.2). |

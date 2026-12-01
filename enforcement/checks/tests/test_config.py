@@ -178,7 +178,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("gate: jscpd OFF (config)", out)
         self.assertIn("gate: lint OFF (config)", out)
-        self.assertNotIn("gate: jscpd (no new clones)", out)
+        self.assertNotIn("gate: jscpd (no duplicated code)", out)
         self.assertNotIn("swiftlint", out)
 
     def test_an_off_linter_is_skipped_by_its_seat_and_not_seeded(self):

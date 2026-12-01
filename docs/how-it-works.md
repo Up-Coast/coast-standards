@@ -65,7 +65,7 @@ A baseline is a count of existing problems that may only go down. The installer 
 - After the deadline, the count must be zero.
 - Only a person can move a deadline.
 
-Baselines live in `.coast/ratchet-baseline.json` and `.coast/jscpd-baseline.json`.
+Baselines live in `.coast/ratchet-baseline.json`. Duplicated code has no baseline: the push refuses every copy outside tests.
 
 Tool baselines (warnings, linter, formatter) can also store a count per file. With those, a scoped push is judged only on the files it rebuilt or linted. Without them, that check runs on the whole project, and the hook tells you which re-measure (`adopt.py --measure-tools`) enables the scoped run.
 

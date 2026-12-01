@@ -58,7 +58,7 @@ What it adds:
 | `.githooks/` | The git hooks (`pre-commit`, `commit-msg`, `pre-push`) |
 | `.coast/hooks/`, `.claude/settings.json` | Guard-rails for AI coding agents |
 | `.coast/config.json` | Your settings (see [Options](options.md)) |
-| `.coast/ratchet-baseline.json`, `.coast/jscpd-baseline.json` | Baselines (see below) |
+| `.coast/ratchet-baseline.json` | Baselines (see below) |
 | `.coast/standards-version` | The installed version |
 | `docs/domain-rules.md` | The rules for your platform, if you had no copy |
 | Linter config | For your platform, if you had none |
