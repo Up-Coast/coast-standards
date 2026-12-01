@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.0.1 — 2026-12-01
+
+Design exports (design/, design_handoff*/) are not counted for duplicated code.
+
+### Changed
+
+- Design exports are not counted for duplicated code: `design/` (the folder the scanner already treats as a design bundle) and `design_handoff*/` folders, which a design tool exports with its own copy of its support scripts in each one. They are drawings handed to the developer, not the project's code.
+
 ## 2.0.0 — 2026-12-01
 
 Duplicated code has no allowance: every copy outside tests refuses the push; test code is not counted.

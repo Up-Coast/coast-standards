@@ -19,6 +19,7 @@
     "**/*.md", "**/*.markdown", "**/*.txt", "**/*.json", "**/*.jsonl", "**/*.yml", "**/*.yaml", "**/*.toml",
     "**/*.html", "**/*.svg", "**/*.xml", "**/*.plist", "**/*.strings", "**/*.xcstrings", "**/*.stringsdict",
     "**/Tests/**", "**/tests/**", "**/test/**", "**/*Tests/**", "**/*UITests/**", "**/androidTest/**",
-    "**/__tests__/**", "**/*.test.*", "**/*.spec.*", "**/test_*.py", "**/*_test.py"
+    "**/__tests__/**", "**/*.test.*", "**/*.spec.*", "**/test_*.py", "**/*_test.py",
+    "design/**", "**/design_handoff*/**"
   ]
 }
