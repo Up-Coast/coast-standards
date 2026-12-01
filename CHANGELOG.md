@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 1.20.1 — 2026-11-30
+
+The pre-push build seat works again for Xcode projects with a build-warnings baseline.
+
+### Fixed
+
+- The pre-push build seat for Xcode projects with a build-warnings baseline works again. It passed a word where the warnings check expects a file, so every push from such a project was refused with "No such file or directory: 'count_warnings'".
+
 ## 1.20.0 — 2026-11-11
 
 A refused push ends with what failed and keeps its whole output; a retry runs only the failed tests

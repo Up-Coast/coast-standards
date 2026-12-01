@@ -19,6 +19,7 @@ import io
 import datetime as _dt
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1367,6 +1368,17 @@ class HookTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("gate: rules-scan (tree + ratchets)", out)
         self.assertIn("PASS rules", out)
+
+    def test_every_ratcheted_run_passes_a_listing_variable_or_nothing_as_measured(self):
+        # Criterion: a bare word in the measured slot is read as a file path, and the
+        # Xcode build seat failed every push with "No such file or directory: 'count_warnings'".
+        with open(os.path.join(ENFORCEMENT_DIR, "hooks", "pre-push")) as handle:
+            calls = re.findall(r"ratcheted_run (\S+) (\S+)", handle.read())
+        self.assertTrue(calls)
+        for seat, measured in calls:
+            if seat == "\"$id\"" or seat.startswith("build-warnings"):
+                self.assertTrue(measured in ('""', '"$measured"') or measured.startswith('"$'),
+                                f"ratcheted_run {seat} passes {measured} as its measured listing")
 
     def test_pre_push_names_every_tool_the_battery_manifest_claims(self):
         with open(os.path.join(CHECKS_DIR, "battery.json")) as handle:

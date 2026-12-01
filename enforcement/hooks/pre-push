@@ -830,7 +830,7 @@ case "$platform" in
       scheme=$(xcode_scheme) || exit 1
       if wants build && scoped build; then
         if ratcheted build-warnings; then
-          run "build (warnings ratchet, clean build)" ratcheted_run build-warnings count_warnings \
+          run "build (warnings ratchet, clean build)" ratcheted_run build-warnings "" \
             xcodebuild clean build -quiet -scheme "$scheme" -destination "$(xcode_build_destination)" \
             CODE_SIGNING_ALLOWED=NO
         else
