@@ -284,6 +284,7 @@ Shared fields sit on the row. Each platform the signature runs on has an entry u
 | `kind` | no | `builtin` for a check written in code (§5.4). |
 | `group` | no | A label grouping related ids. |
 | `once` | no | `true` to report a file once, not per line. |
+| `outside_strings` | no | `true` to match only code: the text inside quoted literals is blanked first, so a sample file a test writes out as a string is not read as code. |
 | `words` | yes | The message: what is wrong and where it belongs. |
 | `files` | no | Platform file globs that narrow it. |
 | `files_excluded` | no | Platform file globs it skips. |

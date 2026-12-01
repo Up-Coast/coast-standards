@@ -4,6 +4,15 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 1.21.0 — 2026-12-01
+
+Two test rules read what a test does: hermetic-test looks for network calls, test-weakened skips quoted sample code.
+
+### Changed
+
+- `hermetic-test` looks for network calls (`URLSession.shared`, `fetch("http…")`, `requests`, `httpx`, `OkHttpClient`, `axios`), not for web addresses. A test that checks the address a request is built for, or feeds an address in as data, reaches no service; the rule refused those lines, so a reformat of such a test could not be committed.
+- `test-weakened` reads code outside quoted strings. A test that writes a sample project's test file out as text (with `XCTAssertTrue(true)` in it) is not a weakened test. A signature takes this with `"outside_strings": true`.
+
 ## 1.20.1 — 2026-11-30
 
 The pre-push build seat works again for Xcode projects with a build-warnings baseline.

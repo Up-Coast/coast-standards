@@ -2743,13 +2743,13 @@
           "files": [
             "**/*.swift"
           ],
-          "pattern": "^(?!.*(LIVE_TESTS|COAST_LIVE_TESTS|live_tests|@Live|skipUnlessLive|requiresLive|\\.live\\b)).*(https?://(?!localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::1\\]|example\\.(com|org|net)|schemas\\.|www\\.w3\\.org)|URLSession\\.shared\\b|\\bfetch\\(\\s*[\\'\"]http|\\brequests\\.(get|post|put|delete)\\(|\\bhttpx\\.(get|post|Client)\\(|OkHttpClient\\(\\)|axios\\.(get|post|put|delete)\\()"
+          "pattern": "^(?!.*(LIVE_TESTS|COAST_LIVE_TESTS|live_tests|@Live|skipUnlessLive|requiresLive|\\.live\\b)).*(URLSession\\.shared\\b|\\bfetch\\(\\s*[\\'\"]http|\\brequests\\.(get|post|put|delete)\\(|\\bhttpx\\.(get|post|Client)\\(|OkHttpClient\\(\\)|axios\\.(get|post|put|delete)\\()"
         },
         "macos": {
           "files": [
             "**/*.swift"
           ],
-          "pattern": "^(?!.*(LIVE_TESTS|COAST_LIVE_TESTS|live_tests|@Live|skipUnlessLive|requiresLive|\\.live\\b)).*(https?://(?!localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::1\\]|example\\.(com|org|net)|schemas\\.|www\\.w3\\.org)|URLSession\\.shared\\b|\\bfetch\\(\\s*[\\'\"]http|\\brequests\\.(get|post|put|delete)\\(|\\bhttpx\\.(get|post|Client)\\(|OkHttpClient\\(\\)|axios\\.(get|post|put|delete)\\()"
+          "pattern": "^(?!.*(LIVE_TESTS|COAST_LIVE_TESTS|live_tests|@Live|skipUnlessLive|requiresLive|\\.live\\b)).*(URLSession\\.shared\\b|\\bfetch\\(\\s*[\\'\"]http|\\brequests\\.(get|post|put|delete)\\(|\\bhttpx\\.(get|post|Client)\\(|OkHttpClient\\(\\)|axios\\.(get|post|put|delete)\\()"
         },
         "android": {
           "files": [
@@ -2757,7 +2757,7 @@
             "**/*.kts",
             "**/*.java"
           ],
-          "pattern": "^(?!.*(LIVE_TESTS|COAST_LIVE_TESTS|live_tests|@Live|skipUnlessLive|requiresLive|\\.live\\b)).*(https?://(?!localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::1\\]|example\\.(com|org|net)|schemas\\.|www\\.w3\\.org)|URLSession\\.shared\\b|\\bfetch\\(\\s*[\\'\"]http|\\brequests\\.(get|post|put|delete)\\(|\\bhttpx\\.(get|post|Client)\\(|OkHttpClient\\(\\)|axios\\.(get|post|put|delete)\\()"
+          "pattern": "^(?!.*(LIVE_TESTS|COAST_LIVE_TESTS|live_tests|@Live|skipUnlessLive|requiresLive|\\.live\\b)).*(URLSession\\.shared\\b|\\bfetch\\(\\s*[\\'\"]http|\\brequests\\.(get|post|put|delete)\\(|\\bhttpx\\.(get|post|Client)\\(|OkHttpClient\\(\\)|axios\\.(get|post|put|delete)\\()"
         },
         "react-native": {
           "files": [
@@ -2766,7 +2766,7 @@
             "**/*.js",
             "**/*.jsx"
           ],
-          "pattern": "^(?!.*(LIVE_TESTS|COAST_LIVE_TESTS|live_tests|@Live|skipUnlessLive|requiresLive|\\.live\\b)).*(https?://(?!localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::1\\]|example\\.(com|org|net)|schemas\\.|www\\.w3\\.org)|URLSession\\.shared\\b|\\bfetch\\(\\s*[\\'\"]http|\\brequests\\.(get|post|put|delete)\\(|\\bhttpx\\.(get|post|Client)\\(|OkHttpClient\\(\\)|axios\\.(get|post|put|delete)\\()"
+          "pattern": "^(?!.*(LIVE_TESTS|COAST_LIVE_TESTS|live_tests|@Live|skipUnlessLive|requiresLive|\\.live\\b)).*(URLSession\\.shared\\b|\\bfetch\\(\\s*[\\'\"]http|\\brequests\\.(get|post|put|delete)\\(|\\bhttpx\\.(get|post|Client)\\(|OkHttpClient\\(\\)|axios\\.(get|post|put|delete)\\()"
         },
         "web": {
           "files": [
@@ -2775,13 +2775,13 @@
             "**/*.js",
             "**/*.jsx"
           ],
-          "pattern": "^(?!.*(LIVE_TESTS|COAST_LIVE_TESTS|live_tests|@Live|skipUnlessLive|requiresLive|\\.live\\b)).*(https?://(?!localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::1\\]|example\\.(com|org|net)|schemas\\.|www\\.w3\\.org)|URLSession\\.shared\\b|\\bfetch\\(\\s*[\\'\"]http|\\brequests\\.(get|post|put|delete)\\(|\\bhttpx\\.(get|post|Client)\\(|OkHttpClient\\(\\)|axios\\.(get|post|put|delete)\\()"
+          "pattern": "^(?!.*(LIVE_TESTS|COAST_LIVE_TESTS|live_tests|@Live|skipUnlessLive|requiresLive|\\.live\\b)).*(URLSession\\.shared\\b|\\bfetch\\(\\s*[\\'\"]http|\\brequests\\.(get|post|put|delete)\\(|\\bhttpx\\.(get|post|Client)\\(|OkHttpClient\\(\\)|axios\\.(get|post|put|delete)\\()"
         },
         "python": {
           "files": [
             "**/*.py"
           ],
-          "pattern": "^(?!.*(LIVE_TESTS|COAST_LIVE_TESTS|live_tests|@Live|skipUnlessLive|requiresLive|\\.live\\b)).*(https?://(?!localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::1\\]|example\\.(com|org|net)|schemas\\.|www\\.w3\\.org)|URLSession\\.shared\\b|\\bfetch\\(\\s*[\\'\"]http|\\brequests\\.(get|post|put|delete)\\(|\\bhttpx\\.(get|post|Client)\\(|OkHttpClient\\(\\)|axios\\.(get|post|put|delete)\\()"
+          "pattern": "^(?!.*(LIVE_TESTS|COAST_LIVE_TESTS|live_tests|@Live|skipUnlessLive|requiresLive|\\.live\\b)).*(URLSession\\.shared\\b|\\bfetch\\(\\s*[\\'\"]http|\\brequests\\.(get|post|put|delete)\\(|\\bhttpx\\.(get|post|Client)\\(|OkHttpClient\\(\\)|axios\\.(get|post|put|delete)\\()"
         }
       }
     },
@@ -2789,6 +2789,7 @@
       "id": "test-weakened",
       "rule": "00 tests-are-mandatory-and-honest",
       "severity": "block",
+      "outside_strings": true,
       "scope": "added",
       "applies_to": [
         "tests"

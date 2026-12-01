@@ -623,6 +623,22 @@ class PushPathCorrectnessTests(unittest.TestCase):
 class PlantTests(unittest.TestCase):
     """Every folded native-pattern signature: its fail plant hits, its pass plant does not."""
 
+    def test_outside_strings_reads_code_not_quoted_sample_source(self):
+        # Criterion: a test that writes a sample project's test out as text is not a weakened
+        # test, inside a one-line or a multi-line literal; the same assertion as code still is.
+        signature = {"id": "probe", "pattern": r"XCTAssertTrue\(\s*true\s*\)", "outside_strings": True}
+        text = (
+            'try "func testIt() { XCTAssertTrue(true) }".write(to: url)\n'
+            'let sample = """\n'
+            '    func testOK() { XCTAssertTrue(true) }\n'
+            '    """\n'
+            'XCTAssertTrue(true) // a real one\n'
+        )
+        lines = list(enumerate(text.split("\n"), 1))
+        self.assertEqual([n for n, _ in cr.signature_hits(signature, lines, text)], [5])
+        added = [(3, "    func testOK() { XCTAssertTrue(true) }")]
+        self.assertEqual(cr.signature_hits(signature, added, text), [])
+
     def test_every_signature_has_both_plants_and_they_behave(self):
         tables = cr.load_signature_tables()
         checked = 0

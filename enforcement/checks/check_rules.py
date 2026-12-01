@@ -695,7 +695,62 @@ def pattern_hits(pattern, lines):
     return []
 
 
-def signature_hits(signature, lines):
+def mask_strings(text):
+    """The text with every quoted literal's contents blanked out (newlines kept, so line
+    numbers hold), and ``//`` comments left as they are. A signature marked
+    ``outside_strings`` reads this view: a test that writes a sample project's source out as a
+    string is not itself running that source."""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        if text.startswith("//", i):
+            end = text.find("\n", i)
+            end = n if end == -1 else end
+            out.append(text[i:end])
+            i = end
+            continue
+        quote = next((q for q in ('"""', "'''", '"', "'", "`") if text.startswith(q, i)), None)
+        if quote is None:
+            out.append(text[i])
+            i += 1
+            continue
+        out.append(quote)
+        i += len(quote)
+        multiline = len(quote) == 3 or quote == "`"
+        while i < n:
+            if text[i] == "\\" and i + 1 < n:
+                out.append("  " if text[i + 1] != "\n" else " \n")
+                i += 2
+                continue
+            if text.startswith(quote, i):
+                out.append(quote)
+                i += len(quote)
+                break
+            if text[i] == "\n":
+                out.append("\n")
+                i += 1
+                if not multiline:
+                    break
+                continue
+            out.append(" ")
+            i += 1
+    return "".join(out)
+
+
+def code_view(lines, text=None):
+    """``lines`` with quoted literals blanked: from the whole file's ``text`` when there is
+    one (an added line inside a multi-line literal is then known to be inside it), else from
+    the lines themselves joined in order."""
+    if text is not None:
+        masked = mask_strings(text).split("\n")
+        return [(number, masked[number - 1] if 0 < number <= len(masked) else line) for number, line in lines]
+    masked = mask_strings("\n".join(line for _, line in lines)).split("\n")
+    return [(number, masked[index]) for index, (number, _) in enumerate(lines)]
+
+
+def signature_hits(signature, lines, text=None):
+    if signature.get("outside_strings"):
+        lines = code_view(lines, text)
     hits = pattern_hits(signature["pattern"], lines)
     if not hits:
         return []
@@ -746,7 +801,8 @@ class Scan:
                     continue
                 if not class_applies(signature, self.paths.classify(path)):
                     continue
-                hits = builtin_added_hits(signature, change) if builtin else signature_hits(signature, change.lines)
+                hits = builtin_added_hits(signature, change) if builtin else signature_hits(
+                    signature, change.lines, change.text() if signature.get("outside_strings") else None)
                 if not hits:
                     continue
                 if severity == "advisory":
