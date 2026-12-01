@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 1.21.1 — 2026-12-01
+
+test-criterion-tag skips sample tests written inside quoted literals.
+
+### Fixed
+
+- `test-criterion-tag` skips test declarations inside quoted literals. A test that writes a sample project's tests out as text was refused for every sample test without a criterion, so the lines around such a sample could not be reformatted.
+
 ## 1.21.0 — 2026-12-01
 
 Two test rules read what a test does: hermetic-test looks for network calls, test-weakened skips quoted sample code.

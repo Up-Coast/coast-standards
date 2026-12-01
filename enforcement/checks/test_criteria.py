@@ -6,7 +6,9 @@ declaration in a test file (Swift Testing ``@Test`` and XCTest ``func test…``,
 JUnit ``@Test``, Jest/Vitest ``it(``/``test(``, pytest ``def test_``) and
 reports the ones whose declaration, the three lines above it (its comment)
 and the first line of its body carry no reference — ``AC-<n>``,
-``criterion`` or ``criteria``.
+``criterion`` or ``criteria``. A declaration inside a quoted literal is sample
+source a test writes out (a fixture project's tests), not a test of this
+project, so it is not judged.
 
 ``hits(path, text) -> [(line, name)]``.
 """
@@ -33,10 +35,12 @@ def hits(path, text):
     declaration = next((regex for extension, regex in DECLARATIONS.items() if path.endswith(extension)), None)
     if declaration is None:
         return []
+    from check_rules import mask_strings  # beside this file; imported here, as it imports this module
     lines = text.splitlines()
+    code = mask_strings(text).splitlines()
     out = []
     for index, line in enumerate(lines):
-        if not declaration.match(line):
+        if index >= len(code) or not declaration.match(code[index]):
             continue
         window = lines[max(0, index - 3):index + 3]
         if any(REFERENCE.search(candidate) for candidate in window):
