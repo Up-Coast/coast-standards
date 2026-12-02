@@ -526,7 +526,9 @@ Behaviour follows Anthropic's hooks reference (https://code.claude.com/docs/en/h
 | `scan-at-commit` | PreToolUse (Bash) | a commit whose staged scan fails |
 | `scan-on-edit` | PostToolUse (edit tools) | nothing; shows the scanner's findings to the model |
 | `unpushed-at-stop` | Stop | ending a turn with uncommitted source changes, or the first turn after a commit that is not on the remote (later turns get a note until the next commit) |
-| `rules-at-start` | SessionStart | nothing; prints the platform, ratchet counts and what will be refused |
+| `rules-at-start` | SessionStart | nothing; first runs `self_update.py` when `auto_update` is on, then prints the platform, ratchet counts and what will be refused |
+
+**`rules-at-start` and the self-update.** `rules-at-start` calls `update(root)` in `checks/self_update.py` before it reads the rules. The update is not a hook of its own: the hooks of one event run in parallel, so a separate hook could not finish before the rules are read. Its timeout in `claude-settings.json` is 600 seconds, because an update runs the installer. What the update does, step by step, is in [Automatic updates](../docs/options.md#automatic-updates). `checks/releases.py` is the one reader of published versions, shared with `adopt.py --release`.
 
 **`infra-command`** refuses `fly`/`flyctl`, `wrangler`, `cloudflared`, `terraform`/`tofu`, `pulumi`, `doctl`, `aws`, `gcloud`, `az` and `nsupdate`, unless the command is read-only (for example `fly status`, `aws s3 ls`, `terraform plan`). It also refuses `gh repo delete`, `gh secret|variable|ruleset`, and mutating `gh api` calls on repo settings endpoints.
 
@@ -557,8 +559,10 @@ Every flag is described in [docs/options.md](../docs/options.md), and `adopt.py 
 |---|---|
 | `COAST_STANDARDS_CACHE` | Release cache (default `~/.cache/coast-standards/`). |
 | `COAST_STANDARDS_RELEASES` | Mirror address for release tarballs. |
+| `COAST_STANDARDS_MAIN_ARCHIVE` | Address of `main`'s tarball, used when a version has no tag yet. |
+| `COAST_STANDARDS_VERSION_URL` | Address of `main`'s `CHECKS-VERSION`, read as the newest version. |
 
-`--release` is the only network use. A downloaded release whose `CHECKS-VERSION` does not match is refused. The report prints `wrote`, `replaced`, `unchanged`, `kept (founder-edited)` or `would write` for each file.
+`--release` and the self-update are the only network use. Tests point all three addresses at local files, so no test reaches the network. A downloaded release whose `CHECKS-VERSION` does not match is refused. The report prints `wrote`, `replaced`, `unchanged`, `kept (founder-edited)` or `would write` for each file.
 
 ### 10.2 Platform detection
 
@@ -605,10 +609,10 @@ Every key, default and layout path is listed in [docs/options.md](../docs/option
 
 - One loader, `config.py`, reads the file for every part of the layer. `config.py --sh` prints it as shell variables for the hooks.
 - Defaults are in `config.default.json`. The project file merges over them (objects by key; lists replace), then the run's flags.
-- The loader refuses a raised severity, a `layout.state_dir`, a non-list `off`, and a non-integer `ratchet_days` or `tests_deadline_seconds`.
+- The loader refuses a raised severity, a `layout.state_dir`, a non-list `off`, a non-integer `ratchet_days` or `tests_deadline_seconds`, and an `auto_update` that is not `true` or `false`.
 - An `off` switch also counts in the number. `verify_rules.py --config` shows it, for example `enforced by a check 21 of 74 (3 switched off)`.
 - `writing_guides.off` names guides from `WRITING_GUIDES` in `adopt.py`. The `CLAUDE.md` block lists only the guides that are on, through the `{{WRITING_GUIDES}}` placeholder.
-- `--init` asks one screen of on/off questions per group. An answer that is missing (input ended) keeps that group's defaults. `--yes` writes `config.default.json` byte for byte.
+- `--init` asks one screen of on/off questions per group, then one yes/no question for `auto_update`. An answer that is missing (input ended) keeps that group's defaults. `--yes` writes `config.default.json` byte for byte.
 - `layout.json` is the only place that names the layer's paths. Values may refer to other keys as `{key}`. `test_config.py` fails if any shipped file hard-codes an old path.
 
 ---
@@ -639,12 +643,12 @@ Every merge to `main` is a new version, and every version is published as a GitH
 | What | Where |
 |---|---|
 | Version | `CHECKS-VERSION` (semantic version, no `v`) |
-| Tag and release | `v<version>`, added by CI to every version on `main`, with a GitHub release whose notes are the version's changelog section (`tools/release_notes.py`) |
+| Tag and release | `v<version>`, added by CI to every version on `main` without waiting for CI's test run, with a GitHub release whose notes are the version's changelog section (`tools/release_notes.py`) |
 | Notes | `CHANGELOG.md`, one `## <version> — <date>` section per version |
 | A project's version | `.coast/standards-version`: `1.0.0` from a tarball or tagged clone, `1.0.0+<commit>` otherwise |
 | Rules release | First line of each platform rules file: `<!-- coast-standards-release: X.Y.Z -->`, the version in which its text last changed. Old `coast-rules-version: N` stamps count as older than any version. |
 
-A project can install any tagged version with `adopt.py <project> --release <version>`. `--release latest` installs the newest version. A rules document from an older version is upgraded at adoption. A copy from the current version that differs is the owner's edit, and is left alone.
+A project can install any version with `adopt.py <project> --release <version>`. `--release latest` installs the newest version: the one in `CHECKS-VERSION` on `main`. A version with no tag yet downloads from `main` when `main` holds that version. A rules document from an older version is upgraded at adoption. A copy from the current version that differs is the owner's edit, and is left alone.
 
 ### 12.1 Every merge raises the version
 
@@ -670,10 +674,10 @@ What holds this:
 
 - The pre-push hook (`.githooks/pre-push`) refuses a push to `main` whose version is not higher than the one on `main`, or whose changelog has no section for it.
 - The pre-commit hook's tests refuse a rules file still marked `unreleased` once the version has moved.
-- After the checks pass on `main`, CI tags the commit `v<version>` and publishes the release. It fails if that tag already marks another commit.
+- When `main` moves, CI tags the commit `v<version>` and publishes the release. This does not wait for CI's test run: the pre-push hook already ran the full suite. It fails if that tag already marks another commit.
 - An edit made on the GitHub website skips the pre-push hook. If it did not raise the version, CI fails; raise the version in a follow-up commit.
 
-Do not re-adopt the owner's projects as part of a merge. Each project takes a new version when its owner asks.
+Do not re-adopt projects by hand as part of a merge. A project with `auto_update` on installs the new version at its next session start, and fixes its code for the new rules there.
 
 ### 12.2 Publishing a missing release
 

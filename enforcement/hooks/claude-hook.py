@@ -58,7 +58,12 @@ name; ``verify_rules.py`` resolves it by finding the id in this file and in
   changes to product source, with "push before finishing".
   ``stop_hook_active: true`` → exit 0 (no loop); no upstream → exit 0 with a
   note.
-* ``rules-at-start`` — SessionStart. Prints, as context: the platform and
+* ``rules-at-start`` — SessionStart. First, when the config's ``auto_update`` is
+  true (the default), self_update.py moves the project to the newest release of
+  the standards and commits it, and its lines (what changed, what the new
+  checks find, the sizing rule) open the output. It runs here and not as a
+  hook of its own because the hooks of one event run in parallel, and the
+  rules below must be read after the update. Then it prints, as context: the platform and
   project type from the state dir's platform file, the enforced/total number
   for the project's rules document (else the corpus TOTAL line), the
   review-only rules in one list, and the ratchet counts from the state dir's
@@ -894,11 +899,26 @@ def ratchet_line(root):
     return "ratchet baselines (the count may only fall; past the deadline the check blocks): " + "; ".join(parts)
 
 
+def self_update_lines(root, checks):
+    """What self_update.py (beside the checks) did before the rules are read: the project moves to
+    the newest release first, so the rules printed below are the new ones. [] when it is not there."""
+    if not checks or not os.path.isfile(os.path.join(checks, "self_update.py")):
+        return []
+    if checks not in sys.path:
+        sys.path.insert(0, checks)
+    try:
+        import self_update  # noqa: E402  (beside the checks; the one updater)
+    except ImportError:
+        return []
+    return self_update.update(root)
+
+
 def rules_at_start(event):
     root = repo_root(event) or event.get("cwd") or os.getcwd()
+    updated = self_update_lines(root, checks_dir(root))
     checks = checks_dir(root)
     platform, project_type = platform_of(root)
-    lines = ["Coast Standards — what this session is held to:"]
+    lines = updated + ["Coast Standards — what this session is held to:"]
     if platform:
         lines.append(f"platform: {platform}" + (f" · project type {project_type}" if project_type else "")
                      + f" (from {platform_file(root)})")

@@ -4,6 +4,26 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.1.0 — 2026-12-02
+
+Projects update themselves to the newest release at the start of every session, then fix their code for the new rules (small fixes now, larger ones after the owner says yes).
+
+### Added
+
+- **Projects update themselves to the newest release.** At the start of every Claude Code session, a project on an older release installs the newest one and commits it on its own, so agents never follow rules that are out of date. Set `"auto_update": false` in `.coast/config.json` to stay on one release. See https://up-coast.github.io/coast-standards/options/#automatic-updates.
+- **New rules are applied to the existing code after an update.** The session is told what changed and what the new checks find (findings, files, folders). It fixes work sized 3 story points or less right away, and asks the owner before starting anything sized 5 or more.
+- **`python3 .coast/checks/self_update.py`** runs the same update by hand, for work outside a Claude Code session.
+
+### Changed
+
+- **The newest release is the version on `main`.** `--release latest` and the self-update read `CHECKS-VERSION` on `main`, and download from `main` when a version's tag is not published yet. Releases stopped publishing after 1.13.0 while CI's test run failed, so `latest` had been installing 1.13.0.
+- **CI publishes each release without waiting for its test run.** The pre-push hook already runs the full suite before `main` moves.
+- **The `rules-at-start` session hook may run for up to 600 seconds**, because an update runs the installer.
+
+### Fixed
+
+- **CI's test run passes on Linux again.** One test measured every tool step, and on Linux the missing Swift formatter stopped the measuring before the step under test.
+
 ## 2.0.3 — 2026-12-02
 
 A ticket is closed in the same turn its work reaches main

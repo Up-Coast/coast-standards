@@ -217,7 +217,7 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PROJECT_DIR}/{session_hook}\" rules-at-start",
             "statusMessage": "rules: rules-at-start",
-            "timeout": 120
+            "timeout": 600
           }
         ]
       }

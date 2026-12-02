@@ -267,14 +267,16 @@ class ConfigTests(unittest.TestCase):
 
 class AskOnceTests(unittest.TestCase):
     def test_a_scripted_answer_file_drives_the_prompt(self):
-        answers = iter(["ui-string-literal nonsense", "ui-string-literal spacing-literal", "jscpd", "chained-cd", "write-a-guide"])
+        answers = iter(["ui-string-literal nonsense", "ui-string-literal spacing-literal", "jscpd", "chained-cd", "write-a-guide", "maybe", "n"])
         shown = []
         table = adopt.ask_once(cfg.defaults(), ask=lambda prompt: next(answers), out=shown.append)
         self.assertEqual(table["rules"]["off"], ["ui-string-literal", "spacing-literal"])
         self.assertEqual(table["seats"]["off"], ["jscpd"])
         self.assertEqual(table["session_hooks"]["off"], ["chained-cd"])
         self.assertEqual(table["writing_guides"]["off"], ["write-a-guide"])
+        self.assertIs(table["auto_update"], False, "n switches self-update off")
         text = "\n".join(shown)
+        self.assertIn("answer y or n", text)
         self.assertIn("not in the list: nonsense", text)
         self.assertIn("ui-string-literal", text)
         self.assertIn("gh-ruleset", text)
@@ -293,6 +295,12 @@ class AskOnceTests(unittest.TestCase):
         table = adopt.ask_once(cfg.defaults(), ask=ask, out=lambda line: None)
         self.assertEqual(table["seats"]["off"], ["jscpd"])
         self.assertEqual((table["session_hooks"]["off"], table["writing_guides"]["off"]), ([], []))
+        self.assertIs(table["auto_update"], True, "self-update stays on by default")
+
+    def test_auto_update_defaults_on_and_must_be_true_or_false(self):
+        self.assertIs(cfg.defaults()["auto_update"], True)
+        with self.assertRaises(cfg.ConfigError):
+            cfg.validate(dict(cfg.defaults(), auto_update="yes"))
 
     def test_init_reads_the_answers_from_stdin_and_a_later_run_never_asks(self):
         project = Project()

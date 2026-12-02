@@ -89,7 +89,7 @@ If you use Claude Code, session hooks stop an agent from editing the check files
 
 ## Where the checks live
 
-In your project. The installer copies the checks, hooks and rules into it. It records the installed release in `.coast/standards-version`. Nothing needs to be cloned or kept in sync elsewhere. To upgrade, run the installer with `--release`.
+In your project. The installer copies the checks, hooks and rules into it. It records the installed release in `.coast/standards-version`. Nothing needs to be cloned or kept in sync elsewhere. The project moves to each new release on its own at the start of a Claude Code session ([Automatic updates](options.md#automatic-updates)). To upgrade by hand, run the installer with `--release`.
 
 ## What it never does
 

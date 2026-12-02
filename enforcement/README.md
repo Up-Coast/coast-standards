@@ -299,7 +299,7 @@ The committed `.claude/settings.json` wires every hook to one script, `claude-ho
 | `scan-at-commit` | `PreToolUse`, `Bash` | On `git commit` (including `git -C <dir> commit`, routed to that repo), runs `check_rules.py --staged`. A failing scan blocks the commit with the FAIL lines. The hook reads the command itself, because the settings `if` filter is only a best-effort prefix match. | 00 §1, §2, §2d |
 | `scan-on-edit` | `PostToolUse`, `Edit\|Write\|MultiEdit` | Runs `check_rules.py --files <path>`. Findings exit 2 so the model sees them (stderr on exit 0 is not shown). Nothing is blocked; the edit already happened. | all machine rules |
 | `unpushed-at-stop` | `Stop` | Refuses to end the turn with commits not on the remote, or uncommitted source changes: "push before finishing". The refusal for unpushed commits is said once per session for a given set of commits (HEAD and upstream, recorded in the repository's git directory); later turns pass with a one-line note until a new commit arrives, so an integration session that pushes once at the end is told, not nagged. Uncommitted source changes are refused every time. Passes when `stop_hook_active` is true, or when there is no upstream (with a note). | 00 §7, 07 |
-| `rules-at-start` | `SessionStart` | Prints as context: platform and project type, the enforced/total number (read from the CLAUDE.md block `adopt.py` wrote), the review-only rules, and the ratchet counts. Always exits 0. | 01 |
+| `rules-at-start` | `SessionStart` | When `auto_update` is on, first moves the project to the newest release and commits it (`checks/self_update.py`; see docs/options.md, Automatic updates). Then prints as context: platform and project type, the enforced/total number (read from the CLAUDE.md block `adopt.py` wrote), the review-only rules, and the ratchet counts. Always exits 0. | 01 |
 
 How the hook finds its inputs:
 
@@ -580,6 +580,7 @@ Goal: every signature, pre-push step, session hook and linter can be switched of
  "seats": {"off": [names]},
  "session_hooks": {"off": [ids]},
  "linters": {"off": [names]},
+ "auto_update": true,
  "ratchet_days": 90,
  "layout": {…overrides of layout.json…}}
 ```

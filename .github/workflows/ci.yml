@@ -34,10 +34,11 @@ jobs:
         run: python3 -m unittest discover -s enforcement/checks/tests -p 'test_*.py'
 
   publish-version:
-    # Every merge to main is a release. Once the checks pass, tag the commit
-    # v<CHECKS-VERSION> and publish a GitHub release with its changelog section.
+    # Every merge to main is a release: tag the commit v<CHECKS-VERSION> and publish a
+    # GitHub release with its changelog section. It does not wait for the job above: the
+    # pre-push gate already ran the full suite before main moved, and projects update
+    # themselves from main's version, so a red run here must not hold a release back.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: verify-and-test
     runs-on: ubuntu-latest
     permissions:
       contents: write

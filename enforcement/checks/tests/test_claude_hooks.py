@@ -46,9 +46,17 @@ GIT_REDIRECT_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COM
                           "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_NAMESPACE", "COAST_PLATFORM")
 
 
+# rules-at-start runs the self-update first; here it must never reach the network, so the newest
+# version is read from a file that is not there (the update says it could not check, and moves on).
+NO_RELEASES = tempfile.mkdtemp(prefix="coast-no-releases-")
+
+
 def git_env():
     env = {key: value for key, value in os.environ.items() if key not in GIT_REDIRECT_VARIABLES}
-    env.update(GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@x", GIT_COMMITTER_NAME="T", GIT_COMMITTER_EMAIL="t@x")
+    env.update(GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@x", GIT_COMMITTER_NAME="T", GIT_COMMITTER_EMAIL="t@x",
+               COAST_STANDARDS_VERSION_URL="file://" + os.path.join(NO_RELEASES, "CHECKS-VERSION"),
+               COAST_STANDARDS_MAIN_ARCHIVE="file://" + os.path.join(NO_RELEASES, "main.tar.gz"),
+               COAST_STANDARDS_CACHE=os.path.join(NO_RELEASES, "cache"))
     return env
 
 
@@ -499,6 +507,13 @@ class RulesAtStart(HookCase):
         self.assertPassed(result)
         self.assertIn("(the whole rules corpus", result.stdout)
         self.assertIn("ratchet baselines: none", result.stdout)
+
+    def test_the_self_update_runs_first_and_never_stops_the_session(self):
+        result = self.start()
+        self.assertPassed(result)
+        self.assertIn("Coast Standards could not check for a newer release", result.stdout)
+        self.assertLess(result.stdout.index("could not check"), result.stdout.index("what this session is held to"),
+                        "the update comes before the rules are read")
 
     def test_unknown_platform_is_said_plainly(self):
         os.remove(os.path.join(self.repo.path, ".coast", "platform"))

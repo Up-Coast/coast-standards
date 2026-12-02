@@ -55,7 +55,7 @@ This skill says where the releases are and how to run the installer. The install
 
 ## Upgrading
 
-Run the installer again with a newer release:
+A project upgrades itself at the start of every Claude Code session while `auto_update` is on in `.coast/config.json` (the default). To upgrade by hand, run the installer again with a newer release:
 
 ```bash
 python3 ~/.cache/coast-standards/<any version>/enforcement/adopt.py <project> --release <new version>

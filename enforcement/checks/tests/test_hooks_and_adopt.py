@@ -55,10 +55,17 @@ def shipped_ios_rules():
         return handle.read()
 
 
+# No test reaches the network: the newest version and main's tarball default to files that are not there.
+NO_RELEASES = tempfile.mkdtemp(prefix="coast-no-releases-")
+
+
 def clean_env(**overrides):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.pop("CLAUDECODE", None)
-    env.update({"GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@x"})
+    env.update({"GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@x",
+                "COAST_STANDARDS_VERSION_URL": "file://" + os.path.join(NO_RELEASES, "CHECKS-VERSION"),
+                "COAST_STANDARDS_MAIN_ARCHIVE": "file://" + os.path.join(NO_RELEASES, "main.tar.gz"),
+                "COAST_STANDARDS_CACHE": os.path.join(NO_RELEASES, "cache")})
     for key, value in overrides.items():
         if value is None:
             env.pop(key, None)
@@ -298,7 +305,9 @@ class AdoptTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("MEASURE tests-missing 1", out)
         with unittest.mock.patch.dict(os.environ, {"PATH": env["PATH"]}):
-            code, out = self.project.adopt("--measure-tools")
+            # Only the seats the stub stands in for: on a machine without swift-format or swiftlint
+            # (Linux CI) the format and lint seats stop the measuring before the tests seat is reached.
+            code, out = self.project.adopt("--measure-tools", "build,tests")
         self.assertEqual(code, 0, out)
         self.assertEqual(self._baseline_entries()["tests-missing"]["count"], 1)
         os.remove(record)
@@ -1467,3 +1476,96 @@ class ReleaseTests(unittest.TestCase):
                                "--release", "9.9.9", "--platform", "ios"], capture_output=True, text=True, env=env)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("release 9.9.9 says it is", done.stderr)
+
+
+class SelfUpdateTests(unittest.TestCase):
+    """auto_update: a project on an older release moves itself to the newest one and commits it (self_update.py)."""
+
+    def setUp(self):
+        self.work = tempfile.TemporaryDirectory()
+        self.addCleanup(self.work.cleanup)
+        with open(os.path.join(REPO_ROOT, "CHECKS-VERSION"), encoding="utf-8") as handle:
+            self.number = handle.read().strip()
+        self.releases = os.path.join(self.work.name, "releases")
+        os.makedirs(self.releases)
+        release_tarball(os.path.join(self.releases, f"v{self.number}.tar.gz"), self.number)
+        self.version_file = os.path.join(self.work.name, "CHECKS-VERSION")
+        with open(self.version_file, "w", encoding="utf-8") as handle:
+            handle.write(self.number + "\n")
+        self.env = clean_env(COAST_STANDARDS_RELEASES="file://" + self.releases + "/",
+                             COAST_STANDARDS_VERSION_URL="file://" + self.version_file,
+                             COAST_STANDARDS_CACHE=os.path.join(self.work.name, "cache"))
+        self.project = Project()
+        self.addCleanup(self.project.cleanup)
+        code, out = self.project.adopt()
+        self.assertEqual(code, 0, out)
+        # An older release: the version file says so, and one check the new release carries is missing.
+        self.project.write(".coast/standards-version", "1.0.0\n")
+        signatures = json.loads(self.project.read(".coast/checks/rules_signatures.json"))
+        self.dropped = signatures["signatures"].pop(0)["id"]
+        self.project.write(".coast/checks/rules_signatures.json", json.dumps(signatures, indent=2) + "\n")
+        self.project.commit("on an older release")
+
+    def run_update(self):
+        done = subprocess.run([sys.executable, os.path.join(self.project.path, ".coast", "checks", "self_update.py")],
+                              cwd=self.project.path, capture_output=True, text=True, env=self.env)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done.stdout
+
+    def test_an_older_project_updates_commits_and_is_told_what_to_fix(self):
+        out = self.run_update()
+        self.assertIn(f"Coast Standards updated itself: 1.0.0 → {self.number}.", out)
+        self.assertEqual(self.project.read(".coast/standards-version").strip(), self.number)
+        self.assertEqual(sh(self.project.path, "git", "log", "-1", "--format=%s"), f"Coast Standards 1.0.0 → {self.number} (self-update)")
+        self.assertEqual(sh(self.project.path, "git", "status", "--porcelain"), "", "the update is committed, nothing left over")
+        self.assertIn(f"New or changed checks: {self.dropped}", out)
+        self.assertIn("a 3 or less", out)
+        self.assertIn("A 5 or more", out)
+        self.assertIn("ask the owner", out)
+        self.assertIn(f"## {self.number}", out, "the changelog of the releases in between")
+        # Already on the newest: nothing to say, nothing written.
+        self.assertEqual(self.run_update().strip(), "Coast Standards: this project carries the newest release.")
+
+    def test_auto_update_off_keeps_the_release(self):
+        config = json.loads(self.project.read(".coast/config.json"))
+        config["auto_update"] = False
+        self.project.write(".coast/config.json", json.dumps(config, indent=2) + "\n")
+        self.project.commit("auto_update off")
+        out = self.run_update()
+        self.assertIn("auto_update is off (config): this session follows 1.0.0.", out)
+        self.assertEqual(self.project.read(".coast/standards-version").strip(), "1.0.0")
+
+    def test_when_the_remote_already_carries_it_the_session_merges_instead(self):
+        origin = os.path.join(self.work.name, "origin.git")
+        sh(self.work.name, "git", "init", "-q", "--bare", "-b", "main", origin)
+        sh(self.project.path, "git", "remote", "add", "origin", origin)
+        self.project.write(".coast/standards-version", self.number + "\n")
+        self.project.commit("newest")
+        sh(self.project.path, "git", "-c", "core.hooksPath=.git/hooks", "push", "-q", "origin", "main")
+        sh(self.project.path, "git", "reset", "-q", "--hard", "HEAD~1")
+        out = self.run_update()
+        self.assertIn(f"Coast Standards {self.number} is already on origin/main", out)
+        self.assertIn("Do not re-apply the new rules here", out)
+        self.assertEqual(self.project.read(".coast/standards-version").strip(), "1.0.0", "nothing installed here")
+
+    def test_offline_it_says_so_and_moves_on(self):
+        self.env["COAST_STANDARDS_VERSION_URL"] = "file://" + os.path.join(self.work.name, "missing")
+        out = self.run_update()
+        self.assertIn("could not check for a newer release", out)
+        self.assertIn("this session follows 1.0.0", out)
+
+    def test_a_missing_tag_falls_back_to_main_when_main_is_that_version(self):
+        os.rename(os.path.join(self.releases, f"v{self.number}.tar.gz"), os.path.join(self.releases, "main.tar.gz"))
+        self.env["COAST_STANDARDS_MAIN_ARCHIVE"] = "file://" + os.path.join(self.releases, "main.tar.gz")
+        out = self.run_update()
+        self.assertIn(f"updated itself: 1.0.0 → {self.number}", out)
+
+
+class ReleasesModuleTests(unittest.TestCase):
+    def test_versions_compare_as_numbers_and_ignore_the_commit(self):
+        sys.path.insert(0, CHECKS_DIR)
+        import releases
+        self.assertTrue(releases.is_newer("2.0.10", "2.0.9+abc"))
+        self.assertFalse(releases.is_newer("2.0.2", "2.0.2+83415d234793"))
+        self.assertFalse(releases.is_newer("not a version", "1.0.0"))
+        self.assertTrue(releases.is_newer("1.0.0", "unknown"))

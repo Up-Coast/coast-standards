@@ -13,6 +13,7 @@ The shape is ``config.default.json`` beside this file::
      "session_hooks": {"off": [ids]},
      "linters": {"off": [names]},
      "writing_guides": {"off": [names]},
+     "auto_update": true,
      "ratchet_days": 90,
      "tests_deadline_seconds": 900,
      "layout": {...overrides of layout.json's keys...}}
@@ -95,6 +96,8 @@ def validate(table, source="config.json"):
     if not isinstance(words, list) or not all(isinstance(word, str) for word in words):
         raise ConfigError(f"{source}: 'rules.retired_words' must be a list of words")
     table["rules"]["retired_words"] = words
+    if not isinstance(table.get("auto_update", True), bool):
+        raise ConfigError(f"{source}: 'auto_update' must be true or false (the default is true)")
     days = table.get("ratchet_days", 90)
     if not isinstance(days, int) or isinstance(days, bool) or days < 1:
         raise ConfigError(f"{source}: 'ratchet_days' must be a whole number of days (the default is 90)")

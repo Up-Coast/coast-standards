@@ -117,18 +117,11 @@ TEMPLATE = os.path.join(HERE, "TEMPLATE-PROJECT-CLAUDE.md")
 BATTERY = os.path.join(CHECKS_DIR, "battery.json")
 
 VERSION_FILE = os.path.join(STANDARDS_ROOT, "CHECKS-VERSION")
-# A release is the tag vN.N.N on the public repository; its tarball is the copy a
-# project installs from when no clone is at hand. The base may be overridden (a
-# file:// URL in the tests, a mirror in a locked-down network).
-RELEASES_REPO = "Up-Coast/coast-standards"
-RELEASES_BASE = os.environ.get("COAST_STANDARDS_RELEASES", f"https://github.com/{RELEASES_REPO}/archive/refs/tags/")
-LATEST_RELEASE_API = f"https://api.github.com/repos/{RELEASES_REPO}/releases/latest"
-CACHE_DIR = os.environ.get("COAST_STANDARDS_CACHE") or os.path.join(
-    os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"), "coast-standards")
-
 sys.path.insert(0, CHECKS_DIR)
 import layout as layout_table  # noqa: E402 — the one table of the paths the layer names (E5.1)
 import config as config_table  # noqa: E402 — the one loader of a project's config (E5.3)
+import releases  # noqa: E402 — the one reader of the published versions (newest, fetch, changelog)
+CACHE_DIR = releases.CACHE_DIR
 
 HOOK_NAMES = ("pre-commit", "pre-push", "commit-msg")
 # The one line a sh hook carries before it has the table: the state dir it finds layout.sh in,
@@ -159,7 +152,7 @@ SESSION_HOOKS = (
     ("scan-at-commit", "scan the staged diff before an agent's commit"),
     ("scan-on-edit", "scan a file after an agent edits it"),
     ("unpushed-at-stop", "refuse to end a turn with unpushed commits"),
-    ("rules-at-start", "print the rules and the number at the start of a session"),
+    ("rules-at-start", "update to the newest release (auto_update), then print the rules and the number"),
 )
 # The writing guides: Claude Code skills an agent follows when it writes documentation. They are
 # guidance, not checks (nothing can judge prose deterministically), so they are installed as seeds
@@ -311,47 +304,6 @@ def standards_version():
     done = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=STANDARDS_ROOT, capture_output=True, text=True)
     commit = done.stdout.strip() if done.returncode == 0 else ""
     return f"{version}+{commit}" if commit else version
-
-
-def latest_release():
-    """The newest published release's version, from the repository's releases API."""
-    import urllib.request
-    with urllib.request.urlopen(LATEST_RELEASE_API, timeout=30) as response:
-        tag = json.load(response).get("tag_name", "")
-    if not tag.startswith("v"):
-        raise SystemExit(f"adopt.py: could not read the latest release from {LATEST_RELEASE_API}")
-    return tag[1:]
-
-
-def fetch_release(version):
-    """The directory holding release ``version`` of the standards, fetched into the cache
-    once (``<cache>/<version>/``); a later call finds it there and fetches nothing."""
-    import tarfile
-    import urllib.request
-    target = os.path.join(CACHE_DIR, version)
-    if os.path.isfile(os.path.join(target, "enforcement", "adopt.py")):
-        return target
-    url = f"{RELEASES_BASE}v{version}.tar.gz"
-    os.makedirs(CACHE_DIR, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=CACHE_DIR) as work:
-        archive = os.path.join(work, "release.tar.gz")
-        try:
-            with urllib.request.urlopen(url, timeout=120) as response, open(archive, "wb") as handle:
-                shutil.copyfileobj(response, handle)
-        except OSError as error:
-            raise SystemExit(f"adopt.py: could not fetch release {version} from {url}: {error}")
-        with tarfile.open(archive) as tar:
-            members = [m for m in tar.getmembers() if not (m.issym() or m.islnk()) and ".." not in m.name.split("/")]
-            tar.extractall(work, members=members)
-        roots = [d for d in os.listdir(work) if os.path.isdir(os.path.join(work, d))]
-        if len(roots) != 1 or not os.path.isfile(os.path.join(work, roots[0], "enforcement", "adopt.py")):
-            raise SystemExit(f"adopt.py: {url} is not a release of the standards (no enforcement/adopt.py inside)")
-        fetched = read_bytes(os.path.join(work, roots[0], "CHECKS-VERSION")).decode("utf-8").strip()
-        if fetched != version:
-            raise SystemExit(f"adopt.py: release {version} says it is {fetched} — refusing to install a mislabelled release")
-        shutil.rmtree(target, ignore_errors=True)
-        shutil.move(os.path.join(work, roots[0]), target)
-    return target
 
 
 class Adoption:
@@ -1074,7 +1026,24 @@ def ask_once(config, ask=input, out=print):
     config["seats"]["off"] = ask_off("seats", SEATS, ask, out)
     config["session_hooks"]["off"] = ask_off("session hooks", SESSION_HOOKS, ask, out)
     config["writing_guides"]["off"] = ask_off("writing guides", WRITING_GUIDES, ask, out)
+    config["auto_update"] = ask_auto_update(ask, out)
     return config
+
+
+def ask_auto_update(ask=input, out=print):
+    """The self-update switch (config auto_update): on unless the answer is no."""
+    out("")
+    out("auto_update — at the start of every agent session, install the newest release of the standards and commit it.")
+    while True:
+        try:
+            answer = ask("Keep auto_update ON? (Enter or y keeps it on; n switches it off): ").strip().lower()
+        except EOFError:
+            answer = ""
+        if answer in ("", "y", "yes"):
+            return True
+        if answer in ("n", "no"):
+            return False
+        out("  answer y or n")
 
 
 def flatten_rows(document):
@@ -1111,7 +1080,7 @@ def main(argv=None):
                              "scripts/checks); remembered in the state dir's layout.json for every later run")
     parser.add_argument("--dry-run", action="store_true", help="print what would change and write nothing")
     parser.add_argument("--init", action="store_true",
-                        help="ask the on/off questions (rules, seats, session hooks) and write the answers to the config; "
+                        help="ask the on/off questions (rules, seats, session hooks, writing guides, auto_update) and write the answers to the config; "
                              "a first adoption at a terminal asks anyway, once")
     parser.add_argument("--yes", action="store_true", help="take every default without asking (everything on)")
     parser.add_argument("--owner", metavar="NAME", help="the owner's name, for every sentence that says who to ask (config owner.name)")
@@ -1135,10 +1104,16 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     if args.release:
-        version = latest_release() if args.release == "latest" else args.release.lstrip("v")
+        try:
+            version = releases.newest_version() if args.release == "latest" else args.release.lstrip("v")
+        except releases.ReleaseError as error:
+            raise SystemExit(f"adopt.py: {error}")
         if version != checks_version() or os.path.exists(os.path.join(STANDARDS_ROOT, ".git")):
             # Not this copy: fetch the release and let its own installer do the work.
-            release_dir = fetch_release(version)
+            try:
+                release_dir = releases.fetch_release(version)
+            except releases.ReleaseError as error:
+                raise SystemExit(f"adopt.py: {error}")
             forwarded, skip = [], False
             for word in (argv if argv is not None else sys.argv[1:]):
                 if skip or word.startswith("--release="):

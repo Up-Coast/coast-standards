@@ -55,6 +55,7 @@ Everything is on by default. The defaults look like this:
   "session_hooks": {"off": []},
   "linters": {"off": []},
   "writing_guides": {"off": []},
+  "auto_update": true,
   "ratchet_days": 90,
   "tests_deadline_seconds": 900,
   "layout": {}
@@ -92,6 +93,7 @@ An example with some changes:
 | `session_hooks.off` | list of names | `[]` | AI agent guard-rails that do not run. Names are in the table below. |
 | `linters.off` | list of names | `[]` | Linters and formatters the pre-push hook skips. The installer adds no config file for them. Names are in the table below. |
 | `writing_guides.off` | list of names | `[]` | Writing guides the installer does not add to `.claude/skills/`. Names are in the table below. Switch them off if your project already has its own documentation instructions. |
+| `auto_update` | `true` or `false` | `true` | Keeps the project on the newest release. At the start of every Claude Code session, the project installs the newest release and commits it on its own. Set `false` to stay on the installed release until a person runs the installer. See [Automatic updates](#automatic-updates). |
 | `ratchet_days` | whole number, 1 or more | `90` | Days from today to the deadline the installer writes on a new baseline. |
 | `tests_deadline_seconds` | whole number, 1 or more | `900` | The time limit on the pre-push test run. If the tests have not finished in that time, the hook stops the run and refuses the push. A run that long usually means a test hangs. Raise the limit only for a suite that really takes that long. |
 | `layout` | object | `{}` | Moves the installed files (see [Layout keys](#layout-keys)). |
@@ -123,7 +125,7 @@ A rule whose every check is switched off is counted as **switched off**, never a
 | `scan-at-commit` | Scans the staged changes before an agent commits. |
 | `scan-on-edit` | Scans a file after an agent edits it. |
 | `unpushed-at-stop` | Refuses to end an agent's turn with unpushed commits. |
-| `rules-at-start` | Prints the rules and the enforced count when a session starts. |
+| `rules-at-start` | Updates the project to the newest release when `auto_update` is on, then prints the rules and the enforced count when a session starts. Switching it off also stops automatic updates. |
 
 ### Linters (`linters.off`)
 
@@ -271,10 +273,40 @@ A baseline is a count of problems the project already had when it installed the 
 
 The installer's last line prints the same value. To change release, run the installer with `--release`.
 
+The newest release is the version in `CHECKS-VERSION` on the standards repository's `main` branch. Every merge to `main` raises it. A release downloads from its tag, `v<version>`. When the tag is not published yet, it downloads from `main`, but only when `main` holds that same version.
+
+### Automatic updates
+
+With `auto_update` on (the default), every Claude Code session start does this before it prints the rules:
+
+1. Reads the newest version. The answer is reused for 5 minutes, so several sessions starting together ask once.
+2. Compares it with `.coast/standards-version`. When the project is on the newest release, nothing else happens.
+3. Checks the remote's default branch. When it already has the newest release, nothing is installed. The session is told to merge or rebase onto that branch first, because the session that installed it there also fixed the code for the new rules.
+4. Otherwise downloads the release, runs its installer with `--yes`, and commits only the files the installer wrote, as one commit on the current branch: `Coast Standards <old> → <new> (self-update)`. Nothing is pushed.
+5. Tells the session what changed: the changelog sections between the two releases, and what the new or changed checks find in the existing code (findings, files and folders).
+6. Tells the session how to apply the new rules to the existing code, sized in story points:
+
+| Size | What the session does |
+|---|---|
+| 3 or less: one module or feature, a handful of files, a mechanical change, and the existing tests show nothing broke | Fixes it in that session, in its own commit, before other work. |
+| 5 or more: many files, more than one module or feature, real unknowns, or regression testing beyond the existing tests | Does not start. It asks the owner, with the size and the reason, and waits for a yes. |
+
+A failed check or download never stops the session. It prints one line naming the release the session follows.
+
+To update without a Claude Code session, run the updater by hand from the project:
+
+```bash
+python3 .coast/checks/self_update.py
+```
+
+To stay on one release, set `"auto_update": false` in `.coast/config.json`. Only a person can change this file, so an agent cannot switch updates off.
+
 | Environment variable | What it does |
 |---|---|
 | `COAST_STANDARDS_CACHE` | The folder releases are downloaded into. Default: `$XDG_CACHE_HOME/coast-standards` when that variable is set, else `~/.cache/coast-standards`. |
 | `COAST_STANDARDS_RELEASES` | The address release tarballs are downloaded from, for a mirror. |
+| `COAST_STANDARDS_MAIN_ARCHIVE` | The address of the tarball of `main`, used when a version's tag is not published yet. |
+| `COAST_STANDARDS_VERSION_URL` | The address of `main`'s `CHECKS-VERSION`, read to find the newest version. |
 | `JSCPD_BIN` | The `jscpd` program to use. |
 
 ## Run every check on one push

@@ -111,6 +111,10 @@ An existing project does not have to fix everything first. The installer counts 
 
 ## Update to a newer release
 
+Projects update themselves. At the start of every Claude Code session, a project installs the newest release and commits it. The session is then told what changed and to fix the existing code for any new rule: small fixes right away, larger ones only after the owner says yes. Set `auto_update` to `false` in `.coast/config.json` to turn this off. Details: [Automatic updates](docs/options.md#automatic-updates).
+
+To update by hand:
+
 1. Run the installer from any installed release, naming the version you want: `latest` for the newest, or any version such as `1.9.1`.
 
    ```bash
@@ -174,6 +178,7 @@ The same file also sets:
 
 - `rules.severity`: lower a scanner rule to a baseline count or a warning.
 - `rules.retired_words`: extra words the scanner refuses.
+- `auto_update`: install each new release at the start of a session (default `true`).
 - `ratchet_days`: how far out a new baseline's deadline is (default 90).
 - `tests_deadline_seconds`: the time limit on the push's test run (default 900).
 

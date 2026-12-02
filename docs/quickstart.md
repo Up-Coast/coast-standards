@@ -83,6 +83,8 @@ Most existing projects already have warnings, style findings and some duplicated
 
 ## Updating later
 
+A project updates itself at the start of every Claude Code session while `auto_update` is on (the default). See [Automatic updates](options.md#automatic-updates). To update by hand:
+
 ```bash
 python3 ~/.cache/coast-standards/$v/enforcement/adopt.py /path/to/your/project --release latest
 ```
