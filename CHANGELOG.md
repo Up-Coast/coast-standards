@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.0.3 — 2026-12-02
+
+A ticket is closed in the same turn its work reaches main
+
+### Added
+
+- A ticket is closed in the same turn its work reaches main, with what is unproven said in the closing comment. Tickets left open to wait for the owner's testing stayed open after the session that merged them ended.
+
 ## 2.0.2 — 2026-12-01
 
 The duplicated-code check skips the scanner's non-code path classes, a project's own included.
