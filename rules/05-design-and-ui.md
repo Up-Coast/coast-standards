@@ -6,7 +6,7 @@ Read this when a task builds or changes UI (project type A). Craft: `design-bett
 
 **DES-1 to DES-4**, **DRY-1** and **DRY-2** live in `docs/domain-rules.md`. [check: context]
 
-## Reading design mocks (the owner's drawing conventions)
+## Reading design mocks (the builder's drawing conventions)
 
 - **A mock draws the thing that changed. Persistent chrome it doesn't redraw is still there.** Render a drill-in mock with a breadcrumb inside its parent. [check: process]
 - **If you ever conclude a mock "needs redrawing" before you can build it, STOP and ask**. [check: process]

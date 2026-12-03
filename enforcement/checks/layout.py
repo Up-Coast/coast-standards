@@ -6,7 +6,7 @@ one table, ``layout.json`` beside this file (enforcement/README.md task E5.1).
 * ``load(root)`` is a project's layout: the defaults, then the keys the project
   overrides under ``"layout"`` in ``<root>/<state_dir>/config.json`` (the
   config file of task E5.3; ``adopt.py --checks-dir`` is the one flag that
-  fills a key, a founder may edit the rest), then any ``overrides`` given.
+  fills a key, a builder may edit the rest), then any ``overrides`` given.
   ``state_dir`` is the anchor the hooks find the config by, so it comes from
   the defaults (or ``<prefix>STATE_DIR``) and a project file cannot move it.
 * ``Layout.expand(text)`` fills ``{key}`` placeholders — the shape ``paths.json``'s

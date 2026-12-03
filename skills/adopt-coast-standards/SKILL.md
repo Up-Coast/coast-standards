@@ -33,7 +33,7 @@ This skill says where the releases are and how to run the installer. The install
    | Which platform? | The installer could not tell | `--platform ios\|macos\|android\|react-native\|web\|python` |
    | Where is the theme file (colours, fonts, spacing)? | The dry run did not find one | The `theme` entry in `.coast/paths.json` (the user's file to edit) |
    | Whose name goes on the baselines? | The git user name is wrong | `--by <name>` |
-   | The owner's name and the product's name | Always | `--owner <name>`, `--product <name>` (used in every refusal message and the `CLAUDE.md` block) |
+   | The builder's name and the product's name | Always | `--owner <name>`, `--product <name>` (used in every refusal message and the `CLAUDE.md` block) |
    | Should any rule, pre-push check or session hook be off? | Always | See below |
    | Is there a check this machine cannot run yet (for example, a build that needs secrets)? | Always | A dated skip in `.coast/rules-exceptions.json`, never a permanent switch-off |
 

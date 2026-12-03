@@ -101,10 +101,10 @@ Every external-service stand-in can return the service's documented failures, no
 
 ## Testing leaves no mess in anyone's inbox
 
-- Send only to the project's listed test addresses, which a filter removes on arrival; never the owner's real address.
+- Send only to the project's listed test addresses, which a filter removes on arrival; never the builder's real address.
 - Read test mail where the filter puts it; never change the filter. Add a new address to the filter before use.
 - Trash anything that got past the filter when the pass ends.
-- A scheduled job failing every run is a defect: fix it or switch it off with the owner's agreement, never hide its notices.
+- A scheduled job failing every run is a defect: fix it or switch it off with the builder's agreement, never hide its notices.
 - Check the project's records (deploy state, test results) before calling an alert a live problem. [check: process]
 
 ---

@@ -133,7 +133,7 @@ Use the shape that matches the page. Use only the sections the project needs, in
 6. **Read more.** A short list of links, one line each.
 7. **License.** One or two sentences and a link.
 
-A personal introduction written by the owner stays exactly as written.
+A personal introduction written by the builder stays exactly as written.
 
 ### Quickstart
 

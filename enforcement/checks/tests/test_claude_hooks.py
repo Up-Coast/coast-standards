@@ -223,7 +223,7 @@ class InfraCommand(BashCase):
                         "npm test && fly deploy"):
             with self.subTest(command=command):
                 self.assertRefused(self.repo.bash("infra-command", command),
-                                   "this changes infrastructure — ask the owner in one line first")
+                                   "this changes infrastructure — ask the builder in one line first")
 
     def test_gh_infrastructure_verbs_are_refused(self):
         for command in ("gh repo delete Up-Coast/coast --yes", "gh secret set ANTHROPIC_API_KEY", "gh ruleset list",
@@ -231,7 +231,7 @@ class InfraCommand(BashCase):
                         "gh api -X PATCH repos/o/r -f default_branch=main", "gh api repos/o/r/hooks -f url=https://x",
                         "gh api -X POST user/repos -f name=new"):
             with self.subTest(command=command):
-                self.assertRefused(self.repo.bash("infra-command", command), "ask the owner in one line first")
+                self.assertRefused(self.repo.bash("infra-command", command), "ask the builder in one line first")
 
     def test_reads_and_ordinary_work_pass(self):
         for command in ("git status", "gh pr create --title x", "gh api repos/o/r", "gh api repos/o/r/rulesets",
@@ -265,7 +265,7 @@ class InfraCommand(BashCase):
                         "wrangler versions upload", "wrangler kv key put k v", "pulumi config set k v",
                         "terraform workspace new prod", "nsupdate -v", "fly machine run image", "cloudflared tunnel run x"):
             with self.subTest(command=command):
-                self.assertRefused(self.repo.bash("infra-command", command), "ask the owner in one line first")
+                self.assertRefused(self.repo.bash("infra-command", command), "ask the builder in one line first")
 
 
 class BashBypasses(BashCase):
@@ -303,7 +303,7 @@ class BashBypasses(BashCase):
                         "while true; do terraform apply; done", "find . -exec aws s3 rb s3://b \\;",
                         "true & fly deploy", "true |& fly deploy", "/usr/local/bin/fly deploy"):
             with self.subTest(command=command):
-                self.assertRefused(self.repo.bash("infra-command", command), "ask the owner in one line first")
+                self.assertRefused(self.repo.bash("infra-command", command), "ask the builder in one line first")
 
     def test_a_commit_inside_a_wrapper_is_still_scanned(self):
         repo = Repo()
@@ -545,7 +545,7 @@ class SettingsFile(unittest.TestCase):
         with open(SETTINGS, encoding="utf-8") as handle:
             settings = json.load(handle)
         self.assertIs(settings["disableAllHooks"], False)
-        self.assertEqual(set(settings["permissions"]), {"deny"}, "the template denies; allow and ask are the founder's")
+        self.assertEqual(set(settings["permissions"]), {"deny"}, "the template denies; allow and ask are the builder's")
         deny = settings["permissions"]["deny"]
         self.assertEqual(len(deny), len(set(deny)), "no rule twice")
         for rule in deny:

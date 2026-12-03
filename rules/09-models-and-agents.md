@@ -16,7 +16,7 @@ Never use the provider's default effort. A frontier model defaults to medium; a 
 
 ## Don't dictate diffs into code you don't own
 
-Send the owner of that code (agent, team or maintainer) the task and the goal, never the diff, and let it decide how. [check: process]
+Send the builder of that code (agent, team or maintainer) the task and the goal, never the diff, and let it decide how. [check: process]
 
 ## Check what you already have before adding manual steps
 

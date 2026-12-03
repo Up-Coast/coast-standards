@@ -44,6 +44,8 @@ Abbey
 
 ## Install it into a project
 
+In these documents, the **builder** is the person building the product with AI agents: an engineer, a product manager, or anyone else directing the work.
+
 You need macOS or Linux, `git`, and Python 3.10 or newer. The [quickstart](docs/quickstart.md) is the short version of these steps.
 
 1. Install the programs the checks run: your platform's linter, formatter and test runner, plus `jscpd`. The list per platform is in the [quickstart](docs/quickstart.md).
@@ -111,7 +113,7 @@ An existing project does not have to fix everything first. The installer counts 
 
 ## Update to a newer release
 
-Projects update themselves. At the start of every Claude Code session, a project installs the newest release and commits it. The session is then told what changed and to fix the existing code for any new rule: small fixes right away, larger ones only after the owner says yes. Set `auto_update` to `false` in `.coast/config.json` to turn this off. Details: [Automatic updates](docs/options.md#automatic-updates).
+Projects update themselves. At the start of every Claude Code session, a project installs the newest release and commits it. The session is then told what changed and to fix the existing code for any new rule: small fixes right away, larger ones only after the builder says yes. Set `auto_update` to `false` in `.coast/config.json` to turn this off. Details: [Automatic updates](docs/options.md#automatic-updates).
 
 To update by hand:
 
@@ -146,7 +148,7 @@ The installer writes `.coast/config.json` on the first install.
 | `adopt.py <project>` at a terminal, first install | It asks three screens of on/off questions: the scanner rules, the steps of the pre-push hook, and the session hooks. Every answer defaults to on. Press Enter to take them all. |
 | `adopt.py <project> --yes` | No questions. Everything is on. |
 | `adopt.py <project> --init` | Asks the questions again on a project that is already installed, and writes the new answers. |
-| `adopt.py <project> --owner "Pat Lee" --product "Example App" --org "Example Co"` | Records the names that refusal messages and the `CLAUDE.md` block use ("ask Pat Lee first"). Blank names read as "the owner" and "this project". |
+| `adopt.py <project> --owner "Pat Lee" --product "Example App" --org "Example Co"` | Records the names that refusal messages and the `CLAUDE.md` block use ("ask Pat Lee first"). Blank names read as "the builder" and "this project". |
 
 After that, edit the file by hand. The next commit, push or agent action reads it. You do not need to re-run the installer.
 
@@ -207,7 +209,7 @@ The same file can also excuse one scanner rule on one file. See [Options](docs/o
 
 `.coast/config.json`, `.coast/rules-exceptions.json` and the installed checks define what is enforced. AI agents are refused when they try to edit them. A switch or an exception is always a person's decision.
 
-When a newer instruction from a project's owner conflicts with a rule here, the newer instruction wins. Update the rules in the same session so they do not stay out of date.
+When a newer instruction from a project's builder conflicts with a rule here, the newer instruction wins. Update the rules in the same session so they do not stay out of date.
 
 ## When a check stops you
 
@@ -220,7 +222,7 @@ A refusal prints one line: the check, the file and line, the rule, and what to d
    python3 ~/.cache/coast-standards/$v/enforcement/adopt.py /path/to/your/project --lower-baselines
    ```
 
-3. If the check is wrong, stop. Tell the project's owner which step is wrong and why. Only a person can switch it off or excuse it (see [Customize](#customize)).
+3. If the check is wrong, stop. Tell the project's builder which step is wrong and why. Only a person can switch it off or excuse it (see [Customize](#customize)).
 
 Never skip the hooks with `--no-verify`. More cases are in [When a check stops you](docs/when-a-check-stops-you.md).
 

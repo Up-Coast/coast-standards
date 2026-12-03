@@ -39,8 +39,8 @@ name; ``verify_rules.py`` resolves it by finding the id in this file and in
   beside it: ``fly status``, ``aws s3 ls``, ``terraform plan`` pass;
   ``fly deploy``, ``aws s3 rb``, ``terraform apply`` do not. ``dig`` and
   ``nslookup`` only read DNS and pass; the DNS writer is ``nsupdate``. The
-  sentence: "this changes infrastructure — ask the owner in one line first"
-  (the owner's name when the project's config gives one, E5.5).
+  sentence: "this changes infrastructure — ask the builder in one line first"
+  (the builder's name when the project's config gives one, E5.5).
 
 * ``no-verify`` — PreToolUse on Bash. Refuses ``--no-verify`` in any git
   command, ``git commit -n`` (its short form) and ``-c core.hooksPath=…``.
@@ -309,10 +309,10 @@ def config_of(root):
 
 
 def owner_name(root):
-    """Who to ask: the owner's name from the config, else the general words."""
+    """Who to ask: the builder's name from the config, else the general words."""
     table = config_of(root)
     name = ((table or {}).get("owner") or {}).get("name") if table else ""
-    return name.strip() if isinstance(name, str) and name.strip() else "the owner"
+    return name.strip() if isinstance(name, str) and name.strip() else "the builder"
 
 
 def hook_is_off(hook_id, root):

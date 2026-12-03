@@ -25,20 +25,20 @@ a run with no terminal takes the defaults without asking) — and read by every
 check from then on. ``--owner``, ``--product`` and ``--org`` fill its ``owner``
 keys, which is where every sentence that names a person or a product reads
 them from (task E5.5). A later run never rewrites the switches: the file is
-the founder's decision, recorded.
+the builder's decision, recorded.
 
-* GOVERNED (replaced on every run, never the founder's to edit):
+* GOVERNED (replaced on every run, never the builder's to edit):
   the checks dir (``.coast/checks/``) — the scanner and its modules and tables
   (``check_rules.py``, ``literals.py``, ``import_matrix.py``, …,
   ``rules_signatures.json``, ``paths.json``, and ``check_doc_comments.py``
   once E1.5 ships it); ``.githooks/pre-commit``, ``pre-push``,
   ``commit-msg``; ``.coast/platform`` (one word); ``.coast/standards-version``
   (the standards commit adopted); ``.coast/seeds.json`` (the checksums below).
-* SEEDS (founder-owned): the platform's linter configs from
+* SEEDS (builder-owned): the platform's linter configs from
   ``enforcement/lint/`` and ``docs/domain-rules.md`` from the platform's
   rules document. A seed is written when absent. A linter seed that still
   equals a shipped seed (this version's or the one recorded at install) is
-  replaced by the current shipped one; a seed the founder edited is left
+  replaced by the current shipped one; a seed the builder edited is left
   alone with a printed note. ``docs/domain-rules.md`` is never replaced
   (decision D157: versioned, never auto-updated).
 * ``CLAUDE.md``: the block between the ``coast-standards: begin/end``
@@ -46,7 +46,7 @@ the founder's decision, recorded.
   a re-adopt replaces that block instead of adding a second) is rewritten
   from ``enforcement/TEMPLATE-PROJECT-CLAUDE.md`` with the platform, the
   standards commit and the enforced/total number (``verify_rules.py`` on
-  the project's rules document); text outside the markers is the founder's
+  the project's rules document); text outside the markers is the builder's
   and untouched. A CLAUDE.md with no markers gets the block appended once;
   markers in any other arrangement refuse the run before anything is written.
 * ``.coast/installed.json``: the governed files this run put under
@@ -76,14 +76,14 @@ the founder's decision, recorded.
   ``disableAllHooks`` keys are governed and rewritten from
   ``enforcement/hooks/claude-settings.json``, the shipped ``permissions.deny``
   rules are merged in front of the project's own; any other key in an
-  existing settings file is the founder's and kept.
+  existing settings file is the builder's and kept.
 * ``git config core.hooksPath .githooks``.
 * A first-push secret scan (the first adoption, or ``--secret-scan``): the
   scanner's ``secret-literal`` group over every tracked file; findings are
   printed as FAIL lines and the exit code is 1.
 
 Running it twice on the same tree produces no change the second time; the
-report says ``wrote``, ``replaced``, ``unchanged`` or ``kept (founder-edited)``
+report says ``wrote``, ``replaced``, ``unchanged`` or ``kept (builder-edited)``
 per file. ``--dry-run`` prints the same report and writes nothing. Stdlib
 only. No network, except ``--release``: it fetches a published release of the
 standards (a GitHub tag's tarball) into a cache and installs from that copy, so
@@ -156,7 +156,7 @@ SESSION_HOOKS = (
 )
 # The writing guides: Claude Code skills an agent follows when it writes documentation. They are
 # guidance, not checks (nothing can judge prose deterministically), so they are installed as seeds
-# the owner may edit, and a project with its own documentation instructions switches them off.
+# the builder may edit, and a project with its own documentation instructions switches them off.
 WRITING_GUIDES = (
     ("write-developer-documentation", "how to write READMEs, settings references, troubleshooting pages and release notes"),
     ("write-a-guide", "how to write a short guide to a tool, dashboard or process"),
@@ -262,7 +262,7 @@ def detect_platform(project):
         if mac and not ios:
             return "macos"
         # An app without Package.swift (or one naming both platforms) is an Xcode project: its
-        # pbxproj says which SDK it builds for. Every one of the owner's apps is shaped this way.
+        # pbxproj says which SDK it builds for. Every one of the builder's apps is shaped this way.
         platforms = pbxproj_platforms(project)
         if platforms == {"ios"}:
             return "ios"
@@ -389,7 +389,7 @@ class Adoption:
         return self.put(relative, (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
 
     def put_seed(self, relative, data: bytes, replace_when_unedited=True):
-        """A founder-owned seed: written when absent, replaced only while it still equals a shipped seed."""
+        """A builder-owned seed: written when absent, replaced only while it still equals a shipped seed."""
         full = self.path(relative)
         shipped = sha256(data)
         recorded = self.seeds.get(relative, {}).get("sha256")
@@ -413,7 +413,7 @@ class Adoption:
                     handle.write(data)
             self.seeds[relative] = {"sha256": shipped, "written": self.today.isoformat()}
             return
-        self.say("kept (founder-edited)", relative, "differs from the shipped seed; not touched")
+        self.say("kept (builder-edited)", relative, "differs from the shipped seed; not touched")
 
     # -- the steps
 
@@ -448,9 +448,9 @@ class Adoption:
         return data if shipped == own else data.replace(shipped.encode("utf-8"), own.encode("utf-8"))
 
     def install_config(self):
-        """The config: written once from the defaults (the answers, the owner flags and the layout
+        """The config: written once from the defaults (the answers, the builder flags and the layout
         overrides folded in), then left alone — a later run only writes the keys a flag names.
-        The switches are the founder's, recorded in a GOVERNING file. Then the layout rendered for the
+        The switches are the builder's, recorded in a GOVERNING file. Then the layout rendered for the
         sh hooks, which carries the config's switches too."""
         self.config["layout"] = self.layout.overrides()
         data = config_table.dump(self.config).encode("utf-8")
@@ -477,7 +477,7 @@ class Adoption:
     def install_claude_hooks(self):
         """The Claude Code session layer (E2.1, decision 3): the one hook entry point, governed,
         and the committed .claude/settings.json — its ``hooks`` key is governed and rewritten from
-        the shipped template; every other key in an existing settings file is the founder's and kept."""
+        the shipped template; every other key in an existing settings file is the builder's and kept."""
         entry = os.path.join(HOOKS_DIR, "claude-hook.py")
         template = os.path.join(HOOKS_DIR, "claude-settings.json")
         settings = self.layout["settings_file"]
@@ -494,7 +494,7 @@ class Adoption:
         merged["_comment"] = shipped.get("_comment", "")
         # E2.8: the permission layer travels with the hooks. `disableAllHooks` is replaced (a project false
         # overrides a user true, per the hooks page); the shipped deny rules go in front of the project's own
-        # deny list, once each; the project's allow/ask and every other key are the founder's and kept.
+        # deny list, once each; the project's allow/ask and every other key are the builder's and kept.
         if "disableAllHooks" in shipped:
             merged["disableAllHooks"] = shipped["disableAllHooks"]
         shipped_deny = list((shipped.get("permissions") or {}).get("deny") or [])
@@ -562,13 +562,13 @@ class Adoption:
             self.say("note", self.layout["rules_document"], f"no rules document for {self.platform} in the standards repo")
 
     def put_rules_document(self, shipped):
-        """docs/domain-rules.md belongs to the owner, and it is also versioned. Its first line names the
+        """docs/domain-rules.md belongs to the builder, and it is also versioned. Its first line names the
         release in which its text last changed (tools/build_rules.py keeps that stamp; the old
         `coast-rules-version: N` stamps count as older than any release). A copy from an older release is
-        replaced, and the copy it replaces is written beside it so nothing the owner wrote is lost. A copy
+        replaced, and the copy it replaces is written beside it so nothing the builder wrote is lost. A copy
         whose only difference is the stamp is replaced with no backup. A copy with no stamp is upgraded only
         when it is still the unedited file this installer wrote. A copy at the current release that differs
-        is the owner's edit, and is left alone."""
+        is the builder's edit, and is left alone."""
         relative = self.layout["rules_document"]
         full = self.path(relative)
         shipped_path = os.path.join(STANDARDS_ROOT, "rules", "platform", f"domain-rules-{self.platform}.md")
@@ -587,7 +587,7 @@ class Adoption:
         older = (release_stamps.release_key(have_label) < release_stamps.release_key(want_label)
                  if have_label is not None else unedited_seed)
         if not older:
-            self.say("kept (founder-edited)", relative, "differs from the shipped rules at the same release; not touched")
+            self.say("kept (builder-edited)", relative, "differs from the shipped rules at the same release; not touched")
             return
         if release_stamps.without_stamp(current_text) != release_stamps.without_stamp(shipped_text) and not unedited_seed:
             base, extension = os.path.splitext(relative)
@@ -628,7 +628,7 @@ class Adoption:
         block written under the old ``up-coast-standards`` name is replaced, not doubled). Markers
         in any other arrangement — an end before its begin, a begin with no end, a stray marker
         outside the pair — are refused out loud: the old code appended a block on every run and,
-        after an orphaned begin, deleted the founder's text on the next. Nothing is guessed here."""
+        after an orphaned begin, deleted the builder's text on the next. Nothing is guessed here."""
         begins = [m.start() for m in re.finditer(re.escape(BLOCK_BEGIN) + "|" + re.escape(OLD_BLOCK_BEGIN), text)]
         ends = [(m.start(), m.end()) for m in re.finditer(re.escape(BLOCK_END) + "|" + re.escape(OLD_BLOCK_END), text)]
         if not begins and not ends:
@@ -673,7 +673,7 @@ class Adoption:
                         os.rmdir(folder)
                 self.seeds.pop(relative, None)
             else:
-                self.say("kept (founder-edited)", relative, "OFF in the config, but edited here, so it was not removed")
+                self.say("kept (builder-edited)", relative, "OFF in the config, but edited here, so it was not removed")
 
     def install_claude_md(self):
         counts = self.rules_number()
@@ -686,7 +686,7 @@ class Adoption:
                            "ADVISORY": counts["advisory"], "REVIEW": counts["review"], "PROCESS": counts["process"],
                            "OFF": counts["off"], "OPEN": counts["open"],
                            "SWITCHED_OFF": f" ({counts['off']} switched off in the config)" if counts["off"] else "",
-                           "OWNER": owner.get("name") or "the owner", "PRODUCT": owner.get("product") or "this project",
+                           "OWNER": owner.get("name") or "the builder", "PRODUCT": owner.get("product") or "this project",
                            "PRODUCT_AT_START": owner.get("product") or "This project",
                            "CHECKS_DIR": self.layout["checks_dir"], "HOOKS_DIR": self.layout["hooks_dir"],
                            "STATE_DIR": self.layout["state_dir"], "SESSION_HOOK": self.layout["session_hook"],
@@ -724,7 +724,7 @@ class Adoption:
         path; unbound, it fails `second-theme-file` on every push. Bind the one it has (the
         first, sorted, when there are several — the others are then real second theme files)
         as the project's own `theme` class, and its folder as `ui_lib`, in .coast/paths.json.
-        Written once; a founder edits it from there (it is GOVERNING: agents never do)."""
+        Written once; a builder edits it from there (it is GOVERNING: agents never do)."""
         if self.load_json(self.state("paths.json")) is not None:
             return
         done = subprocess.run([sys.executable, os.path.join(CHECKS_DIR, "check_rules.py"), "--tree", "--platform", self.platform],
@@ -745,7 +745,7 @@ class Adoption:
         if folder:
             classes["ui_lib"] = [folder + "/**"]
         self.put_json(self.state("paths.json"), {
-            "_comment": "This project's own path-class bindings, merged over the platform's defaults (enforcement/README.md section 4.2). Written once by adopt.py from the theme file it found; a founder edits it from here.",
+            "_comment": "This project's own path-class bindings, merged over the platform's defaults (enforcement/README.md section 4.2). Written once by adopt.py from the theme file it found; a builder edits it from here.",
             "platforms": {self.platform: {"classes": classes}}})
         self.say("note", self.state("paths.json"), "bound the theme " + ", ".join(siblings)
                  + (f" (the folder {folder}/ is the UI library)" if folder else ""))
@@ -1052,7 +1052,7 @@ def flatten_rows(document):
 
 
 def build_config(project, args, first_adoption):
-    """The project's config for this run: the file merged over the defaults, the owner flags laid on,
+    """The project's config for this run: the file merged over the defaults, the builder flags laid on,
     and — on --init, or a first adoption at a terminal without --yes — the answers to the questions."""
     try:
         config = config_table.load(project)
@@ -1083,7 +1083,7 @@ def main(argv=None):
                         help="ask the on/off questions (rules, seats, session hooks, writing guides, auto_update) and write the answers to the config; "
                              "a first adoption at a terminal asks anyway, once")
     parser.add_argument("--yes", action="store_true", help="take every default without asking (everything on)")
-    parser.add_argument("--owner", metavar="NAME", help="the owner's name, for every sentence that says who to ask (config owner.name)")
+    parser.add_argument("--owner", metavar="NAME", help="the builder's name, for every sentence that says who to ask (config owner.name)")
     parser.add_argument("--product", metavar="NAME", help="the product's name (config owner.product)")
     parser.add_argument("--org", metavar="NAME", help="the organisation's name (config owner.org)")
     parser.add_argument("--by", help="who is adopting (recorded in the baselines); default: git user.name")

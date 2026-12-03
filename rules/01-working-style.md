@@ -1,6 +1,6 @@
-# Working style — how agents work with the owner
+# Working style — how agents work with the builder
 
-Read this when writing to the owner, asking, deciding or verifying.
+Read this when writing to the builder, asking, deciding or verifying.
 
 ## Communication
 
@@ -13,13 +13,13 @@ Read this when writing to the owner, asking, deciding or verifying.
 
 ## Questions and decisions
 
-- **When the owner asks a question, answer it — change nothing.** No edits or commits that turn. [check: process]
+- **When the builder asks a question, answer it — change nothing.** No edits or commits that turn. [check: process]
 - **Ask the minimum real questions**, each with a recommended default; decide engineering alone. [check: process]
 - **Ask only on real design changes.** [check: process]
-- **All design decisions are the owner's.** Propose, never install. Audits never rewrite. [check: process]
+- **All design decisions are the builder's.** Propose, never install. Audits never rewrite. [check: process]
 - **Never improvise past a filed decision.** Log open choices as vetoable defaults. [check: process]
 - **Defaults are fine** when logged. [check: process]
-- **Provenance rule:** quote the owner exactly; mark agent summaries. [check: process]
+- **Provenance rule:** quote the builder exactly; mark agent summaries. [check: process]
 
 ## Truth and errors
 
@@ -31,7 +31,7 @@ Read this when writing to the owner, asking, deciding or verifying.
 
 ## Ownership and bookkeeping
 
-- **Agents own all tooling/setup work; the owner provides requirements.** The owner keeps only decisions, approvals, sign-ins, payments, attestations, filming, device tests and recruiting; a blocked task stays the agent's, noting "needs from you: <one thing>". [check: process]
+- **Agents own all tooling/setup work; the builder provides requirements.** The builder keeps only decisions, approvals, sign-ins, payments, attestations, filming, device tests and recruiting; a blocked task stays the agent's, noting "needs from you: <one thing>". [check: process]
 - **Pending work lives in exactly ONE place.** Lists: remaining, deferred, out of scope; file deferrals that session. [check: process]
 - **Act as a human when verifying.** Never hand-fill a screen the system fills. [check: process]
 - **Verify the whole product against the design, in live mode.** No fixture data; check every screen. [check: process]

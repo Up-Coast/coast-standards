@@ -20,7 +20,7 @@ For example, `04-localization.md` holds the locale defaults; the twelve checked 
 | File | What it covers | Applies to |
 |---|---|---|
 | [00-priority-rules.md](00-priority-rules.md) | The non-negotiables, in priority order. **DRY is the rule above all other rules.** | every project |
-| [01-working-style.md](01-working-style.md) | How agents work with a project's owner: communication, verification, reporting, decisions | every project |
+| [01-working-style.md](01-working-style.md) | How agents work with a project's builder: communication, verification, reporting, decisions | every project |
 | [02-architecture-and-code.md](02-architecture-and-code.md) | Layering, single responsibility, naming, DRY, reactive state and responsive layout | all types; the platform-behaviour section is apps only |
 | [03-security-owasp.md](03-security-owasp.md) | OWASP-based security rules, and handling sensitive code | every project |
 | [04-localization.md](04-localization.md) | Locale defaults and language requirements | apps and frontends only |

@@ -26,7 +26,7 @@ Run the installer as `python3 <release>/enforcement/adopt.py <project> [flags]`.
 | `--dry-run` | Prints what would change. Writes nothing. |
 | `--init` | Asks the on/off questions again (scanner rules, pre-push steps, session hooks, writing guides) and writes the answers to `.coast/config.json`. A first install at a terminal asks them anyway, once. |
 | `--yes` | Takes every default without asking. Everything is on. |
-| `--owner NAME` | The owner's name, used in refusal messages ("ask NAME first"). Saved as `owner.name`. |
+| `--owner NAME` | The builder's name, used in refusal messages ("ask NAME first"). Saved as `owner.name`. |
 | `--product NAME` | The product's name. Saved as `owner.product`. |
 | `--org NAME` | The organisation's name. Saved as `owner.org`. |
 | `--release VERSION` | Downloads that version (for example `1.9.1`, or `latest` for the newest) and installs from it instead of from the copy you ran. Use it to update. |
@@ -83,7 +83,7 @@ An example with some changes:
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `version` | number | `1` | The format of the file. Leave it as it is. |
-| `owner.name` | text | `""` | The owner's name in refusal messages and the `CLAUDE.md` block. Blank reads as "the owner". |
+| `owner.name` | text | `""` | The builder's name in refusal messages and the `CLAUDE.md` block. Blank reads as "the builder". |
 | `owner.product` | text | `""` | The product's name. Blank reads as "this project". |
 | `owner.org` | text | `""` | The organisation's name. |
 | `rules.off` | list of ids | `[]` | Scanner rules that do not run. Use the id from a `FAIL` line (`:scrim-modal:`). |
@@ -289,7 +289,7 @@ With `auto_update` on (the default), every Claude Code session start does this b
 | Size | What the session does |
 |---|---|
 | 3 or less: one module or feature, a handful of files, a mechanical change, and the existing tests show nothing broke | Fixes it in that session, in its own commit, before other work. |
-| 5 or more: many files, more than one module or feature, real unknowns, or regression testing beyond the existing tests | Does not start. It asks the owner, with the size and the reason, and waits for a yes. |
+| 5 or more: many files, more than one module or feature, real unknowns, or regression testing beyond the existing tests | Does not start. It asks the builder, with the size and the reason, and waits for a yes. |
 
 A failed check or download never stops the session. It prints one line naming the release the session follows.
 

@@ -15,7 +15,7 @@ one in ``<state_dir>/standards-version`` exists:
 3. The session is told what changed (the changelog sections between the two releases) and what
    the new or changed checks find in the existing code (findings, files, areas), with the rule
    that sizes the fix: a 3 or less in story points is fixed in this session; a 5 or more waits
-   for the owner's yes.
+   for the builder's yes.
 
 It never stops a session: a failure is one line saying which release the session follows.
 Stdlib only; shipped into the project's checks directory.
@@ -44,7 +44,7 @@ SIZING = ("Apply the new and changed rules to the existing code. Size that work 
           "a 3 or less (one module or feature, a handful of files, a mechanical change, the existing tests "
           "show nothing broke) is done in this session, in its own commit, before other work. A 5 or more "
           "(many files, more than one module or feature, real unknowns, or regression testing beyond the "
-          "existing tests) is not started: ask the owner in one line, with the size and why, and wait for a yes.")
+          "existing tests) is not started: ask the builder in one line, with the size and why, and wait for a yes.")
 
 
 def git(root, *args, timeout=60, strip=True):

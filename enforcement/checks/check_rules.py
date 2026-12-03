@@ -64,7 +64,7 @@ Exceptions (agents cannot write either):
   ``dir/**`` glob.
 
 A diff that touches only GOVERNING or git paths passes (gate maintenance
-is the founder's own work). Stdlib only. No network. No model.
+is the builder's own work). Stdlib only. No network. No model.
 """
 
 from __future__ import annotations

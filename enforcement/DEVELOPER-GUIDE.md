@@ -60,7 +60,7 @@ It is Python 3 (standard library only) and POSIX `sh`, with no network and no AI
 | **Seat** | One check in the pre-push hook: `build`, `tests`, `lint`, `format`, `rules-scan`, `doc-comments`, `jscpd`, `gh-ruleset`. |
 | **Scope** | What a push changed: `none` (prose only), `files` (code), or `all` (the checks themselves). |
 | **Governing file** | A file that defines the checks. The installer replaces it, and agents may not edit it. |
-| **Seed** | A file the installer writes once; the owner controls it afterwards. |
+| **Seed** | A file the installer writes once; the builder controls it afterwards. |
 | **Exception** | A person's entry in `.coast/rules-exceptions.json` that excuses a signature on a path, or a seat until a date. |
 | **The number** | "Rules enforced by a check N of M", shown in `CLAUDE.md`, the verifier output, the session-start context and Coast's Rules tab. |
 
@@ -320,9 +320,9 @@ Added-scope built-ins read the whole file but report only added lines.
 {
   "baselines": [
     {"id": "spacing-literal", "count": 839, "deadline": "2026-12-03",
-     "written": "2026-09-04", "by": "the owner", "moves": []},
+     "written": "2026-09-04", "by": "the builder", "moves": []},
     {"id": "build-warnings",  "count": 22,  "deadline": "2026-12-03",
-     "written": "2026-09-04", "by": "the owner", "moves": []}
+     "written": "2026-09-04", "by": "the builder", "moves": []}
   ]
 }
 ```
@@ -380,7 +380,7 @@ The installer writes it first when it finds a theme file outside the default pat
   "exceptions": [
     {"id": "secret-literal", "path": "Tests/AuthTests/FixtureKeys.swift",
      "reason": "a fake sk-ant key read by the code under test",
-     "who": "the owner", "when": "2026-09-04"}
+     "who": "the builder", "when": "2026-09-04"}
   ]
 }
 ```
@@ -495,7 +495,7 @@ A person can skip one check until a date in `.coast/rules-exceptions.json`:
 ```json
 {"exceptions": [
   {"seat": "build", "reason": "the build needs env vars this checkout has not got",
-   "who": "the owner", "when": "2026-09-05", "until": "2026-09-19"}
+   "who": "the builder", "when": "2026-09-05", "until": "2026-09-19"}
 ]}
 ```
 
@@ -562,7 +562,7 @@ Every flag is described in [docs/options.md](../docs/options.md), and `adopt.py 
 | `COAST_STANDARDS_MAIN_ARCHIVE` | Address of `main`'s tarball, used when a version has no tag yet. |
 | `COAST_STANDARDS_VERSION_URL` | Address of `main`'s `CHECKS-VERSION`, read as the newest version. |
 
-`--release` and the self-update are the only network use. Tests point all three addresses at local files, so no test reaches the network. A downloaded release whose `CHECKS-VERSION` does not match is refused. The report prints `wrote`, `replaced`, `unchanged`, `kept (founder-edited)` or `would write` for each file.
+`--release` and the self-update are the only network use. Tests point all three addresses at local files, so no test reaches the network. A downloaded release whose `CHECKS-VERSION` does not match is refused. The report prints `wrote`, `replaced`, `unchanged`, `kept (builder-edited)` or `would write` for each file.
 
 ### 10.2 Platform detection
 
@@ -648,7 +648,7 @@ Every merge to `main` is a new version, and every version is published as a GitH
 | A project's version | `.coast/standards-version`: `1.0.0` from a tarball or tagged clone, `1.0.0+<commit>` otherwise |
 | Rules release | First line of each platform rules file: `<!-- coast-standards-release: X.Y.Z -->`, the version in which its text last changed. Old `coast-rules-version: N` stamps count as older than any version. |
 
-A project can install any version with `adopt.py <project> --release <version>`. `--release latest` installs the newest version: the one in `CHECKS-VERSION` on `main`. A version with no tag yet downloads from `main` when `main` holds that version. A rules document from an older version is upgraded at adoption. A copy from the current version that differs is the owner's edit, and is left alone.
+A project can install any version with `adopt.py <project> --release <version>`. `--release latest` installs the newest version: the one in `CHECKS-VERSION` on `main`. A version with no tag yet downloads from `main` when `main` holds that version. A rules document from an older version is upgraded at adoption. A copy from the current version that differs is the builder's edit, and is left alone.
 
 ### 12.1 Every merge raises the version
 
@@ -747,7 +747,7 @@ Refusals a developer meets day to day (a count went up or down, a hanging test, 
 **A signature is wrong.**
 
 - *What it means:* the pattern flags good code.
-- *What to do:* fix it in the standards repo with fixtures that prove both directions (§14.1), then re-adopt. Until then, the owner can excuse it (§5.7, §8.6).
+- *What to do:* fix it in the standards repo with fixtures that prove both directions (§14.1), then re-adopt. Until then, the builder can excuse it (§5.7, §8.6).
 
 **`CLAUDE.md` markers stop the run.**
 

@@ -2,7 +2,7 @@
 
 Every promise has a plant on a throwaway git repository shaped like an iOS
 project: adopting twice changes nothing the second time; a seed the
-founder edited survives a re-adopt while an unedited one takes the new
+builder edited survives a re-adopt while an unedited one takes the new
 shipped version; the installed pre-commit hook refuses a staged
 ui-string-literal and passes a clean file; commit-msg refuses an empty
 subject and a long one; and the pre-push jscpd seat refuses a copied block that is not
@@ -227,7 +227,7 @@ class AdoptTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(os.path.isfile(os.path.join(self.project.path, ".coast/hooks/claude-hook.py")))
         settings = json.loads(self.project.read(".claude/settings.json"))
-        self.assertEqual(settings["permissions"]["allow"], ["Bash(ls:*)"], "the founder's own settings must survive")
+        self.assertEqual(settings["permissions"]["allow"], ["Bash(ls:*)"], "the builder's own settings must survive")
         self.assertEqual(settings["model"], "opus")
         self.assertIn("Bash(git push --force*)", settings["permissions"]["deny"])
         self.assertIs(settings["disableAllHooks"], False)
@@ -240,7 +240,7 @@ class AdoptTests(unittest.TestCase):
 
     def test_adoption_merges_the_deny_rules_in_front_of_the_projects_own_and_resets_disable_all_hooks(self):
         # E2.8: the permission layer travels with the hooks. The shipped deny rules are written once each, before
-        # the project's own; the project's ask list is untouched; a founder's `disableAllHooks: true` becomes false.
+        # the project's own; the project's ask list is untouched; a builder's `disableAllHooks: true` becomes false.
         self.project.write(".claude/settings.json", json.dumps({
             "disableAllHooks": True,
             "permissions": {"deny": ["Bash(rm -rf *)", "Bash(git push --force*)"], "ask": ["Bash(npm publish *)"]}}))
@@ -384,7 +384,7 @@ class AdoptTests(unittest.TestCase):
         self.assertEqual(bindings["platforms"]["ios"]["classes"]["ui_lib"], ["Sources/App/DesignSystem/**"])
         code, out = self.project.hook("pre-push", "--seat", "rules-scan")
         self.assertNotIn("second-theme-file", out)
-        # bound once: a re-adopt leaves the founder's file alone
+        # bound once: a re-adopt leaves the builder's file alone
         self.project.write(".coast/paths.json", json.dumps({"platforms": {"ios": {"classes": {"theme": ["Elsewhere.swift"]}}}}))
         self.project.adopt()
         self.assertIn("Elsewhere.swift", self.project.read(".coast/paths.json"))
@@ -869,7 +869,7 @@ class AdoptTests(unittest.TestCase):
 
     def test_claude_md_markers_in_a_wrong_arrangement_refuse_before_anything_is_written(self):
         # The old rewrite appended a block on every run when the end marker came first, and after
-        # an orphaned begin the next run deleted the founder's text up to the appended block.
+        # an orphaned begin the next run deleted the builder's text up to the appended block.
         # Any arrangement but one begin followed by one end (or none) is refused, and nothing is written.
         wrong = {
             "end before begin": "# My app\n\n<!-- coast-standards: end -->\nMy notes.\n<!-- coast-standards: begin (x) -->\n",
@@ -939,7 +939,7 @@ class AdoptTests(unittest.TestCase):
     def test_a_governed_file_the_new_release_no_longer_ships_is_removed(self):
         # A module renamed upstream left its old file in .coast/checks for ever. The manifest
         # says what was installed; what this release does not ship is removed. A file the
-        # founder put there is not the installer's and stays.
+        # builder put there is not the installer's and stays.
         with tempfile.TemporaryDirectory() as older:
             shipped = os.path.join(older, "checks")
             shutil.copytree(CHECKS_DIR, shipped, ignore=shutil.ignore_patterns("__pycache__", "tests"))
@@ -952,7 +952,7 @@ class AdoptTests(unittest.TestCase):
         manifest = json.loads(self.project.read(".coast/installed.json"))
         self.assertIn(".coast/checks/old_module.py", manifest["files"])
         self.assertIn(".githooks/pre-push", manifest["files"])
-        self.project.write(".coast/checks/mine.py", "# the founder's own\n")
+        self.project.write(".coast/checks/mine.py", "# the builder's own\n")
         code, out = self.project.adopt("--dry-run")
         self.assertIn("would remove", out)
         self.assertTrue(os.path.isfile(os.path.join(self.project.path, ".coast/checks/old_module.py")))
@@ -965,7 +965,7 @@ class AdoptTests(unittest.TestCase):
         self.assertNotIn(".coast/checks/old_module.py", json.loads(self.project.read(".coast/installed.json"))["files"])
 
     def test_detect_platform_reads_the_pbxproj_of_an_xcodeproj_only_project(self):
-        # Every one of the owner's apps is an .xcodeproj with no Package.swift; detection returned None for all of them.
+        # Every one of the builder's apps is an .xcodeproj with no Package.swift; detection returned None for all of them.
         def pbxproj(*settings):
             folder = tempfile.mkdtemp()
             self.addCleanup(shutil.rmtree, folder, True)
@@ -980,7 +980,7 @@ class AdoptTests(unittest.TestCase):
         self.assertIsNone(adopt.detect_platform(pbxproj("SWIFT_VERSION = 5.0")), "no SDK named: ask")
 
     def test_founder_edited_seed_survives_a_re_adopt(self):
-        """A shipped lint seed the founder edited is kept; one still equal to the old shipped seed takes the new one."""
+        """A shipped lint seed the builder edited is kept; one still equal to the old shipped seed takes the new one."""
         with tempfile.TemporaryDirectory() as fake_standards:
             lint = os.path.join(fake_standards, "enforcement", "lint")
             os.makedirs(lint)
@@ -996,7 +996,7 @@ class AdoptTests(unittest.TestCase):
                 self.assertEqual(code, 0, out)
                 self.assertIn("wrote                  .swiftlint.yml", out)
                 self.assertEqual(self.project.read(".swiftlint.yml"), "opt_in_rules:\n  - force_unwrapping\n")
-                # The founder edits one seed; the other stays as shipped. Then the shipped seeds change.
+                # The builder edits one seed; the other stays as shipped. Then the shipped seeds change.
                 self.project.write(".swiftlint.yml", "opt_in_rules:\n  - force_unwrapping\n  - my_own_rule\n")
                 with open(os.path.join(lint, "swiftlint.yml"), "w") as handle:
                     handle.write("opt_in_rules:\n  - force_unwrapping\n  - force_try\n")
@@ -1004,7 +1004,7 @@ class AdoptTests(unittest.TestCase):
                     handle.write('{"version": 2}\n')
                 code, out = self.project.adopt()
                 self.assertEqual(code, 0, out)
-                self.assertIn("kept (founder-edited)  .swiftlint.yml", out)
+                self.assertIn("kept (builder-edited)  .swiftlint.yml", out)
                 self.assertEqual(self.project.read(".swiftlint.yml"), "opt_in_rules:\n  - force_unwrapping\n  - my_own_rule\n")
                 self.assertIn("replaced               .swift-format", out)
                 self.assertEqual(self.project.read(".swift-format"), '{"version": 2}\n')
@@ -1035,7 +1035,7 @@ class AdoptTests(unittest.TestCase):
         block = self.project.read("CLAUDE.md")
         self.assertIn("follow the writing guides in `.claude/skills/write-developer-documentation/SKILL.md`", block)
         self.assertIn("They are guidance, not checks", block)
-        # An edited guide is the owner's: a re-adopt keeps it, and so does switching it off.
+        # An edited guide is the builder's: a re-adopt keeps it, and so does switching it off.
         self.project.write(guide, self.project.read(guide) + "\nOur own house rule.\n")
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
@@ -1073,20 +1073,20 @@ class AdoptTests(unittest.TestCase):
         self.assertEqual(self.project.read(rules), shipped)
         self.assertIn("no backup was kept", out)
         self.assertFalse(os.path.exists(os.path.join(self.project.path, "docs", "domain-rules.v8.md")))
-        # An old stamp with the owner's edits: replaced, and the edited copy kept beside it.
+        # An old stamp with the builder's edits: replaced, and the edited copy kept beside it.
         self.project.write(rules, "<!-- coast-rules-version: 8 -->\n" + body + "\n- **MINE-1** Our own rule. [check: review]\n")
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
         self.assertEqual(self.project.read(rules), shipped)
         self.assertIn("MINE-1", self.project.read("docs/domain-rules.v8.md"))
-        # The same release, edited: the owner's file, left alone.
+        # The same release, edited: the builder's file, left alone.
         edited = shipped + "\n- **MINE-2** Another rule. [check: review]\n"
         self.project.write(rules, edited)
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
         self.assertEqual(self.project.read(rules), edited)
-        self.assertIn("kept (founder-edited)  docs/domain-rules.md", out)
-        # No stamp at all: a file the owner wrote themselves is never replaced.
+        self.assertIn("kept (builder-edited)  docs/domain-rules.md", out)
+        # No stamp at all: a file the builder wrote themselves is never replaced.
         self.project.write(rules, "# Our rules\n")
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
@@ -1205,7 +1205,7 @@ class HookTests(unittest.TestCase):
 
     def test_commit_msg_counts_characters_not_bytes(self):
         # wc -m counts bytes under a C locale: a 98-character subject with two em dashes read as 102.
-        subject = "A wrong check is a founder's call — not a dead end — one seat excused, dated, recorded"
+        subject = "A wrong check is a builder's call — not a dead end — one seat excused, dated, recorded"
         self.assertLessEqual(len(subject), 100)
         path = os.path.join(self.project.path, "MSG")
         with open(path, "w", encoding="utf-8") as handle:
@@ -1287,7 +1287,7 @@ class HookTests(unittest.TestCase):
         code, out = self.project.hook("pre-push", "--seat", "jscpd", env=env)
         self.assertEqual(code, 0, out)
         self.assertIn("gate: jscpd (no duplicated code)", out)
-        # Duplication in test code is not counted (the owner's decision): a copied test block passes.
+        # Duplication in test code is not counted (the builder's decision): a copied test block passes.
         test_body = "import XCTest\nfunc check(input: Int) -> Int {\n    var total = 0\n" + BLOCK + "    return total\n}\n"
         self.project.write("Tests/AppTests/OneTests.swift", test_body)
         self.project.write("Tests/AppTests/TwoTests.swift", test_body.replace("check(", "checkAgain("))
@@ -1521,7 +1521,7 @@ class SelfUpdateTests(unittest.TestCase):
         self.assertIn(f"New or changed checks: {self.dropped}", out)
         self.assertIn("a 3 or less", out)
         self.assertIn("A 5 or more", out)
-        self.assertIn("ask the owner", out)
+        self.assertIn("ask the builder", out)
         self.assertIn(f"## {self.number}", out, "the changelog of the releases in between")
         # Already on the newest: nothing to say, nothing written.
         self.assertEqual(self.run_update().strip(), "Coast Standards: this project carries the newest release.")

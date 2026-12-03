@@ -143,7 +143,7 @@ elif [ "${1-}" = "--measure" ]; then
   push_remote=""; push_url=""
 fi
 
-# A seat a PERSON has excused, with a reason and a date it runs again. The founder writes
+# A seat a PERSON has excused, with a reason and a date it runs again. The builder writes
 # these into the state dir's rules-exceptions.json, which is GOVERNING — the session hooks refuse an
 # agent editing it, so this is a door only a human can open. It exists because a wrong check
 # would otherwise block every push with no sanctioned way out: the rules say never
@@ -312,7 +312,7 @@ fi
 # all. Work in progress is pushed as often as it is committed, compiling or not, the way a
 # team's branches work; a session is never kept from saving its work by a check that
 # belongs to the integration. The push to the default branch judges every commit it brings
-# in, so nothing reaches it unverified (the owner's decision, 1.17.0; until then the fast
+# in, so nothing reaches it unverified (the builder's decision, 1.17.0; until then the fast
 # seats ran on every push and the tree-wide ratchets refused work branches for debt they
 # had not added).
 # A push naming the default branch, a tag, or no ref lines (a `--seat` run) runs everything.
@@ -356,7 +356,7 @@ fi
 # A project that had its own hooks keeps them: ours run first, then its own, with the same
 # ref lines on stdin. adopt.py wrote the path it found into the state dir's previous-hooks-path.
 # one adopting web project's pre-push ran gitleaks, and pointing core.hooksPath at our hooks dir switched
-# that off without a word — a check the founder chose is never dropped on the floor.
+# that off without a word — a check the builder chose is never dropped on the floor.
 previous_hooks() {
   [ -f "$state/previous-hooks-path" ] || return 0
   previous=$(tr -d '[:space:]' < "$state/previous-hooks-path")
@@ -964,7 +964,7 @@ case "$platform" in
       fi
     fi
     # The layer's own folder is the layer's, not the project's code: the seeds exclude it and
-    # so does the battery, so a seat stays right whatever a founder edits into a seed. The flags
+    # so does the battery, so a seat stays right whatever a builder edits into a seed. The flags
     # are the tools' own: ruff `--extend-exclude` ("adds additional files and directories on top
     # of those already excluded"), mypy `--exclude` (a regular expression, hence the escaped name).
     if wants lint && scoped lint; then
