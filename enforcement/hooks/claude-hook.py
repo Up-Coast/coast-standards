@@ -190,6 +190,9 @@ import shlex
 import subprocess
 import sys
 
+# The checks this hook imports must not leave __pycache__ in the project.
+sys.dont_write_bytecode = True
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The two names carried before the table is at hand (see "Where things are"); a test proves they are its defaults.
 ENV_PREFIX = "COAST_"

@@ -1494,7 +1494,9 @@ class SelfUpdateTests(unittest.TestCase):
             handle.write(self.number + "\n")
         self.env = clean_env(COAST_STANDARDS_RELEASES="file://" + self.releases + "/",
                              COAST_STANDARDS_VERSION_URL="file://" + self.version_file,
-                             COAST_STANDARDS_CACHE=os.path.join(self.work.name, "cache"))
+                             COAST_STANDARDS_CACHE=os.path.join(self.work.name, "cache"),
+                             # As on CI: nothing outside the updater stops Python writing __pycache__.
+                             PYTHONDONTWRITEBYTECODE=None)
         self.project = Project()
         self.addCleanup(self.project.cleanup)
         code, out = self.project.adopt()

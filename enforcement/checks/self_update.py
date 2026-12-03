@@ -28,6 +28,10 @@ import os
 import subprocess
 import sys
 
+# The project's tree must stay clean: no __pycache__ beside the checks, from this process or its children.
+sys.dont_write_bytecode = True
+CHILD_ENV = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "PYTHONDONTWRITEBYTECODE": "1"}
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
@@ -48,9 +52,8 @@ SIZING = ("Apply the new and changed rules to the existing code. Size that work 
 
 
 def git(root, *args, timeout=60, strip=True):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     try:
-        done = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, env=env, timeout=timeout)
+        done = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, env=CHILD_ENV, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if done.returncode != 0:
@@ -78,7 +81,8 @@ def dirty_paths(root):
         index += 1
         if len(entry) < 4:
             continue
-        paths.add(entry[3:])
+        if "__pycache__" not in entry[3:].split("/"):   # a cache folder is never part of an update
+            paths.add(entry[3:])
         if entry[0] in "RC":   # a rename carries its old path as the next entry
             index += 1
     return paths
@@ -106,7 +110,8 @@ def findings_of(root, checks, platform, ids):
     """(findings, files, areas) the scanner reports on the whole tree for ``ids``."""
     try:
         done = subprocess.run([sys.executable, os.path.join(checks, "check_rules.py"), "--tree", "--only", ",".join(sorted(ids)),
-                               "--platform", platform], cwd=root, capture_output=True, text=True, timeout=SCAN_TIMEOUT_SECONDS)
+                               "--platform", platform], cwd=root, capture_output=True, text=True, env=CHILD_ENV,
+                              timeout=SCAN_TIMEOUT_SECONDS)
     except (OSError, subprocess.TimeoutExpired):
         return None
     files = []
@@ -158,7 +163,7 @@ def _update(root):
     try:
         done = subprocess.run([sys.executable, os.path.join(release_dir, "enforcement", "adopt.py"), root, "--yes"],
                               cwd=root, capture_output=True, text=True, timeout=ADOPT_TIMEOUT_SECONDS,
-                              env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
+                              env=CHILD_ENV)
     except subprocess.TimeoutExpired:
         return [f"Coast Standards {newest}: the install took over {ADOPT_TIMEOUT_SECONDS}s and was stopped; "
                 f"run python3 {os.path.join(release_dir, 'enforcement', 'adopt.py')} {root} --yes and commit what it writes."]

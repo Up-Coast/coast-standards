@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.1.1 — 2026-12-02
+
+A self-update no longer leaves or commits a Python cache folder in the project.
+
+### Fixed
+
+- **A self-update no longer leaves or commits a `__pycache__` folder in the project.** The updater and the session hook stop Python writing cache files beside the checks, and the update commit never includes one.
+
 ## 2.1.0 — 2026-12-02
 
 Projects update themselves to the newest release at the start of every session, then fix their code for the new rules (small fixes now, larger ones after the builder says yes).
