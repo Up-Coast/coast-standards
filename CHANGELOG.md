@@ -13,6 +13,9 @@ Projects update themselves to the newest release at the start of every session, 
 - **Projects update themselves to the newest release.** At the start of every Claude Code session, a project on an older release installs the newest one and commits it on its own, so agents never follow rules that are out of date. Set `"auto_update": false` in `.coast/config.json` to stay on one release. See https://up-coast.github.io/coast-standards/options/#automatic-updates.
 - **New rules are applied to the existing code after an update.** The session is told what changed and what the new checks find (findings, files, folders). It fixes work sized 3 story points or less right away, and asks the builder before starting anything sized 5 or more.
 - **`python3 .coast/checks/self_update.py`** runs the same update by hand, for work outside a Claude Code session.
+- **A build installed straight onto a device works like one run from Xcode.** Nothing is paywalled, sign-in works, and every token the live server checks is accepted. Builds that needed a registered debug token left the builder with an app they could not use.
+- **Every app shows its version and build number in Settings, in every build.** A person reporting a problem can say which version they are on.
+- **Every app has a Developer menu on builder builds:** run onboarding again, switch between the RevenueCat plans, build details and server checks, reset to a fresh install, and report a problem. Apps with Beacon wire Beacon's menu (Beacon 0.16.1 or later: https://github.com/Up-Coast/beacon/releases/tag/v0.16.1).
 
 ### Changed
 
