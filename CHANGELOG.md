@@ -4,6 +4,10 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+### Added
+
+- **Web: every page takes its header, navigation, footer and background from one shared shell with no second look.** A redesign that reached only some pages left a site showing two designs at once; now a redesign changes every page in the same release or does not ship.
+
 ## 2.1.1 — 2026-12-02
 
 A self-update no longer leaves or commits a Python cache folder in the project.

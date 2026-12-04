@@ -152,6 +152,9 @@ SESSION_HOOKS = (
     ("scan-at-commit", "scan the staged diff before an agent's commit"),
     ("scan-on-edit", "scan a file after an agent edits it"),
     ("unpushed-at-stop", "refuse to end a turn with unpushed commits"),
+    ("own-checks-at-stop", "refuse to end a turn while format, lint, types or the related tests fail on what the agent changed"),
+    ("full-run-once", "refuse a second whole test run or whole type check on commits that already had one"),
+    ("deploy-needs-ask", "refuse a deploy command the builder's own message did not ask for"),
     ("rules-at-start", "update to the newest release (auto_update), then print the rules and the number"),
 )
 # The writing guides: Claude Code skills an agent follows when it writes documentation. They are
@@ -167,7 +170,9 @@ SEATS = (
     ("lint", "the platform's linter with the shipped config"), ("format", "the formatter in check mode"),
     ("rules-scan", "the rules scanner on what is pushed and on the tree"),
     ("doc-comments", "the whole-tree doc-comment count (advisory)"),
-    ("jscpd", "no duplicated code"), ("gh-ruleset", "the default branch is protected"),
+    ("jscpd", "no duplicated code"),
+    ("own-checks", "format, lint, types and the related tests on what the push changed, unless already proven"),
+    ("gh-ruleset", "the default branch is protected"),
 )
 JSCPD_PIN = "5.1.2"
 JSCPD_MIN_TOKENS = "50"

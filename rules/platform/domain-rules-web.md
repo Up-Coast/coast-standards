@@ -1,4 +1,4 @@
-<!-- coast-standards-release: 1.12.1 -->
+<!-- coast-standards-release: unreleased -->
 # Project rules
 
 Your project's rules: edit, delete or add any; reviewers check every change against this file. Each rule ends with what checks it: `review` a reviewer, `scan:` the scanner refuses it, `ratchet:` a count that may only fall, `advisory:` reported only, `tool:`, `tsc`, `eslint` or `prettier` the pre-push hook, `process` the pipeline or a person. Write every rule so a reviewer can answer yes or no.
@@ -36,6 +36,7 @@ DRY comes before every other rule: each piece of knowledge lives in one place.
 - **DES-2** A brand colour or typeface change edits only the theme file (`theme.ts` or the tokens stylesheet). [check: scan:second-theme-file]
 - **DES-3** A new component's plan or pull request names the components checked and why none fit; a different reviewer approves it. [check: review]
 - **DES-4** Check every UI change against the project's design-system spec, when there is one; no value bypasses the tokens. [check: review]
+- **DES-5** Every page that shows the site's header, navigation, footer or page background takes them from one shared shell, and that shell has no option that changes its look. A redesign changes the shell, so every page changes in the same release, or it does not ship. Pages that deliberately have no navigation (a checkout, a landing page) use their own named shell, recorded in the design-system spec. [check: review]
 
 ## Money and payments (PAY)
 

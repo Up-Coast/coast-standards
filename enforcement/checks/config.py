@@ -42,7 +42,9 @@ DEFAULTS_FILE = os.path.join(HERE, "config.default.json")
 FILE_NAME = "config.json"
 GROUPS = ("rules", "seats", "session_hooks", "linters", "writing_guides")
 SEVERITY_RANK = {"block": 2, "ratchet": 1, "advisory": 0}
-SEATS = ("build", "tests", "lint", "format", "rules-scan", "doc-comments", "jscpd", "gh-ruleset")
+SEATS = ("build", "tests", "lint", "format", "rules-scan", "doc-comments", "jscpd", "own-checks", "gh-ruleset")
+FULL_CHECKS_WHERE = ("push", "after-merge")
+OWN_CHECKS = ("format", "lint", "types", "tests")
 RETIRED_WORDING_ID = "retired-wording"
 
 
@@ -104,6 +106,7 @@ def validate(table, source="config.json"):
     deadline = table.get("tests_deadline_seconds", 900)
     if not isinstance(deadline, int) or isinstance(deadline, bool) or deadline < 1:
         raise ConfigError(f"{source}: 'tests_deadline_seconds' must be a whole number of seconds (the default is 900)")
+    _validate_team_model(table, source)
     layout = table.get("layout")
     if layout is None:
         table["layout"] = {}
@@ -117,6 +120,46 @@ def validate(table, source="config.json"):
     for key in ("name", "product", "org"):
         owner.setdefault(key, "")
     return table
+
+
+def _whole_seconds(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
+def _validate_team_model(table, source):
+    """The settings of the team model: where the whole battery runs, the finish-time check,
+    the deploy, the fixer, the notice and the run records."""
+    where = (table.get("full_checks") or {}).get("where")
+    if where not in FULL_CHECKS_WHERE:
+        raise ConfigError(f"{source}: 'full_checks.where' is one of {', '.join(FULL_CHECKS_WHERE)} (the default is push)")
+    own = table.get("own_checks") or {}
+    off = own.get("off", [])
+    if not isinstance(off, list) or any(item not in OWN_CHECKS for item in off):
+        raise ConfigError(f"{source}: 'own_checks.off' is a list of {', '.join(OWN_CHECKS)}")
+    if not _whole_seconds(own.get("seconds", 600)):
+        raise ConfigError(f"{source}: 'own_checks.seconds' must be a whole number of seconds (the default is 600)")
+    deploy = table.get("deploy") or {}
+    if not isinstance(deploy.get("command", ""), str):
+        raise ConfigError(f"{source}: 'deploy.command' must be text (blank means the project has no deploy command)")
+    if not isinstance(deploy.get("nightly", True), bool):
+        raise ConfigError(f"{source}: 'deploy.nightly' must be true or false (the default is true)")
+    time_of_day = deploy.get("time", "02:30")
+    if not isinstance(time_of_day, str) or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", time_of_day):
+        raise ConfigError(f"{source}: 'deploy.time' is a 24-hour time such as 02:30")
+    words = deploy.get("ask_words", [])
+    if not isinstance(words, list) or not all(isinstance(word, str) and word.strip() for word in words):
+        raise ConfigError(f"{source}: 'deploy.ask_words' must be a list of words")
+    fixer = table.get("fixer") or {}
+    if not isinstance(fixer.get("command", ""), str):
+        raise ConfigError(f"{source}: 'fixer.command' must be text (blank means no agent is started)")
+    attempts = fixer.get("attempts", 2)
+    if not isinstance(attempts, int) or isinstance(attempts, bool) or attempts < 0:
+        raise ConfigError(f"{source}: 'fixer.attempts' must be a whole number, 0 or more (the default is 2)")
+    if not isinstance((table.get("notify") or {}).get("command", ""), str):
+        raise ConfigError(f"{source}: 'notify.command' must be text (blank means nobody is told)")
+    branch = (table.get("runs") or {}).get("branch", "")
+    if not isinstance(branch, str) or not re.fullmatch(r"[A-Za-z0-9._/-]+", branch):
+        raise ConfigError(f"{source}: 'runs.branch' must be a branch name (the default is coast-runs)")
 
 
 def load(root=None, path=None):
@@ -193,6 +236,10 @@ def to_sh(table):
         names = (table.get(group) or {}).get("off") or []
         lines.append(f"config_{variable}={shlex.quote(' '.join(names))}")
     lines.append(f"config_tests_deadline_seconds={int(table.get('tests_deadline_seconds', 900))}")
+    lines.append(f"config_full_checks_where={shlex.quote((table.get('full_checks') or {}).get('where', 'push'))}")
+    own = table.get("own_checks") or {}
+    lines.append(f"config_own_checks_off={shlex.quote(' '.join(own.get('off') or []))}")
+    lines.append(f"config_own_checks_seconds={int(own.get('seconds', 600))}")
     return "\n".join(lines) + "\n"
 
 

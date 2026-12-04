@@ -20,10 +20,10 @@ Coast Standards is source-available under [LICENSE.md](LICENSE.md). When you sub
    git config core.hooksPath .githooks
    ```
 
-3. Run the tests once to see the starting state. This takes about two minutes.
+3. Run the tests once to see the starting state. This takes two to three minutes: the runner starts several test processes at once (`--jobs N` sets how many).
 
    ```bash
-   python3 -m unittest discover -s enforcement/checks/tests -p 'test_*.py'
+   python3 tools/run_tests.py
    ```
 
 Everything is standard-library Python 3. There is nothing to install.

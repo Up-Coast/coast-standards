@@ -21,6 +21,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -102,6 +103,7 @@ class Project:
         self.path = os.path.realpath(self.dir.name)
         sh(self.path, "git", "init", "-q", "-b", "main")
         self.write("Package.swift", '// swift-tools-version:6.0\nimport PackageDescription\nlet package = Package(name: "App", platforms: [.iOS(.v17)])\n')
+        self.write(".gitignore", ".build/\n")   # as every Swift package has it: a build folder is never staged by `git add -A`
         self.write("Sources/App/Views/HomeView.swift", CLEAN_VIEW)
         self.write("Sources/App/One.swift", "import Foundation\nfunc one(input: Int) -> Int {\n    var total = 0\n" + BLOCK + "    return total\n}\n")
         self.commit("start")
@@ -1337,25 +1339,35 @@ class HookTests(unittest.TestCase):
         # A held lock makes the second push wait rather than build alongside the first.
         lock = os.path.join(self.project.path, ".git", "coast-push.lock")
         os.makedirs(lock, exist_ok=True)   # a live lock: just made (its age is the directory's own mtime)
-        waiting = subprocess.Popen(["sh", os.path.join(self.project.path, ".githooks", "pre-push"), "origin", "x"],
-                                   cwd=self.project.path, stdin=subprocess.DEVNULL,
-                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=clean_env())
+        waiting = self.start_push()
         time.sleep(3)
         self.assertIsNone(waiting.poll(), "the second push must wait for the lock, not run alongside the first")
-        waiting.kill()
-        self.assertIn("another push is running in this checkout", waiting.communicate()[0])
+        self.assertIn("another push is running in this checkout", self.stop_push(waiting))
         shutil.rmtree(lock, ignore_errors=True)
         # A lock left behind by a dead push is broken, not waited on for ever.
         os.makedirs(lock, exist_ok=True)
         two_hours_ago = time.time() - 7200
         os.utime(lock, (two_hours_ago, two_hours_ago))
-        stale = subprocess.Popen(["sh", os.path.join(self.project.path, ".githooks", "pre-push"), "origin", "x"],
-                                 cwd=self.project.path, stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=clean_env())
+        stale = self.start_push()
         time.sleep(3)
-        stale.kill()
-        self.assertIn("breaking a push lock left behind", stale.communicate()[0])
+        self.assertIn("breaking a push lock left behind", self.stop_push(stale))
         shutil.rmtree(lock, ignore_errors=True)
+
+    def start_push(self):
+        """The pre-push hook as git would run it, in a process group of its own."""
+        return subprocess.Popen(["sh", os.path.join(self.project.path, ".githooks", "pre-push"), "origin", "x"],
+                                cwd=self.project.path, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, env=clean_env(), start_new_session=True)
+
+    def stop_push(self, push):
+        """Kills the hook's whole process group and returns what it printed. The hook runs itself
+        again under tee, so killing only the first shell leaves the second one holding the pipe,
+        and reading the output then waits for as long as that shell waits on the lock."""
+        try:
+            os.killpg(push.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        return push.communicate()[0]
 
     def test_a_tsconfig_with_comments_and_a_path_star_is_read_correctly(self):
         # one adopting web project maps "@/*" to ["./src/*"]. A comment stripper that does not know

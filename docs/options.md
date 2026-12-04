@@ -96,6 +96,17 @@ An example with some changes:
 | `auto_update` | `true` or `false` | `true` | Keeps the project on the newest release. At the start of every Claude Code session, the project installs the newest release and commits it on its own. Set `false` to stay on the installed release until a person runs the installer. See [Automatic updates](#automatic-updates). |
 | `ratchet_days` | whole number, 1 or more | `90` | Days from today to the deadline the installer writes on a new baseline. |
 | `tests_deadline_seconds` | whole number, 1 or more | `900` | The time limit on the pre-push test run. If the tests have not finished in that time, the hook stops the run and refuses the push. A run that long usually means a test hangs. Raise the limit only for a suite that really takes that long. |
+| `full_checks.where` | `"push"` or `"after-merge"` | `"push"` | Where the whole set of checks runs. `push`: inside the push to the default branch, on the machine that pushes. `after-merge`: somewhere else, after the merge (see [Checks after the merge](#checks-after-the-merge)); the push then runs only the quick checks. |
+| `own_checks.off` | list of names | `[]` | Pieces of the finish-time check that do not run: `format`, `lint`, `types`, `tests`. See [The finish-time check](#the-finish-time-check). |
+| `own_checks.seconds` | whole number, 1 or more | `600` | The time limit on one finish-time check. A run that passes it is stopped and reported as not judged. |
+| `deploy.command` | text | `""` | The command that deploys the project, for example `npm run deploy`. Blank means the nightly run checks but does not deploy. A session may run this command only when the builder's latest message asks for a deploy. |
+| `deploy.nightly` | `true` or `false` | `true` | Whether the nightly run deploys after its checks pass. `false` switches the nightly deploy off. |
+| `deploy.time` | 24-hour time | `"02:30"` | When the nightly run starts, in the time zone of the machine that runs it. |
+| `deploy.ask_words` | list of words | `["deploy", "release", "ship"]` | The words that count as the builder asking for a deploy. One of them must be in the builder's latest message for a session to run a deploy command. |
+| `fixer.command` | text | `"claude -p"` | The agent command a failing default branch is handed to. The failures are appended as its last argument. Blank means no agent is started. |
+| `fixer.attempts` | whole number, 0 or more | `2` | How many times the agent may try before the builder is told. |
+| `notify.command` | text | `""` | A command run with one line of text as its last argument when the default branch stays red or a nightly deploy did not happen. Blank means nobody is told. |
+| `runs.branch` | branch name | `"coast-runs"` | The branch the run records are kept on. See [Run records](#run-records). |
 | `layout` | object | `{}` | Moves the installed files (see [Layout keys](#layout-keys)). |
 
 A rule whose every check is switched off is counted as **switched off**, never as enforced. The count in the `CLAUDE.md` block reads, for example, "24 of 74 (3 switched off)". Use a switch for something that does not apply to your project. Use the [exceptions file](#exceptions-file) to set something aside for a while.
@@ -111,6 +122,7 @@ A rule whose every check is switched off is counted as **switched off**, never a
 | `rules-scan` | Runs the rules scanner on what the push adds, and on the whole project. |
 | `doc-comments` | Counts missing doc comments across the project. Reports only. |
 | `jscpd` | Refuses new duplicated code. |
+| `own-checks` | Runs format, lint, types and the related tests on the files the push changed, unless a finish-time check already passed on the same content. Runs only when `full_checks.where` is `after-merge`. |
 | `gh-ruleset` | Checks that the default branch is protected on GitHub. |
 
 ### Session hooks (`session_hooks.off`)
@@ -125,6 +137,9 @@ A rule whose every check is switched off is counted as **switched off**, never a
 | `scan-at-commit` | Scans the staged changes before an agent commits. |
 | `scan-on-edit` | Scans a file after an agent edits it. |
 | `unpushed-at-stop` | Refuses to end an agent's turn with unpushed commits. |
+| `own-checks-at-stop` | Refuses to end an agent's turn while format, lint, types or the related tests fail on the files the agent changed. |
+| `full-run-once` | Refuses a second whole test run or whole type check on commits that already had one. |
+| `deploy-needs-ask` | Refuses a deploy command unless the builder's latest message asks for a deploy. |
 | `rules-at-start` | Updates the project to the newest release when `auto_update` is on, then prints the rules and the enforced count when a session starts. Switching it off also stops automatic updates. |
 
 ### Linters (`linters.off`)

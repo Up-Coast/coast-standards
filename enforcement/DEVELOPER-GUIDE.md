@@ -803,10 +803,11 @@ Seat exceptions work for the new name automatically.
 ## 15. Tests
 
 ```bash
-python3 -m unittest discover -s enforcement/checks/tests -p 'test_*.py'
+python3 tools/run_tests.py                 # every test, several processes at once
+python3 tools/run_tests.py test_scope      # the tests of one file
 ```
 
-Run from the standards repo root. It takes about two minutes. jscpd and node must be installed, or their tests fail.
+Run from the standards repo root. The whole suite takes two to three minutes. `--jobs N` sets how many test processes run at once; one test file alone runs with `python3 -m unittest`, from `enforcement/checks/tests`. jscpd and node must be installed, or their tests fail.
 
 | File | Covers |
 |---|---|

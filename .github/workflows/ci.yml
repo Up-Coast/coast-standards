@@ -31,7 +31,7 @@ jobs:
       - name: Every rule names a check that runs (against the committed baseline)
         run: python3 enforcement/checks/verify_rules.py --baseline enforcement/checks/verify-baseline.json --summary
       - name: The enforcement layer's own tests
-        run: python3 -m unittest discover -s enforcement/checks/tests -p 'test_*.py'
+        run: python3 tools/run_tests.py
 
   publish-version:
     # Every merge to main is a release: tag the commit v<CHECKS-VERSION> and publish a

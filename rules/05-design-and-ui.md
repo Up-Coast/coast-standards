@@ -6,6 +6,8 @@ Read this when a task builds or changes UI (project type A). Craft: `design-bett
 
 **DES-1 to DES-4**, **DRY-1** and **DRY-2** live in `docs/domain-rules.md`. [check: context]
 
+On the web, **DES-5** is there too: one shared shell for every page, with no second look. A site that shows two designs at once reads as two companies, and only a rule on the shell stops a redesign from reaching some pages and not others. [check: context]
+
 ## Reading design mocks (the builder's drawing conventions)
 
 - **A mock draws the thing that changed. Persistent chrome it doesn't redraw is still there.** Render a drill-in mock with a breadcrumb inside its parent. [check: process]
