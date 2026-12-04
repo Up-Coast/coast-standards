@@ -4,6 +4,10 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.2.2 — 2026-12-04
+
+A Fly deploy token is not a deploy; the CI template passes Prettier; runner notes
+
 ### Fixed
 
 - **Creating a Fly deploy token is no longer taken for a deploy.** The `deploy-needs-ask` session hook read any `fly` command with the word for a deploy among its first words as a deploy. It now reads the subcommand, so a deploy with `-a app` before it is still held and making a token of that kind is not.
