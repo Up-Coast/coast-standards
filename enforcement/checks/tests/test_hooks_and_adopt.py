@@ -1570,7 +1570,7 @@ class HookTests(unittest.TestCase):
         and reading the output then waits for as long as that shell waits on the lock."""
         try:
             os.killpg(push.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):   # the group already exited (macOS says EPERM for a zombie leader)
             pass
         return push.communicate()[0]
 

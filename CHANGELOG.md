@@ -4,6 +4,10 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.2.0 — 2026-12-04
+
+Agents' work is checked when they finish and at commit, the full checks can run after the merge on another machine, and deploys happen only on request or nightly after the checks pass.
+
 ### Added
 
 - **Web: every page takes its header, navigation, footer and background from one shared shell with no second look.** A redesign that reached only some pages left a site showing two designs at once; now a redesign changes every page in the same release or does not ship.
