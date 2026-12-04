@@ -52,6 +52,9 @@ The finish-time check and the commit checks are the same in every setup.
    This writes `.github/workflows/coast-main-check.yml` on web, React Native, Android and Python.
 3. Register the second machine as a self-hosted runner for the repository, with the extra label `coast` (Settings > Actions > Runners > New self-hosted runner).
 4. In the workflow, replace the placeholder install step in both jobs with the project's install command, for example `npm ci`.
+   - The runner reads its `PATH` from the `.path` file in its folder and other variables from `.env` there. Put the folders of the project's tools (Node, the package manager, the deploy tool) in `.path`. A type check that needs more memory than Node's default gets `NODE_OPTIONS=--max-old-space-size=8192` in `.env`.
+   - On macOS, `./svc.sh install` starts the runner in its own security session, which cannot read the login keychain. An agent program that keeps its sign-in there then reports that it is not signed in. Remove the `SessionCreate` key from the runner's file in `~/Library/LaunchAgents`, then unload and load it.
+   - A slower machine may need more than `tests_deadline_seconds` for the whole suite. Time one run there before raising the limit.
 5. Install and sign in the agent program named in `fixer.command` on that machine. The fixer runs there when the default branch is red.
 6. Clone the project on that machine into a folder used only for the nightly run. The nightly run refuses a checkout that is not on the default branch, or has changed tracked files.
 7. In that clone, print the schedule, then save and load it as the printed comment says:

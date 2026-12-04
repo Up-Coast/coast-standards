@@ -34,13 +34,13 @@ name: main-check
 
 on:
   push:
-    branches: [main]          # the default branch
+    branches: [main] # the default branch
   workflow_dispatch:
   schedule:
-    - cron: "30 9 * * *"      # EDIT: when the daily fallback looks for an unchecked commit (UTC)
+    - cron: "30 9 * * *" # EDIT: when the daily fallback looks for an unchecked commit (UTC)
 
 permissions:
-  contents: write             # the run records are pushed to the records branch
+  contents: write # the run records are pushed to the records branch
 
 jobs:
   check:
@@ -48,16 +48,16 @@ jobs:
     runs-on: [self-hosted, coast]
     concurrency:
       group: main-check-${{ github.ref }}
-      cancel-in-progress: true   # a newer push supersedes a check still running
+      cancel-in-progress: true # a newer push supersedes a check still running
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0         # the run records find earlier runs by ancestry
+          fetch-depth: 0 # the run records find earlier runs by ancestry
       - name: Install the project's dependencies
         run: echo "PLACEHOLDER — replace this line with the project's install command (for example npm ci)"
       - name: The whole battery, once
         id: check
-        continue-on-error: true  # a red check goes to the fixer; the run fails only if it stays red
+        continue-on-error: true # a red check goes to the fixer; the run fails only if it stays red
         run: python3 .coast/checks/nightly.py check --runner self-hosted
       - name: Hand a red default branch to the fixer
         if: steps.check.outcome == 'failure'
@@ -68,14 +68,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write          # the run record
-      actions: write           # cancelling the queued check runs
+      contents: write # the run record
+      actions: write # cancelling the queued check runs
     steps:
       - name: Is the default branch's newest commit already on record?
         id: record
         env:
           GH_TOKEN: ${{ github.token }}
-          RUNS_BRANCH: coast-runs   # runs.branch in .coast/config.json
+          RUNS_BRANCH: coast-runs # runs.branch in .coast/config.json
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEFAULT_BRANCH" --jq .sha)
@@ -92,7 +92,7 @@ jobs:
         id: cap
         if: steps.record.outputs.on_record == 'false'
         env:
-          CAP_MINUTES: "600"        # EDIT: GitHub-hosted minutes this workflow may use in a calendar month
+          CAP_MINUTES: "600" # EDIT: GitHub-hosted minutes this workflow may use in a calendar month
           GH_TOKEN: ${{ github.token }}
         run: |
           # Every GitHub-hosted job of this workflow this month, from GitHub's own job times, each

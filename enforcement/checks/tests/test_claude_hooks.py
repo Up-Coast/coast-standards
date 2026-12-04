@@ -843,11 +843,11 @@ class DeployNeedsAsk(HookCase):
                         "vercel deploy", "netlify deploy --prod", "firebase deploy", "gcloud run deploy svc",
                         "eas submit -p ios", "eas update", "fastlane ios release", "fastlane beta",
                         "xcrun altool --upload-app -f App.ipa", "npm run release", "pnpm publish", "yarn deploy:prod",
-                        "bun run deploy", "npm test && npm run deploy"):
+                        "bun run deploy", "npm test && npm run deploy", "fly -a app deploy", "fly --verbose deploy"):
             with self.subTest(command=command):
                 self.assertRefused(self.bash(command), self.REFUSAL)
         for command in ("npm test", "git push origin main", "fly status", "npm run build", "fastlane test", "eas build",
-                        "echo deploy", "gcloud run services list"):
+                        "echo deploy", "gcloud run services list", "fly tokens create deploy --app app"):
             with self.subTest(command=command):
                 self.assertPassed(self.bash(command))
 

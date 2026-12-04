@@ -4,6 +4,19 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+### Fixed
+
+- **Creating a Fly deploy token is no longer taken for a deploy.** The `deploy-needs-ask` session hook read any `fly` command with the word for a deploy among its first words as a deploy. It now reads the subcommand, so a deploy with `-a app` before it is still held and making a token of that kind is not.
+- **The CI template passes Prettier.** A project that checks YAML formatting refused the installed workflow until it was reformatted.
+
+### Changed
+
+- **Where the checks run covers the runner's environment.** It explains the `.path` and `.env` files, the macOS runner's security session that hides the agent's sign-in, and timing the suite before raising `tests_deadline_seconds`.
+
+### Upgrading
+
+Re-run the installer. A project that already reformatted its workflow keeps its copy.
+
 ## 2.2.1 — 2026-12-04
 
 The standards' own test suite passes on machines without the Swift tools

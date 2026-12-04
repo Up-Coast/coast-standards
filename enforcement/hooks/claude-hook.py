@@ -1039,6 +1039,19 @@ def asks_for_deploy(prompt, ask_words):
     return False
 
 
+FLY_VALUE_FLAGS = {"-a", "--app", "-c", "--config", "-t", "--access-token", "-o", "--org", "-r", "--region"}
+
+
+def fly_subcommand(args):
+    """The fly command's subcommand: its first word that is neither a flag nor a flag's value, so
+    `fly -a my-app deploy` deploys and `fly tokens create deploy` (a token's kind) does not."""
+    for index, token in enumerate(args):
+        if token.startswith("-") or (index and args[index - 1] in FLY_VALUE_FLAGS):
+            continue
+        return token
+    return None
+
+
 def is_deploy(program, args, configured):
     """Whether one command deploys: the project's deploy.command (program and first arguments), a package
     script named deploy…, release… or publish…, or a deploy program's deploying form."""
@@ -1051,7 +1064,7 @@ def is_deploy(program, args, configured):
         name, _ = package_script(args)
         return bool(name and DEPLOY_SCRIPT.match(name))
     if program in ("fly", "flyctl"):
-        return "deploy" in plain[:3]
+        return fly_subcommand(args) == "deploy"
     if program == "wrangler":
         return bool({"deploy", "publish"} & set(plain[:3]))
     if program == "vercel":
