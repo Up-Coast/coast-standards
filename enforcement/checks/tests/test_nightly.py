@@ -68,6 +68,17 @@ class DeployTest(unittest.TestCase):
         self.assertEqual([r["fix_attempts"] for r in repo.branch_records()], [0, 1, 2])
         self.assertFalse(any(r["deployed"] for r in repo.branch_records()))
 
+    def test_a_fix_that_never_reached_the_remote_is_not_recorded_green_and_not_deployed(self):
+        repo = TeamRepo(fixer_args="--no-push")   # a protected branch refused the fixer's push
+        self.addCleanup(repo.cleanup)
+        repo.set_state("red")
+        status, out, _ = repo.run("nightly", "deploy")
+        self.assertEqual(status, 1)
+        self.assertIn("the fixer's commit is not on the remote's default branch", out)
+        self.assertEqual(repo.lines("deploy"), [])
+        self.assertFalse(any(r["deployed"] for r in repo.branch_records()))
+        self.assertTrue(all(r["failed"] for r in repo.branch_records()), "nothing was recorded green")
+
     def test_nothing_new_since_the_last_deploy_checks_and_deploys_nothing(self):
         repo = self.make()
         repo.run("nightly", "deploy")

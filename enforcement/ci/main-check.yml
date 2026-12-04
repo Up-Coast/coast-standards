@@ -1,6 +1,6 @@
 # Coast Standards: the whole battery after every merge to the default branch.
 #
-# Save as .github/workflows/main-check.yml in the project.
+# Save as .github/workflows/coast-main-check.yml in the project (adopt.py --ci does it).
 #
 # What it does
 #   check     Runs on every push to the default branch, on a self-hosted runner labelled `coast`
@@ -119,7 +119,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run list --repo "$GITHUB_REPOSITORY" --workflow main-check.yml --status queued \
+          gh run list --repo "$GITHUB_REPOSITORY" --workflow coast-main-check.yml --status queued \
             --json databaseId --jq '.[].databaseId' \
           | while read -r id; do gh run cancel "$id" --repo "$GITHUB_REPOSITORY" || true; done
       - uses: actions/checkout@v4

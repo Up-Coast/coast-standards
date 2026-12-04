@@ -143,7 +143,7 @@ class MayRunTest(unittest.TestCase):
         self.assertIn("src/a.ts", err)
         status, _, err = self.may_run("types")
         self.assertEqual(status, 2)
-        self.assertIn("own_checks.py --stop", err)
+        self.assertIn("end your turn. The finish-time check (own-checks-at-stop) type-checks", err)
 
     def test_after_merge_with_a_records_branch_refuses(self):
         repo = TeamRepo(config={"full_checks": {"where": "after-merge"}})

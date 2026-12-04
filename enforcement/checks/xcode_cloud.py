@@ -2,6 +2,7 @@
 """The Xcode Cloud hours a team has used this month, and where it is heading.
 
     xcode_cloud.py hours [--month YYYY-MM] [--json]
+    xcode_cloud.py record [--no-push]
 
 Reads every Xcode Cloud build run of the team through the App Store Connect API
 (``GET /v1/ciProducts``, then ``GET /v1/ciProducts/{id}/buildRuns``) and adds up the time
@@ -13,7 +14,13 @@ The allowance is the team's, shared by every app, so the numbers are the team's 
 time is wall-clock time per build run. App Store Connect's own usage page (Users and Access >
 Xcode Cloud) is the billing figure; this one is the early warning.
 
-Exit status: 0, or 3 when the month is on pace to pass the free hours, so a scheduled job can
+``record`` turns each finished Xcode Cloud build of a commit in this repository into a run
+record (runs.py; kind ``main-check``, runner ``xcode-cloud``), once per build run. That gives
+Xcode Cloud's results to ``runs.py report`` (the first-try rate and the 25-hour pace) and to
+the run-once rule, so a commit Xcode Cloud passed is not checked again on another machine.
+Pull-request builds and canceled or skipped builds are left out.
+
+Exit status of ``hours``: 0, or 3 when the month is on pace to pass the free hours, so a scheduled job can
 send a notice.
 
 The API key: an App Store Connect API key with the Developer role or higher. The builder
@@ -115,6 +122,38 @@ def every(get, url):
         url = (page.get("links") or {}).get("next")
 
 
+RUN_FIELDS = "number,startedDate,finishedDate,completionStatus,sourceCommit,isPullRequestBuild"
+PASSED, FAILED = ("SUCCEEDED",), ("FAILED", "ERRORED")
+
+
+def build_records(get, known_sha, already):
+    """Run records for the finished, non-pull-request build runs whose commit ``known_sha``
+    accepts and whose id is not in ``already``; oldest first."""
+    found = []
+    for product in every(get, f"{API}/v1/ciProducts?limit=200"):
+        url = f"{API}/v1/ciProducts/{product['id']}/buildRuns?limit=200&fields[ciBuildRuns]={RUN_FIELDS}"
+        for run in every(get, url):
+            attributes = run.get("attributes") or {}
+            status = attributes.get("completionStatus")
+            sha = (attributes.get("sourceCommit") or {}).get("commitSha")
+            started, finished = parse_time(attributes.get("startedDate")), parse_time(attributes.get("finishedDate"))
+            note = f"xcode-cloud build run {run.get('id')}"
+            if (attributes.get("isPullRequestBuild") or status not in PASSED + FAILED or not sha
+                    or not started or not finished or note in already or not known_sha(sha)):
+                continue
+            found.append({"kind": "main-check", "sha": sha, "runner": "xcode-cloud",
+                          "date": finished.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                          "failed": ["xcode-cloud"] if status in FAILED else [],
+                          "seconds": {"xcode-cloud": int((finished - started).total_seconds())}, "note": note})
+    found.sort(key=lambda rec: rec["date"])
+    failed_shas = set()
+    for rec in found:
+        rec["first_try"] = rec["sha"] not in failed_shas
+        if rec["failed"]:
+            failed_shas.add(rec["sha"])
+    return found
+
+
 def parse_time(text):
     return datetime.datetime.fromisoformat(text.replace("Z", "+00:00")) if text else None
 
@@ -125,7 +164,7 @@ def month_hours(get, month):
     for product in every(get, f"{API}/v1/ciProducts?limit=200"):
         name = (product.get("attributes") or {}).get("name") or product.get("id")
         url = (f"{API}/v1/ciProducts/{product['id']}/buildRuns?limit=200"
-               "&fields[ciBuildRuns]=number,startedDate,finishedDate")
+               f"&fields[ciBuildRuns]={RUN_FIELDS}")
         seconds = 0.0
         for run in every(get, url):
             attributes = run.get("attributes") or {}
@@ -156,12 +195,30 @@ def text(numbers):
     return "\n".join(lines)
 
 
+def record(root, get, push=True):
+    already = {rec.get("note") for rec in runs.records(root, fetch=push)}
+    known = lambda sha: subprocess.run(["git", "-C", root, "cat-file", "-e", f"{sha}^{{commit}}"],  # noqa: E731
+                                       capture_output=True).returncode == 0
+    try:
+        new = build_records(get, known, already)
+    except OSError as error:
+        print(f"xcode-cloud: App Store Connect did not answer ({error})", file=sys.stderr)
+        return 1
+    for rec in new:
+        runs.record(root, rec, push=False)
+    note = runs.push_records(root, runs.load_config(root)) if push and new else ""
+    print(f"xcode-cloud: {len(new)} build run(s) recorded" + (f"; {note}" if note else ""))
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="xcode_cloud.py", description="The team's Xcode Cloud hours this month.")
     sub = parser.add_subparsers(dest="command", required=True)
     hours_cmd = sub.add_parser("hours", help="the hours per product, the total and the month-end pace")
     hours_cmd.add_argument("--month", help="YYYY-MM; default this month")
     hours_cmd.add_argument("--json", action="store_true")
+    record_cmd = sub.add_parser("record", help="add this repository's finished Xcode Cloud builds to the run records")
+    record_cmd.add_argument("--no-push", action="store_true", help="keep them in the local file only")
     args = parser.parse_args(argv)
     root = runs.project_root() or os.getcwd()
     found, missing = credentials(root)
@@ -170,9 +227,11 @@ def main(argv=None):
               "Set ASC_ISSUER_ID, ASC_KEY_ID and ASC_KEY_FILE, or the xcode_cloud table of .coast/config.json.",
               file=sys.stderr)
         return 1
+    bearer = token(found["issuer_id"], found["key_id"], found["key_file"])
+    if args.command == "record":
+        return record(root, lambda url: http_get(url, bearer), push=not args.no_push)
     today = datetime.datetime.now(datetime.timezone.utc).date()
     month = args.month or today.strftime("%Y-%m")
-    bearer = token(found["issuer_id"], found["key_id"], found["key_file"])
     try:
         hours = month_hours(lambda url: http_get(url, bearer), month)
     except OSError as error:

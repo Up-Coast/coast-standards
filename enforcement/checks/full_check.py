@@ -276,7 +276,8 @@ def related_command(root, layout, files):
 def instead(root, layout, kind, sha):
     """What to run in place of a whole run of ``kind``, for the work since ``sha``."""
     if kind == "types":
-        return f"Instead: python3 {layout.value('checks_dir')}/own_checks.py --stop checks what this session changed."
+        return ("Instead: end your turn. The finish-time check (own-checks-at-stop) type-checks what this "
+                "session changed, incrementally.")
     changed = (runs.git_out(root, "diff", "--name-only", sha) or "").split()
     record = runs.covering(root, runs.records(root), sha) or {}
     failed = record.get("failed_tests") or []

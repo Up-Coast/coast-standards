@@ -39,7 +39,7 @@ if state == "red":
 print("gate-time tests 5 ok")
 '''
 
-# The fixer: with --noop it changes nothing; otherwise it makes the battery green, commits and pushes.
+# The fixer: with --noop it changes nothing; with --no-push it commits but its push never lands; otherwise it makes the battery green, commits and pushes.
 STUB_FIXER = r'''
 import os, subprocess, sys
 with open(os.environ["FIXER_LOG"], "a") as handle:
@@ -48,7 +48,8 @@ if "--noop" not in sys.argv[1:-1]:
     with open("battery-state", "w") as handle:
         handle.write("green\n")
     subprocess.run(["git", "commit", "-qam", "fix the failing test"], check=True)
-    subprocess.run(["git", "push", "-q", "origin", "HEAD:main"], check=True)
+    if "--no-push" not in sys.argv[1:-1]:
+        subprocess.run(["git", "push", "-q", "origin", "HEAD:main"], check=True)
 '''
 
 STUB_NOTIFY = r'''

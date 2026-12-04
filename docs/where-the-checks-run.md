@@ -115,7 +115,7 @@ On iOS and macOS, the whole set runs on Xcode Cloud after the merge.
    This writes `ci_scripts/ci_post_clone.sh`. Xcode Cloud runs it after it clones the repository. It runs the linter, the formatter, the rules scanner and the duplicate-code check, and a failure fails the build.
 2. In the Xcode Cloud workflow, add the Build and Test actions. The script does not build or test.
 
-Xcode Cloud writes no run record. A nightly run on your own Mac therefore finds no record for the commit and runs the whole set there before it deploys.
+Xcode Cloud cannot write to the records branch itself. Run `python3 .coast/checks/xcode_cloud.py record` on a schedule (the nightly job can run it first): it adds each finished Xcode Cloud build of a commit in this repository as a run record under the runner `xcode-cloud`, once. A nightly run then finds the commit already checked and does not run the whole set again. Without it, the nightly run checks the commit again on your Mac.
 
 The Apple Developer Program membership includes 25 Xcode Cloud compute hours a month, shared by every app of the team. 100 hours a month cost US$49.99 ([Apple's Xcode Cloud page](https://developer.apple.com/xcode-cloud/)).
 
@@ -124,8 +124,9 @@ Watch the hours three ways:
 | Where | What it shows |
 |---|---|
 | App Store Connect, Users and Access, Xcode Cloud | The hours Apple bills. This is the figure that counts. |
+| `python3 .coast/checks/xcode_cloud.py record` | Adds this repository's finished Xcode Cloud builds (not pull-request, canceled or skipped builds) to the run records, once each. Same API key as `hours`. |
 | `python3 .coast/checks/xcode_cloud.py hours` | The team's hours this month per product, the total, and the month-end pace against the 25 free hours. Exits 3 when the month is on pace to pass them, so a scheduled job can send a notice. Needs an App Store Connect API key (`xcode_cloud.*` in [the settings](options.md#all-keys), or `ASC_ISSUER_ID`, `ASC_KEY_ID`, `ASC_KEY_FILE`). |
-| `python3 .coast/checks/runs.py report` | Hours per runner this month, from the run records, with the month-end pace. A runner named `xcode-cloud` is compared with the 25 free hours. `ci_post_clone.sh` writes no run record, so Xcode Cloud builds appear here only if something records them under that runner name. |
+| `python3 .coast/checks/runs.py report` | Hours per runner this month, from the run records, with the month-end pace. A runner named `xcode-cloud` is compared with the 25 free hours. Xcode Cloud builds appear here once `xcode_cloud.py record` has added them. |
 
 `xcode_cloud.py` counts the time from each build run's start to its finish. App Store Connect may count compute hours differently, so read its page before you buy hours.
 
@@ -169,11 +170,11 @@ A second whole test run or whole type check is refused by the `full-run-once` se
 The fixer agent, then you.
 
 1. The run after the merge records the failure on the run records branch.
-2. `nightly.py fix` hands the failures to the agent in `fixer.command`, up to `fixer.attempts` times (2 by default). The agent is told to fix the cause on the default branch, never weaken a test, run only the failed and related tests, commit and push, and not deploy.
+2. `nightly.py fix` hands the failures to the agent in `fixer.command`, up to `fixer.attempts` times (2 by default). The agent is told to fix the cause on the default branch, never weaken a test, run only the failed and related tests, land the fix on the default branch (a push, or on a protected branch a pull request it merges itself once its checks pass), and not deploy. A fix that does not reach the remote counts as a failed attempt; it is never recorded green or deployed.
 3. After each attempt, the checks run again on what failed and on what changed. The build and the type check run whole.
 4. When it is still red after the last attempt, `notify.command` gets one line.
 
-Every session that starts while the default branch is red on record opens with a line saying so: `The default branch is RED on record: …`. Fix it before other work. The fixer pushes to the default branch, so its account must be allowed to push there.
+Every session that starts while the default branch is red on record opens with a line saying so: `The default branch is RED on record: …`. Fix it before other work. The fixer's account must be able to land work on the default branch: push to it, or open and merge a pull request.
 
 ### Why didn't tonight's deploy happen?
 

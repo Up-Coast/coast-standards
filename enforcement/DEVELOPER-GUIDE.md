@@ -616,6 +616,7 @@ runs.py report [--last N] [--kind main-check|nightly-deploy|local] [--json] [--o
 
 ```
 xcode_cloud.py hours [--month YYYY-MM] [--json]
+xcode_cloud.py record [--no-push]   this repository's finished Xcode Cloud builds into the run records
 ```
 
 - Reads every Xcode Cloud product of the team, then each product's build runs (`GET /v1/ciProducts`, `GET /v1/ciProducts/{id}/buildRuns`), and adds the time from each run's `startedDate` to its `finishedDate`.

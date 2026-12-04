@@ -373,7 +373,7 @@ Prices from GitHub's [Actions billing](https://docs.github.com/en/billing/concep
 ### When the default branch is red
 
 1. `nightly.py check` records the failure.
-2. `nightly.py fix` hands the failures to the agent in `fixer.command`, up to `fixer.attempts` times. The agent fixes the cause on the default branch and pushes.
+2. `nightly.py fix` hands the failures to the agent in `fixer.command`, up to `fixer.attempts` times. The agent fixes the cause and lands it on the default branch: a push, or a pull request it merges itself when the branch is protected. A fix that does not reach the remote counts as a failed attempt.
 3. Each attempt is checked again, running only what failed and the tests related to what changed.
 4. If the branch is still red after the last attempt, `notify.command` gets one line.
 

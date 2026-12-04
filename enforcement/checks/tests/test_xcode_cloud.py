@@ -25,13 +25,13 @@ class HoursTests(unittest.TestCase):
     PAGES = {
         f"{API}/v1/ciProducts?limit=200": {
             "data": [{"id": "p1", "attributes": {"name": "App One"}}, {"id": "p2", "attributes": {"name": "App Two"}}]},
-        f"{API}/v1/ciProducts/p1/buildRuns?limit=200&fields[ciBuildRuns]=number,startedDate,finishedDate": {
+        f"{API}/v1/ciProducts/p1/buildRuns?limit=200&fields[ciBuildRuns]=" + xcode_cloud.RUN_FIELDS: {
             "data": [{"attributes": {"startedDate": "2026-11-02T10:00:00Z", "finishedDate": "2026-11-02T10:30:00Z"}},
                      {"attributes": {"startedDate": "2026-10-31T23:00:00Z", "finishedDate": "2026-11-01T01:00:00Z"}}],
             "links": {"next": "page2"}},
         "page2": {"data": [{"attributes": {"startedDate": "2026-11-03T10:00:00Z", "finishedDate": "2026-11-03T11:00:00Z"}},
                            {"attributes": {"startedDate": "2026-11-04T10:00:00Z", "finishedDate": None}}]},
-        f"{API}/v1/ciProducts/p2/buildRuns?limit=200&fields[ciBuildRuns]=number,startedDate,finishedDate": {"data": []},
+        f"{API}/v1/ciProducts/p2/buildRuns?limit=200&fields[ciBuildRuns]=" + xcode_cloud.RUN_FIELDS: {"data": []},
     }
 
     def test_hours_add_up_the_finished_runs_that_started_in_the_month_across_pages(self):
@@ -49,6 +49,30 @@ class HoursTests(unittest.TestCase):
     def test_a_past_month_is_its_total_not_a_projection(self):
         numbers = xcode_cloud.summary({"App One": 20.0}, "2026-10", datetime.date(2026, 11, 10))
         self.assertEqual(numbers["on_pace"], 20.0)
+
+
+class RecordTests(unittest.TestCase):
+    def test_finished_branch_builds_of_known_commits_become_records_once_each(self):
+        def run(ident, sha, status, start, end, pull=False):
+            return {"id": ident, "attributes": {"startedDate": start, "finishedDate": end, "completionStatus": status,
+                                                "isPullRequestBuild": pull, "sourceCommit": {"commitSha": sha}}}
+        pages = {
+            f"{API}/v1/ciProducts?limit=200": {"data": [{"id": "p1"}]},
+            f"{API}/v1/ciProducts/p1/buildRuns?limit=200&fields[ciBuildRuns]=" + xcode_cloud.RUN_FIELDS: {"data": [
+                run("r1", "aaa", "FAILED", "2026-11-02T10:00:00Z", "2026-11-02T10:20:00Z"),
+                run("r2", "aaa", "SUCCEEDED", "2026-11-02T11:00:00Z", "2026-11-02T11:10:00Z"),
+                run("r3", "bbb", "SUCCEEDED", "2026-11-03T11:00:00Z", "2026-11-03T11:05:00Z"),
+                run("r4", "ccc", "SUCCEEDED", "2026-11-03T12:00:00Z", "2026-11-03T12:05:00Z", pull=True),
+                run("r5", "zzz", "SUCCEEDED", "2026-11-03T12:00:00Z", "2026-11-03T12:05:00Z"),
+                run("r6", "bbb", "CANCELED", "2026-11-03T13:00:00Z", "2026-11-03T13:01:00Z"),
+                run("r7", "ddd", "SUCCEEDED", "2026-11-04T13:00:00Z", "2026-11-04T13:01:00Z"),
+            ]}}
+        records = xcode_cloud.build_records(fake_api(pages), lambda sha: sha != "zzz", {"xcode-cloud build run r7"})
+        self.assertEqual([(r["sha"], r["failed"], r["first_try"], r["seconds"]) for r in records], [
+            ("aaa", ["xcode-cloud"], True, {"xcode-cloud": 1200}),
+            ("aaa", [], False, {"xcode-cloud": 600}),
+            ("bbb", [], True, {"xcode-cloud": 300})])
+        self.assertTrue(all(r["runner"] == "xcode-cloud" and r["kind"] == "main-check" for r in records))
 
 
 class TokenTests(unittest.TestCase):

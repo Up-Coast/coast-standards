@@ -46,7 +46,9 @@ NIGHTLY_LOG = "nightly.log"
 FAILURE_LINES = 40
 FIX_RULES = ("Fix the cause on the default branch. Never weaken, skip or delete a test to make it pass. "
              "Run only the tests that failed and the tests related to what you change, never the whole suite. "
-             "Commit and push to the default branch. Do not deploy.")
+             "Land the fix on the default branch the way this project lands work: push it, or, when the branch "
+             "is protected and refuses the push, open a pull request and merge it yourself once its checks pass. "
+             "Do not deploy.")
 # What `schedule --print launchd` fills; the example template in enforcement/ci carries these names.
 PLACEHOLDERS = {"label": "__LABEL__", "python": "__PYTHON__", "nightly": "__NIGHTLY_PY__", "root": "__PROJECT_FOLDER__",
                 "hour": "__HOUR__", "minute": "__MINUTE__", "log": "__LOG_FILE__", "path": "__PATH__"}
@@ -127,6 +129,13 @@ def fix_loop(root, table, red, runner):
         reason = pull(root, remote)
         if reason:
             print(f"nightly: {reason}")
+        tip = runs.git_out(root, "rev-parse", "--verify", "-q",
+                           f"refs/remotes/{remote}/{runs.default_branch(root, remote)}") if remote else None
+        if tip and tip != runs.head_sha(root):
+            # A commit the remote refused is not the default branch: never record it as checked.
+            print("nightly: the fixer's commit is not on the remote's default branch; this attempt counts as red")
+            last = pending = dict(last, fix_attempts=attempts, note="the fix did not reach the remote")
+            continue
         _, checked = full_check.run(root, kind=last.get("kind") or "main-check", runner=runner, record=False,
                                     extra={"fix_attempts": attempts})
         if checked is None:   # the commit had passed already on another record
