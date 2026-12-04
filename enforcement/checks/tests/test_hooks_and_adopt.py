@@ -1384,6 +1384,10 @@ class HookTests(unittest.TestCase):
            "--exclude=CLAUDE.md", "--exclude=docs")
 
     def test_pre_commit_refuses_a_staged_ui_string_literal_and_passes_a_clean_file(self):
+        # The finish-time check is off here: it needs swift-format and swiftlint, which a Linux runner lacks.
+        config = json.loads(self.project.read(".coast/config.json"))
+        config.setdefault("seats", {})["off"] = ["own-checks"]
+        self.project.write(".coast/config.json", json.dumps(config))
         self.project.write("Sources/App/Views/HomeView.swift", PLANTED_VIEW)
         sh(self.project.path, "git", "add", "-A")
         code, out = self.project.hook("pre-commit")

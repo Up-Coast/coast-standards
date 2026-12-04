@@ -6,6 +6,7 @@ import glob
 import json
 import os
 import re
+import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -54,6 +55,7 @@ class RetiredLabelsAreGone(unittest.TestCase):
         import importlib.util
         spec = importlib.util.spec_from_file_location("verify_rules", os.path.join(CHECKS, "verify_rules.py"))
         module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
         spec.loader.exec_module(module)
         self.assertEqual(module.number_label(), vocabulary()["label"])
         self.assertIn(vocabulary()["label"], module.summary_line("x", {b: 0 for b in list(module.BINS) + ["total"]}))
