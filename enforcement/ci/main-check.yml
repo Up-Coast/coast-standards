@@ -56,9 +56,11 @@ jobs:
       - name: Install the project's dependencies
         run: echo "PLACEHOLDER — replace this line with the project's install command (for example npm ci)"
       - name: The whole battery, once
+        id: check
+        continue-on-error: true  # a red check goes to the fixer; the run fails only if it stays red
         run: python3 .coast/checks/nightly.py check --runner self-hosted
       - name: Hand a red default branch to the fixer
-        if: failure()
+        if: steps.check.outcome == 'failure'
         run: python3 .coast/checks/nightly.py fix --runner self-hosted
 
   fallback:
@@ -90,26 +92,34 @@ jobs:
         id: cap
         if: steps.record.outputs.on_record == 'false'
         env:
-          RUNS_BRANCH: coast-runs   # runs.branch in .coast/config.json
-          CAP_MINUTES: "600"        # EDIT: GitHub-hosted minutes this job may use in a calendar month
+          CAP_MINUTES: "600"        # EDIT: GitHub-hosted minutes this workflow may use in a calendar month
           GH_TOKEN: ${{ github.token }}
         run: |
-          used=$(gh api -H "Accept: application/vnd.github.raw" \
-                   "repos/$GITHUB_REPOSITORY/contents/runs.jsonl?ref=$RUNS_BRANCH" 2>/dev/null \
-                 | python3 -c 'import json, sys, datetime
-          month = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m")
+          # Every GitHub-hosted job of this workflow this month, from GitHub's own job times, each
+          # rounded up to a whole minute as GitHub bills it: checkouts, installs, timeouts and this
+          # daily look included. Other repositories' minutes are not counted here.
+          month=$(date -u +%Y-%m)
+          used=$(gh api --paginate \
+                   "repos/$GITHUB_REPOSITORY/actions/workflows/coast-main-check.yml/runs?created=>=$month-01&per_page=100" \
+                   --jq '.workflow_runs[].id' 2>/dev/null \
+                 | while read -r id; do
+                     gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+                       --jq '.jobs[] | select((.labels | index("self-hosted")) | not) | [.started_at, .completed_at] | @tsv' 2>/dev/null
+                   done \
+                 | python3 -c 'import sys, datetime
           total = 0
           for line in sys.stdin:
-              try:
-                  rec = json.loads(line)
-              except ValueError:
+              parts = line.strip().split("\t")
+              if len(parts) != 2 or not parts[0] or parts[0] == "null":
                   continue
-              if rec.get("runner") == "github-hosted" and str(rec.get("date", "")).startswith(month):
-                  total += sum(-(-int(s) // 60) for s in (rec.get("seconds") or {}).values())
+              start = datetime.datetime.fromisoformat(parts[0].replace("Z", "+00:00"))
+              end = datetime.datetime.now(datetime.timezone.utc) if parts[1] in ("", "null") else \
+                  datetime.datetime.fromisoformat(parts[1].replace("Z", "+00:00"))
+              total += max(1, -(-int((end - start).total_seconds()) // 60))
           print(total)')
-          echo "GitHub-hosted minutes recorded this month: ${used:-0} of $CAP_MINUTES"
-          if [ "${used:-0}" -ge "$CAP_MINUTES" ]; then
-            echo "The monthly cap is reached: the check waits for the self-hosted machine."
+          echo "GitHub-hosted minutes used by this workflow this month: ${used:-0} of $CAP_MINUTES"
+          if [ -z "$used" ] || [ "$used" -ge "$CAP_MINUTES" ]; then
+            echo "The monthly cap is reached, or the minutes could not be read: the check waits for the self-hosted machine."
             echo "go=false" >> "$GITHUB_OUTPUT"
           else
             echo "go=true" >> "$GITHUB_OUTPUT"

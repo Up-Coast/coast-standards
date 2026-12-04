@@ -45,6 +45,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
+import config as config_table  # noqa: E402
 import layout as layout_table  # noqa: E402
 import runs  # noqa: E402
 
@@ -134,17 +135,17 @@ def parse_battery(lines):
     return seconds, failed, tests
 
 
-def run_battery(root, layout, args):
+def run_battery(root, layout, args, append=False):
     """Run the battery with ``args``, echoing and logging; ``(status, lines)``."""
-    return stream(root, battery_command(root, layout) + args, LOG_NAME)
+    return stream(root, battery_command(root, layout) + args, LOG_NAME, append=append)
 
 
-def stream(root, command, log_name):
+def stream(root, command, log_name, append=False):
     """Run ``command`` in the project, its output echoed as it comes and kept in
     ``<git dir>/coast-gate/<log_name>``; ``(status, lines)``."""
     log_path = runs.gate_path(runs.git_dir(root), log_name)
     lines = []
-    with open(log_path, "w", encoding="utf-8") as log:
+    with open(log_path, "a" if append else "w", encoding="utf-8") as log:
         try:
             process = subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                        stdin=subprocess.DEVNULL, text=True, env=runs.child_env(), bufsize=1)
@@ -178,6 +179,40 @@ def write_listing(root, paths):
     return path
 
 
+FULL_SEATS = tuple(seat for seat in config_table.SEATS if seat != "own-checks")
+
+
+def battery_calls(root, prior, head):
+    """The battery runs that judge ``head`` against the newest record covering it, as argument lists.
+
+    * No record: the whole battery.
+    * A green record: every seat on what changed since it.
+    * A red record: each seat that failed there runs again on the whole tree (it is not proven
+      by checking only the files changed since), except failed jest or vitest tests, which run
+      again by file with the tests the changes since reach. The seats that passed there run on
+      what changed since, and not at all when nothing has (the same commit again)."""
+    if not prior:
+        return [["--full"]]
+    since = prior["sha"]
+    if runs.passed(prior):
+        return [["--full", "--since", since]]
+    failed = list(prior.get("failed") or [])
+    if "battery" in failed or not failed:
+        return [["--full"]]
+    failed_tests = prior.get("failed_tests") or []
+    whole = [seat for seat in failed if not (seat == "tests" and failed_tests)]
+    calls = [["--full", "--seat", ",".join(whole)]] if whole else []
+    narrow = [seat for seat in FULL_SEATS if seat not in whole]
+    if since == head:
+        narrow = ["tests"] if failed_tests and "tests" in failed else []
+    if narrow:
+        args = ["--full", "--since", since]
+        if failed_tests and "tests" in narrow:
+            args += ["--retry-tests", write_listing(root, failed_tests)]
+        calls.append(args + ["--seat", ",".join(narrow)])
+    return calls
+
+
 def run(root, kind="local", runner=None, record=True, extra=None):
     """The whole battery under the rule. Returns ``(status, record)``: status 0 green, 1 red;
     the record is None when nothing ran (HEAD had passed already or the tree is not clean).
@@ -190,20 +225,21 @@ def run(root, kind="local", runner=None, record=True, extra=None):
     head = runs.head_sha(root)
     table = runs.load_config(root)
     prior = runs.covering(root, runs.records(root, fetch=True, table=table), head)
-    args, since, retry = ["--full"], None, False
+    since, retry = None, False
     if prior and prior.get("sha") == head and runs.passed(prior):
         print(f"full-check: {short(head)} already passed ({prior.get('date', '?')}, {prior.get('runner', '?')})")
         return 0, None
     if prior:
         since, retry = prior["sha"], not runs.passed(prior)
-        args += ["--since", since]
-        if prior.get("failed_tests"):
-            args += ["--retry-tests", write_listing(root, prior["failed_tests"])]
         print(f"full-check: {short(head)} — the last run on record is {describe(prior)}; "
               f"running what changed since it and what failed there")
     else:
         print(f"full-check: {short(head)} — no run on record for this commit or its ancestors; the whole battery runs")
-    status, lines = run_battery(root, layout, args)
+    status, lines = 0, []
+    for index, args in enumerate(battery_calls(root, prior, head)):
+        call_status, call_lines = run_battery(root, layout, args, append=index > 0)
+        status = status or call_status
+        lines += call_lines
     seconds, failed, failed_tests = parse_battery(lines)
     if status != 0 and not failed:
         failed = ["battery"]   # it refused without naming a seat: still red

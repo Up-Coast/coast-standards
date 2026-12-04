@@ -1016,8 +1016,27 @@ def ask_pattern(word):
     return re.compile(rf"\b{re.escape(word)}{re.escape(word[-1])}?(?:s|es|ed|ing)?\b", re.IGNORECASE)
 
 
+# Words that turn an ask word into its opposite when they come just before it ("do not deploy",
+# "don't ship this yet", "without releasing"), and nouns that make it no ask at all ("release notes").
+NEGATIONS = {"not", "don't", "dont", "do't", "never", "no", "without", "nor", "won't", "wont", "shouldn't",
+             "shouldnt", "can't", "cant", "cannot", "stop", "hold", "skip", "avoid"}
+ASK_NOUNS = {"notes", "note", "branch", "candidate", "date", "plan", "schedule", "process", "pipeline", "log"}
+
+
 def asks_for_deploy(prompt, ask_words):
-    return any(ask_pattern(word).search(prompt) for word in ask_words if word.strip())
+    """True when the builder's message asks to deploy: an ask word that no negation in the four
+    words before it turns around and that no noun after it makes a name ("release notes")."""
+    text = prompt.replace("\u2019", "'")
+    for word in ask_words:
+        if not word.strip():
+            continue
+        for match in ask_pattern(word).finditer(text):
+            before = re.findall(r"[a-z']+", text[:match.start()].lower())[-4:]
+            after = re.findall(r"[a-z']+", text[match.end():].lower())[:1]
+            if set(before) & NEGATIONS or set(after) & ASK_NOUNS:
+                continue
+            return True
+    return False
 
 
 def is_deploy(program, args, configured):

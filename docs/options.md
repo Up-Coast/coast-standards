@@ -363,7 +363,7 @@ The whole set runs once after each merge, on another machine:
 | Platform | Where | Cost |
 |---|---|---|
 | Web, React Native, Python, Android | A GitHub Actions self-hosted runner on a machine the builder owns, from `enforcement/ci/main-check.yml` | Free. GitHub does not bill self-hosted runner minutes. |
-| The same, when that machine is off | The same workflow's daily `fallback` job on a GitHub-hosted Linux runner | Minutes from the plan's included amount: $0.006 a minute for Linux, each job rounded up to a whole minute. With no payment method on the account, GitHub blocks usage when the included amount is used up, so no minute is ever paid. |
+| The same, when that machine is off | The same workflow's daily `fallback` job on a GitHub-hosted Linux runner | Minutes from the plan's included amount: $0.006 a minute for Linux, each job rounded up to a whole minute. With no payment method on the account, GitHub blocks usage when the included amount is used up, so no minute is paid. With a payment method, only the account's own budget stops paid minutes. The workflow's `CAP_MINUTES` (600 by default) is a second stop: the fallback reads GitHub's own job times for this workflow this month and does not start past it. It does not count other repositories. |
 | iOS, macOS | Xcode Cloud, with `enforcement/ci/ci_post_clone.sh` as `ci_scripts/ci_post_clone.sh` | 25 compute hours a month come with Apple Developer Program membership. 100 hours a month cost US$49.99. Hours used are in App Store Connect, Users and Access, Xcode Cloud. |
 
 Xcode Cloud runs custom scripts and installs tools with Homebrew, and a script that exits with a nonzero code fails the build. `ci_post_clone.sh` runs the formatter, the linter, the rules scanner and the duplicate-code check there. The build and the tests are the Xcode Cloud workflow's own Build and Test actions.
@@ -381,8 +381,9 @@ Prices from GitHub's [Actions billing](https://docs.github.com/en/billing/concep
 
 `full_check.py run` runs the whole set once per set of commits. After it:
 
-- The same commit is not checked again, whether it passed or failed.
-- On a later commit, only the tests that failed, and the tests related to the files changed since, run. The type check and the build run whole.
+- A commit that passed is not checked again.
+- After a red run, each check that failed runs again on the whole project, because checking only the files changed since cannot prove it fixed. Failed jest or vitest tests are the exception: only those test files run again, with the tests the changes since reach. Tests of other runners record no file names, so they run whole.
+- The checks that passed run only on the files changed since, and not at all when the commit is the same.
 - A session that starts a whole test run or a whole type check on commits that already had one is refused by the `full-run-once` session hook. The refusal names the command that runs only the failed and related tests.
 
 ## The nightly deploy

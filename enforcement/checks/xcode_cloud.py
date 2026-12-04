@@ -18,7 +18,8 @@ Xcode Cloud) is the billing figure; this one is the early warning.
 record (runs.py; kind ``main-check``, runner ``xcode-cloud``), once per build run. That gives
 Xcode Cloud's results to ``runs.py report`` (the first-try rate and the 25-hour pace) and to
 the run-once rule, so a commit Xcode Cloud passed is not checked again on another machine.
-Pull-request builds and canceled or skipped builds are left out.
+Pull-request builds, builds of commits not on the default branch, and canceled or skipped
+builds are left out.
 
 Exit status of ``hours``: 0, or 3 when the month is on pace to pass the free hours, so a scheduled job can
 send a notice.
@@ -197,8 +198,15 @@ def text(numbers):
 
 def record(root, get, push=True):
     already = {rec.get("note") for rec in runs.records(root, fetch=push)}
-    known = lambda sha: subprocess.run(["git", "-C", root, "cat-file", "-e", f"{sha}^{{commit}}"],  # noqa: E731
-                                       capture_output=True).returncode == 0
+    remote = runs.remote_name(root)
+    main_tip = (runs.git_out(root, "rev-parse", "--verify", "-q",
+                             f"refs/remotes/{remote}/{runs.default_branch(root, remote)}") if remote else None) \
+        or runs.head_sha(root)
+
+    def known(sha):
+        """A commit of this repository that is on the default branch: work-branch builds are not main checks."""
+        exists = subprocess.run(["git", "-C", root, "cat-file", "-e", f"{sha}^{{commit}}"], capture_output=True)
+        return exists.returncode == 0 and (sha == main_tip or runs.is_ancestor(root, sha, main_tip))
     try:
         new = build_records(get, known, already)
     except OSError as error:
@@ -227,7 +235,12 @@ def main(argv=None):
               "Set ASC_ISSUER_ID, ASC_KEY_ID and ASC_KEY_FILE, or the xcode_cloud table of .coast/config.json.",
               file=sys.stderr)
         return 1
-    bearer = token(found["issuer_id"], found["key_id"], found["key_file"])
+    try:
+        bearer = token(found["issuer_id"], found["key_id"], found["key_file"])
+    except (OSError, subprocess.CalledProcessError, ValueError) as error:
+        print(f"xcode-cloud: the API key could not sign a token ({error}); check key_file and that openssl is installed",
+              file=sys.stderr)
+        return 1
     if args.command == "record":
         return record(root, lambda url: http_get(url, bearer), push=not args.no_push)
     today = datetime.datetime.now(datetime.timezone.utc).date()

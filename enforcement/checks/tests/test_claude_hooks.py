@@ -829,6 +829,15 @@ class DeployNeedsAsk(HookCase):
                 self.prompt(text)
                 self.assertRefused(self.bash("fly deploy"), self.REFUSAL)
 
+    def test_a_negated_ask_or_a_name_is_no_ask(self):
+        for text in ("merge it to main but do not deploy", "don't ship this yet", "Don’t deploy until I look",
+                     "write the release notes later", "never release on a Friday", "without deploying, fix the footer"):
+            with self.subTest(text=text):
+                self.prompt(text)
+                self.assertRefused(self.bash("fly deploy"), self.REFUSAL)
+        self.prompt("do not touch the footer, then deploy")
+        self.assertPassed(self.bash("fly deploy"))  # a negation of another verb does not cancel the ask
+
     def test_each_deploy_form_is_held_and_ordinary_commands_pass(self):
         for command in ("fly deploy", "flyctl deploy -a app", "wrangler deploy", "npx wrangler publish", "vercel --prod",
                         "vercel deploy", "netlify deploy --prod", "firebase deploy", "gcloud run deploy svc",

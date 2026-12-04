@@ -72,6 +72,22 @@ class RunTest(unittest.TestCase):
         self.assertEqual(self.repo.battery_calls()[-1], {"args": ["--full", "--since", ancestor], "retry": None})
         self.assertTrue(self.repo.local_records()[-1]["first_try"])
 
+    def test_a_red_seat_runs_again_whole_and_the_passed_seats_only_on_what_changed(self):
+        import full_check
+        base = {"sha": "a" * 40, "failed": ["lint"], "failed_tests": []}
+        head = "b" * 40
+        self.assertEqual(full_check.battery_calls(self.repo.path, base, base["sha"]), [["--full", "--seat", "lint"]],
+                         "the same commit: only the failed seat, on the whole tree")
+        calls = full_check.battery_calls(self.repo.path, base, head)
+        self.assertEqual(calls[0], ["--full", "--seat", "lint"])
+        self.assertEqual(calls[1][:3], ["--full", "--since", base["sha"]])
+        self.assertNotIn("lint", calls[1][-1].split(","))
+        self.assertIn("tests", calls[1][-1].split(","))
+        no_files = dict(base, failed=["tests"])
+        self.assertEqual(full_check.battery_calls(self.repo.path, no_files, base["sha"]), [["--full", "--seat", "tests"]],
+                         "failed tests with no file list run whole: nothing else names them")
+        self.assertEqual(full_check.battery_calls(self.repo.path, dict(base, failed=["battery"]), head), [["--full"]])
+
     def test_a_record_on_the_branch_alone_counts_after_a_fetch(self):
         self.run_check()
         clone = TeamRepo(remote=False)

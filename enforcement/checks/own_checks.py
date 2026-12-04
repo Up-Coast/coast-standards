@@ -182,6 +182,28 @@ def fingerprint(hashes):
     return sha256_bytes(json.dumps(sorted(hashes.items())).encode("utf-8"))
 
 
+DEPENDENCY_DIRS = ("node_modules", ".build", "Pods", ".venv", ".gradle")
+
+
+def tree_state(root):
+    """A digest of everything outside the touched files that can turn a failure into a pass: the
+    commit, every tracked change, the untracked files' names and sizes, and when the dependency
+    folders last changed (an install). A stored failure is repeated only while this is unchanged."""
+    parts = [git(root, "rev-parse", "HEAD") or "", git(root, "diff", "HEAD") or ""]
+    for line in (git(root, "ls-files", "--others", "--exclude-standard") or "").splitlines():
+        try:
+            info = os.stat(os.path.join(root, line))
+            parts.append(f"{line} {info.st_size} {info.st_mtime_ns}")
+        except OSError:
+            continue
+    for name in DEPENDENCY_DIRS:
+        try:
+            parts.append(f"{name} {os.stat(os.path.join(root, name)).st_mtime_ns}")
+        except OSError:
+            continue
+    return sha256_bytes("\n".join(parts).encode("utf-8", "replace"))
+
+
 def read_json(path, default):
     try:
         with open(path, encoding="utf-8") as handle:
@@ -451,13 +473,23 @@ def stop(event):
         return 0
     key = session_key(event)
     hashes = {path: file_hash(checkout.root, path) for path in files}
+    if event.get("hook_event_name") != "SubagentStop":
+        # The files a subagent's own finish-time check already passed, unchanged since, are proven.
+        known = read_json(passed_file(checkout), {})
+        if isinstance(known, dict):
+            hashes = {path: digest for path, digest in hashes.items() if digest not in known}
+            files = [path for path in files if path in hashes]
+        if not files:
+            record(checkout, key, [], Result("cached-pass"))
+            return 0
     print_now = fingerprint(hashes)
+    tree_now = tree_state(checkout.root)
     state_file = os.path.join(checkout.own_dir, key + ".state.json")
     state = read_json(state_file, {})
     if state.get("passed") == print_now:
         record(checkout, key, files, Result("cached-pass"))
         return 0
-    if state.get("failed") == print_now:
+    if state.get("failed") == print_now and state.get("failed_tree") == tree_now:
         record(checkout, key, files, Result("cached-fail", failed=state.get("failed_pieces", [])))
         lines = state.get("failed_lines") or [CLOSING]
         sys.stderr.write(f"{HOOK_ID}: the same files as the last check, unchanged, so it was not run again:\n"
@@ -475,7 +507,7 @@ def stop(event):
         print("\n".join(result.lines))
         return 0
     lines = refusal(result, lambda piece, secs: f"{HOOK_ID}: {piece} failed ({secs} s)", CLOSING)
-    state.update(failed=print_now, failed_lines=lines, failed_pieces=result.failed)
+    state.update(failed=print_now, failed_tree=tree_now, failed_lines=lines, failed_pieces=result.failed)
     write_json(state_file, state)
     sys.stderr.write("\n".join(lines) + "\n")
     return 2
@@ -508,6 +540,14 @@ def range_seat(base, tip):
         print(f"own-checks: already proven at finish time ({len(files)} file(s))")
         return 0
     present = [path for path in files if os.path.isfile(os.path.join(root, path))]
+    differ = [path for path in files if path not in present or file_hash(root, path) != at_tip[path]]
+    if differ:
+        # The checks read the working tree; a file that differs from the pushed commit would judge
+        # content that is not being pushed.
+        for path in differ:
+            print(f"FAIL own-checks {path}:0:working-tree: this file differs from the commit being pushed; "
+                  f"commit the change or set it aside, then push again", file=sys.stderr)
+        return 1
     result = run_checks(checkout, "push", present)
     record(checkout, "push", present, result)
     if result.kind == "pass":

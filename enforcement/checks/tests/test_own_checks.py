@@ -226,6 +226,17 @@ class Stop(OwnChecksCase):
         with open(os.path.join(p.git_dir, "coast-gate", "own", "passed.json"), encoding="utf-8") as handle:
             self.assertIn(digest, json.load(handle))
 
+    def test_a_stored_failure_runs_again_once_anything_else_in_the_tree_changed(self):
+        p = self.project
+        p.touch("src/a.ts")
+        p.failing()
+        self.assertEqual(p.stop().returncode, 2)
+        p.write("package.json", "{}\n")   # the fix was a config file or an install, not the touched file
+        p.failing(False)
+        result = p.stop()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(p.call_count(), 2)
+
     def test_stop_hook_active_still_refuses(self):
         p = self.project
         p.touch("src/a.ts")
@@ -246,7 +257,8 @@ class Stop(OwnChecksCase):
         self.assertEqual(p.stop(agent="agent-7").returncode, 0)
         self.assertEqual(p.last_files(), ["src/b.ts"])
         self.assertEqual(p.stop().returncode, 0)
-        self.assertEqual(sorted(p.last_files()), ["src/a.ts", "src/b.ts"])
+        self.assertEqual(p.last_files(), ["src/a.ts"], "the subagent's check already passed src/b.ts as it is")
+        self.assertEqual(p.call_count(), 2)
 
     def test_past_the_time_limit_the_run_is_killed_and_not_judged(self):
         p = self.project
@@ -349,6 +361,19 @@ class Range(OwnChecksCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn(":0:lint: the lint piece failed on what this push changed", result.stderr)
         self.assertIn("FAIL own-checks", result.stderr)
+
+    def test_a_file_that_differs_from_the_pushed_commit_refuses_and_runs_nothing(self):
+        p = self.project
+        base = git(p.path, "rev-parse", "HEAD")
+        p.write("src/b.ts", "export const b = broken;\n")
+        git(p.path, "add", "-A")
+        git(p.path, "commit", "-q", "-m", "broken b")
+        tip = git(p.path, "rev-parse", "HEAD")
+        p.write("src/b.ts", "export const b = 2;\n")   # the fix, not committed
+        result = p.own("--range", base, tip)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL own-checks src/b.ts:0:working-tree", result.stderr)
+        self.assertEqual(p.call_count(), 0)
 
     def test_a_range_of_documents_runs_nothing(self):
         p = self.project
