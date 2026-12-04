@@ -1,14 +1,14 @@
 # FAQ
 
-*Last updated: 2026-09-16*
+*Last updated: 2026-12-03*
 
 **Will this slow down my commits?**
 
-No. A commit only scans the lines you added, which takes seconds. The build and tests run at push, and only for what the push changed. A push of documents runs no build or tests.
+No. A commit only scans the lines you added, which takes seconds. The build and tests run at push, and only for what the push changed. A push of documents runs no build or tests. To take the build and tests out of the push, run them after the merge instead: see [Where the checks run](where-the-checks-run.md).
 
 **Does my code leave my machine?**
 
-No. Every check runs locally. Nothing is uploaded and no AI model is called.
+Not by default. Every check runs locally, nothing is uploaded and no AI model is called. If you choose to run the checks after the merge, they run in the CI you set up (a self-hosted runner, GitHub Actions or Xcode Cloud). The fixer that repairs a red default branch is an AI agent you name in `fixer.command`.
 
 **Will it rewrite my code?**
 
@@ -57,3 +57,7 @@ Your installed release is in `.coast/standards-version`. A project upgrades itse
 **Where do I report a wrong check?**
 
 Open an issue on the standards repository. Include the FAIL line and the code it refused.
+
+**Where do the checks run, what do they cost, and why didn't tonight's deploy happen?**
+
+See the FAQ in [Where the checks run](where-the-checks-run.md#faq): slow pushes, hooks that did not load, a red default branch, deploys, and Xcode Cloud hours or GitHub minutes.

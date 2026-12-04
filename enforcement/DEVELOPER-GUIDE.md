@@ -1,6 +1,6 @@
 # Coast Standards Enforcement — Developer Guide
 
-*Last updated: 2026-11-11*
+*Last updated: 2026-12-03*
 
 The technical reference for developers who adopt or maintain the enforcement layer: the scanner, the hooks and the installer. The current release number is in the root `CHECKS-VERSION`. The design and build plan are in [README.md](README.md).
 
@@ -40,8 +40,14 @@ Every rule in `rules/` names the check that enforces it. The enforcement layer r
 | Git hooks | `hooks/` | `pre-commit`, `commit-msg`, `pre-push`. |
 | Session hooks | `hooks/claude-hook.py` | Claude Code hooks that refuse actions an agent must not take. |
 | Installer | `adopt.py` | Installs everything into a project, and writes baselines so existing code can adopt. |
+| Finish-time check | `own_checks.py` | Checks the files an agent changed when it ends its turn (§8.8). |
+| The whole set, once | `full_check.py` | Runs every pre-push step once per set of commits and records the result (§8.8). |
+| Red main and the nightly deploy | `nightly.py` | Hands a red default branch to a fixer agent; checks and deploys each night (§8.8). |
+| Run records | `runs.py` | Keeps one line per whole run on a branch of its own, and prints the report (§8.8). |
+| Xcode Cloud hours | `xcode_cloud.py` | Reads the team's Xcode Cloud build time from the App Store Connect API (§8.8). |
+| CI templates | `ci/` | `main-check.yml`, `ci_post_clone.sh` and `nightly.launchd.plist.example` (§8.9). |
 
-It is Python 3 (standard library only) and POSIX `sh`, with no network and no AI model. It also needs the platform's toolchain and `jscpd`.
+It is Python 3 (standard library only) and POSIX `sh`. It also needs the platform's toolchain and `jscpd`. The checks use no network and no AI model, with these exceptions: `adopt.py --release` and the self-update download releases, `runs.py` pushes the run records branch, `xcode_cloud.py` calls the App Store Connect API, and `nightly.py fix` starts the agent in `fixer.command`.
 
 ---
 
@@ -57,7 +63,9 @@ It is Python 3 (standard library only) and POSIX `sh`, with no network and no AI
 | **Severity** | `block` fails on any hit. `ratchet` fails if the count rises. `advisory` only prints. |
 | **Ratchet** | A count of existing problems that may only go down. |
 | **Baseline** | The committed count for a ratchet, with a deadline. |
-| **Seat** | One check in the pre-push hook: `build`, `tests`, `lint`, `format`, `rules-scan`, `doc-comments`, `jscpd`, `gh-ruleset`. |
+| **Seat** | One check in the pre-push hook: `build`, `tests`, `lint`, `format`, `rules-scan`, `doc-comments`, `jscpd`, `own-checks`, `gh-ruleset`. |
+| **Battery** | Every seat of the pre-push hook together: the whole set of checks. |
+| **Run record** | One JSON line per run of the whole battery, kept on the `runs.branch` branch (§8.8). |
 | **Scope** | What a push changed: `none` (prose only), `files` (code), or `all` (the checks themselves). |
 | **Governing file** | A file that defines the checks. The installer replaces it, and agents may not edit it. |
 | **Seed** | A file the installer writes once; the builder controls it afterwards. |
@@ -474,6 +482,7 @@ Then the checks run in this order, and any failure stops the push:
 - **A retry runs only what failed** (jest and vitest). When the related-tests run fails, the hook writes the failing test files to `<git dir>/coast-gate/failed-tests` with the pushed commit and the remote tip. The next push to the same remote tip, from a descendant of that commit, runs those test files plus the tests that the files changed since then reach, and prints `gate: tests: a retry of <sha> …`. If the remote tip moved or history was rewritten, the full related set runs. A passing run deletes the record.
 - A missing tool is a refusal with its install command.
 - Xcode uses the scheme in `.coast/xcode-scheme`, or the first one listed. Builds run with `CODE_SIGNING_ALLOWED=NO`.
+- **Under `full_checks.where: after-merge`** a push (and a `--seat` run) skips `build` and `tests`, printing `gate: <seat> — runs after the merge (full_checks.where)`, and runs the `own-checks` seat last: `own_checks.py --range <base> <tip>` for each pushed range (§8.8).
 
 ### 8.4 Running seats by hand
 
@@ -483,6 +492,29 @@ sh .githooks/pre-push --measure build,format    print MEASURE and MEASURE-FILE c
 ```
 
 Git never passes these flags. Such runs take no lock and skip previous hooks. With no ref lines piped in, `--seat` compares HEAD to its upstream (or to the empty tree). `--measure` always covers the whole tree.
+
+Three more modes, run by the scripts in §8.8 and never by git:
+
+```
+sh .githooks/pre-push --own <listing>
+sh .githooks/pre-push --full [--since <sha>] [--retry-tests <listing>] [--seat <names>]
+sh .githooks/pre-push --failures <log> [<most>]
+```
+
+| Mode | What it runs |
+|---|---|
+| `--own <listing>` | Format, lint, types and the direct tests on the files listed, against the working tree. No lock, no ref lines, no rules scan, no jscpd, no build. Pieces in `own_checks.off` are skipped. |
+| `--full` | Every seat with scope `all`, no lock and no previous hooks. With `--since <sha>`, lint and format read the files changed since that commit and the tests run what those files reach, plus the test files in `--retry-tests`. The build and the type check stay whole. |
+| `--failures <log> [<most>]` | Prints the failure lines of any log, as a refused push prints them (40 by default). Needs no project. |
+
+`--own` and `--full` do not stop at a failure. Each seat prints one line when it ends, and `--full` prints each failed jest or vitest test file:
+
+```
+gate-time <seat> <seconds> <ok|failed|skipped>
+gate-failed-test <path>
+```
+
+The exit status is 1 when any seat failed. Their output is not written to `last-push.log`: the calling script keeps it.
 
 ### 8.5 One push at a time
 
@@ -499,7 +531,7 @@ A person can skip one check until a date in `.coast/rules-exceptions.json`:
 ]}
 ```
 
-- `seat` is one of `build`, `tests`, `lint`, `format`, `rules-scan`, `doc-comments`, `jscpd`, `gh-ruleset`.
+- `seat` is one of `build`, `tests`, `lint`, `format`, `rules-scan`, `doc-comments`, `jscpd`, `own-checks`, `gh-ruleset`. In `--own`, `format`, `lint` and `tests` excuse those pieces and `build` excuses `types`. `full-run-once` excuses the session hook of that name.
 - `until` is required; an entry without it is ignored.
 - Every push prints who excused it and why. The check returns the day after `until`.
 - `--no-verify` stays forbidden.
@@ -507,6 +539,98 @@ A person can skip one check until a date in `.coast/rules-exceptions.json`:
 ### 8.7 A project's own hooks keep running
 
 The installer records the previous hooks path (`core.hooksPath`, or git's hooks directory if it has executable hooks) in `.coast/previous-hooks-path`. Each shipped hook runs the previous hook of the same name after its own checks pass. The installer warns if a `package.json` `prepare` script would reset the path.
+
+### 8.8 The finish-time check, the whole set once, and the nightly run
+
+Where each runs, and the setups, are in [Where the checks run](../docs/where-the-checks-run.md). The settings are in [docs/options.md](../docs/options.md#the-finish-time-check).
+
+**`own_checks.py`**
+
+```
+own_checks.py --stop                 the Stop and SubagentStop hook; the event JSON on stdin
+own_checks.py --touched              records the file an edit tool touched (PostToolUse); the event JSON on stdin
+own_checks.py --range <base> <tip>   the push's own-checks seat
+own_checks.py --status               the last result in this checkout
+```
+
+- `--touched` appends the edited path to `<git dir>/coast-gate/own/<session_id>[.<agent_id>].touched`.
+- `--stop` takes the touched files that still exist and that `scope.py` calls code. On Stop it takes the session's and its agents' files; on SubagentStop, that agent's only.
+- A fingerprint of the paths and their content hashes is compared with the session's last result. The same passing content exits 0 at once; the same failing content exits 2 with the stored lines.
+- Otherwise it takes the machine lock and runs `pre-push --own` under `own_checks.seconds`. Pass: exit 0, and each file's content hash joins `<git common dir>/coast-gate/own/passed.json`. Fail: exit 2 with the failing pieces and failure lines on stderr. Past the limit: the process group is killed, exit 0, and stdout says `NOT JUDGED`.
+- `--range` passes at once when every changed code file's content at `<tip>` is in `passed.json`, and otherwise runs `pre-push --own` on them. A failure exits 1 with `FAIL own-checks <tip>:0:<piece>: …`.
+- Every run appends `{"date", "session", "files", "result", "failed", "seconds"}` to `<git common dir>/coast-gate/own-checks.jsonl`. `result` is `pass`, `fail`, `cached-pass`, `cached-fail` or `not-judged`.
+- The machine lock is the directory `<temp prefix>heavy.lock` in the system temp folder, holding the holder's pid. A lock whose pid is dead is broken. The lock wait and the run share the one time limit.
+
+**`full_check.py`**
+
+```
+full_check.py run [--kind main-check|nightly-deploy|local] [--runner TEXT] [--no-record]
+full_check.py may-run tests|types
+full_check.py status
+```
+
+- `run` refuses a tree with changed tracked files. It finds the newest run record whose commit is HEAD or an ancestor of it:
+
+| Newest record | What runs |
+|---|---|
+| HEAD, passed | Nothing. Nothing is recorded. |
+| HEAD, failed | `pre-push --full --since <HEAD> --retry-tests <its failed test files>` |
+| An ancestor | `pre-push --full --since <ancestor> --retry-tests <its failed test files>` |
+| None | `pre-push --full` |
+
+- The `gate-time` and `gate-failed-test` lines become the record. The whole output is echoed and kept in `<git dir>/coast-gate/last-full.log`.
+- `may-run` is what the `full-run-once` session hook asks. Exit 0 allows the run and marks it in `<git common dir>/coast-gate/whole-runs.jsonl`. Exit 2 refuses, with what to run instead, when a record or a mark shows a whole run of that kind on HEAD or an ancestor, or when `full_checks.where` is `after-merge` and the records branch exists.
+- `status` prints the newest covering record and what the next run would take.
+
+**`nightly.py`**
+
+```
+nightly.py check  [--runner TEXT]
+nightly.py fix    [--runner TEXT]
+nightly.py deploy [--runner TEXT]
+nightly.py schedule --print launchd|cron|systemd
+nightly.py red
+```
+
+| Command | What it does |
+|---|---|
+| `check` | `full_check.py run --kind main-check`. Exits 1 when red. |
+| `fix` | Needs a clean checkout on the default branch. Pulls, then hands the newest red record for HEAD to `fixer.command`, with the failure lines and the fixing rules as its last argument. Checks again after each attempt, up to `fixer.attempts`. Sends `notify.command` one line when it stays red. |
+| `deploy` | Stops when `deploy.nightly` is false. Needs a clean checkout on the default branch. Pulls; stops when a deployed record already covers HEAD. Runs the whole set once, fixes when red, then runs `deploy.command` through `sh -c`, with its output in `<git dir>/coast-gate/last-deploy.log`. Every way it does not deploy sends `notify.command` one line. |
+| `schedule --print` | Prints a launchd agent, a crontab line or systemd units that run `nightly.py deploy` at `deploy.time`. It installs nothing. |
+| `red` | One line when the newest record for the remote's default branch is red; nothing when green. The `rules-at-start` hook prints it. |
+
+**`runs.py`**
+
+```
+runs.py record --json '<object>' [--no-push]
+runs.py report [--last N] [--kind main-check|nightly-deploy|local] [--json] [--offline]
+```
+
+- A record is one JSON line; its fields are listed in [Run records](../docs/options.md#run-records).
+- `record` appends to `<git common dir>/coast-gate/runs.jsonl`, then writes the `runs.branch` branch with git plumbing (`hash-object`, `mktree`, `commit-tree`, push). It never checks the branch out. A failed push is one line and exit 0; the local line goes out with the next record.
+- The branch is an orphan holding only `runs.jsonl`, so a record never starts a check.
+- `report` prints the first-try pass rate, the failed checks, the median and worst seconds per seat over the last `--last` runs (10 by default), and the hours per runner this month with the month-end pace. A runner named `xcode-cloud` is compared with 25 free hours.
+
+**`xcode_cloud.py`**
+
+```
+xcode_cloud.py hours [--month YYYY-MM] [--json]
+```
+
+- Reads every Xcode Cloud product of the team, then each product's build runs (`GET /v1/ciProducts`, `GET /v1/ciProducts/{id}/buildRuns`), and adds the time from each run's `startedDate` to its `finishedDate`.
+- Prints the hours per product, the total, and the month-end pace against 25 free hours. Exits 3 when on pace to pass them, 1 when no key is set up or the API does not answer.
+- The key: `ASC_ISSUER_ID`, `ASC_KEY_ID` and `ASC_KEY_FILE`, else `xcode_cloud.issuer_id`, `key_id` and `key_file` in the config. The token is signed with the `openssl` command.
+
+### 8.9 The CI templates
+
+`adopt.py --ci` installs one template. It never overwrites a copy the project changed.
+
+| Template | Installed as | What it does |
+|---|---|---|
+| `ci/main-check.yml` | `.github/workflows/coast-main-check.yml` (web, React Native, Android, Python) | `check`: on every push to the default branch, on a self-hosted runner labelled `coast`, runs `nightly.py check --runner self-hosted`, then `nightly.py fix` on failure. `fallback`: once a day on `ubuntu-latest`, when the default branch's newest commit has no run record and the month's GitHub-hosted minutes on record are under `CAP_MINUTES` (600), cancels the queued `check` runs and runs `nightly.py check --runner github-hosted`. |
+| `ci/ci_post_clone.sh` | `ci_scripts/ci_post_clone.sh` (iOS, macOS) | Installs SwiftLint, swift-format and jscpd when missing, then runs `pre-push --seat lint,format,rules-scan,jscpd` over the whole tree. Xcode Cloud's own Build and Test actions do the rest. |
+| `ci/nightly.launchd.plist.example` | Not installed | The launchd agent `nightly.py schedule --print launchd` fills in, with its placeholders. |
 
 ---
 
@@ -526,7 +650,10 @@ Behaviour follows Anthropic's hooks reference (https://code.claude.com/docs/en/h
 | `scan-at-commit` | PreToolUse (Bash) | a commit whose staged scan fails |
 | `scan-on-edit` | PostToolUse (edit tools) | nothing; shows the scanner's findings to the model |
 | `unpushed-at-stop` | Stop | ending a turn with uncommitted source changes, or the first turn after a commit that is not on the remote (later turns get a note until the next commit) |
-| `rules-at-start` | SessionStart | nothing; first runs `self_update.py` when `auto_update` is on, then prints the platform, ratchet counts and what will be refused |
+| `own-checks-at-stop` | PostToolUse (edit tools), Stop, SubagentStop | ending a turn while format, lint, types or the direct tests fail on the files this session (or this agent) changed. PostToolUse only records the file. Runs `own_checks.py` (§8.8). It does not pass on `stop_hook_active`. |
+| `full-run-once` | PreToolUse (Bash) | a whole test run or whole type check that `full_check.py may-run` refuses (§8.8). Without `full_check.py` it passes. |
+| `deploy-needs-ask` | UserPromptSubmit, PreToolUse (Bash) | a deploy command when the builder's latest message holds none of `deploy.ask_words`. UserPromptSubmit stores the message in `<git dir>/coast-gate/asks/<session_id>`. |
+| `rules-at-start` | SessionStart | nothing; first runs `self_update.py` when `auto_update` is on, then prints the platform, ratchet counts and what will be refused, and the `nightly.py red` line when the default branch is red on record |
 
 **`rules-at-start` and the self-update.** `rules-at-start` calls `update(root)` in `checks/self_update.py` before it reads the rules. The update is not a hook of its own: the hooks of one event run in parallel, so a separate hook could not finish before the rules are read. Its timeout in `claude-settings.json` is 600 seconds, because an update runs the installer. What the update does, step by step, is in [Automatic updates](../docs/options.md#automatic-updates). `checks/releases.py` is the one reader of published versions, shared with `adopt.py --release`.
 
@@ -537,6 +664,12 @@ Bash hooks split a command on `&&`, `||`, `;`, pipes and newlines, and look insi
 **Permission layer.** `permissions.deny` blocks the mutating forms (`Bash(git push --force*)`, `Bash(git * --no-verify *)`, `Bash(fly deploy*)`, `Bash(terraform apply*)` and others) and edits to governing paths. It holds even where a hook cannot see the command.
 
 **Switching hooks off.** The project's `"disableAllHooks": false` overrides a user setting. Only `claude --settings '{"disableAllHooks": true}'` turns them off, for one run; the git hooks still apply.
+
+**Where the hooks load.** Claude Code reads the project's `.claude/settings.json` from the session's primary working directory ([settings](https://code.claude.com/docs/en/settings)). A session opened in a parent folder or another project runs none of these hooks; the git hooks still run.
+
+**What counts as a deploy command** for `deploy-needs-ask`: `deploy.command`; a package script named `deploy…`, `release…` or `publish…`; `fly deploy`; `wrangler deploy|publish`; `vercel --prod|deploy`; `netlify deploy`; `firebase deploy`; `gcloud … deploy`; `eas submit|update`; a fastlane `release`, `deploy` or `beta` lane; `xcrun altool --upload-app`. An ask word matches as a whole word in any of its forms (deploy, deploys, deployed, deploying).
+
+**What counts as a whole run** for `full-run-once`: `vitest` or `jest` with no file, `related` or `--findRelatedTests`; `tsc` with `--noEmit` or `-b` and no file; `pytest` or `python -m pytest|unittest` with no path, `-k` or node id; `swift test` without `--filter`; `xcodebuild test` without `-only-testing`; `gradlew test` without `--tests`; an npm, pnpm, yarn or bun script whose text is one of these; `pre-push --full`.
 
 ---
 
@@ -550,7 +683,7 @@ adopt.py <project> [--platform ios|macos|android|react-native|web|python]
                    [--jscpd-bin <path>] [--measure-tools [build,format,lint,tests]]
                    [--release <version>|latest] [--lower-baselines]
                    [--init | --yes] [--owner <name>] [--product <name>] [--org <name>]
-                   [--checks-dir <path>]
+                   [--checks-dir <path>] [--ci]
 ```
 
 Every flag is described in [docs/options.md](../docs/options.md), and `adopt.py --help` prints them.
@@ -598,6 +731,7 @@ Without `--platform`, the installer reads `.coast/platform`, or else:
 | `.claude/skills/<guide>/SKILL.md` | seed | The writing guides in `skills/` that are not in `writing_guides.off`. A guide switched off is removed while unedited and kept once edited. |
 | `docs/domain-rules.md` | seed | Replaced when the shipped copy has a newer release stamp. An edited copy is kept as `docs/domain-rules.v<release>.md`. An unstamped copy is replaced only while it is still the one the installer wrote. |
 | `CLAUDE.md` | the marked block only | Rewritten from `TEMPLATE-PROJECT-CLAUDE.md` between `<!-- coast-standards: begin -->` and `end -->`. Broken markers stop the run before anything is written. |
+| `.github/workflows/coast-main-check.yml`, `ci_scripts/ci_post_clone.sh` | seed; only with `--ci` | The CI template for the platform (§8.9). A changed copy is kept. |
 
 ### 10.4 Idempotency
 
@@ -609,7 +743,7 @@ Every key, default and layout path is listed in [docs/options.md](../docs/option
 
 - One loader, `config.py`, reads the file for every part of the layer. `config.py --sh` prints it as shell variables for the hooks.
 - Defaults are in `config.default.json`. The project file merges over them (objects by key; lists replace), then the run's flags.
-- The loader refuses a raised severity, a `layout.state_dir`, a non-list `off`, a non-integer `ratchet_days` or `tests_deadline_seconds`, and an `auto_update` that is not `true` or `false`.
+- The loader refuses a raised severity, a `layout.state_dir`, a non-list `off`, a non-integer `ratchet_days` or `tests_deadline_seconds`, an `auto_update` that is not `true` or `false`, a `full_checks.where` other than `push` or `after-merge`, an unknown `own_checks.off` piece, a `deploy.time` that is not a 24-hour time, and a wrong type in `own_checks`, `deploy`, `fixer`, `notify` or `runs`.
 - An `off` switch also counts in the number. `verify_rules.py --config` shows it, for example `enforced by a check 21 of 74 (3 switched off)`.
 - `writing_guides.off` names guides from `WRITING_GUIDES` in `adopt.py`. The `CLAUDE.md` block lists only the guides that are on, through the `{{WRITING_GUIDES}}` placeholder.
 - `--init` asks one screen of on/off questions per group, then one yes/no question for `auto_update`. An answer that is missing (input ended) keeps that group's defaults. `--yes` writes `config.default.json` byte for byte.
@@ -818,6 +952,12 @@ Run from the standards repo root. The whole suite takes two to three minutes. `-
 | `test_claude_hooks.py` | Every session hook. |
 | `test_hooks_and_adopt.py` | Installer idempotency, seeds, secret scan, git hooks, exceptions, previous hooks, layout moves. |
 | `test_config.py` | The layout table, every switch, `--config`, the questions, and `--yes`. |
+| `test_own_checks.py` | The finish-time check: what it takes, the fingerprint, the lock, the time limit, the push seat. |
+| `test_full_check.py` | The whole set once per set of commits, `may-run`, and the `full-run-once` refusals. |
+| `test_nightly.py` | `check`, `fix`, `deploy`, `schedule`, `red`, and the CI templates. |
+| `test_runs.py` | The records branch, the reader and the report. |
+| `test_xcode_cloud.py` | The App Store Connect reading, the hours and the pace. |
+| `test_options_reference.py` | Every flag, setting, layout key and switchable name is in `docs/options.md`. |
 
 ---
 

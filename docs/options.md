@@ -1,6 +1,6 @@
 # Options
 
-*Last updated: 2026-09-16*
+*Last updated: 2026-12-03*
 
 Every setting you can change, and where it lives. The installer creates all of these files in a `.coast/` folder in your project.
 
@@ -59,6 +59,13 @@ Everything is on by default. The defaults look like this:
   "auto_update": true,
   "ratchet_days": 90,
   "tests_deadline_seconds": 900,
+  "full_checks": {"where": "push"},
+  "own_checks": {"off": [], "seconds": 600},
+  "deploy": {"command": "", "nightly": true, "time": "02:30", "ask_words": ["deploy", "release", "ship"]},
+  "fixer": {"command": "claude -p --permission-mode auto", "attempts": 2},
+  "notify": {"command": ""},
+  "runs": {"branch": "coast-runs"},
+  "xcode_cloud": {"issuer_id": "", "key_id": "", "key_file": ""},
   "layout": {}
 }
 ```
@@ -205,7 +212,7 @@ Use it when a step is wrong for your situation and you are waiting on a fix.
 
 | Field | Meaning |
 |---|---|
-| `seat` | The step to skip: `build`, `tests`, `lint`, `format`, `rules-scan`, `doc-comments`, `jscpd` or `gh-ruleset`. |
+| `seat` | The step to skip: `build`, `tests`, `lint`, `format`, `rules-scan`, `doc-comments`, `jscpd`, `gh-ruleset` or `own-checks`. `format`, `lint`, `tests` and `build` also skip that piece of the finish-time check (`build` skips `types`). `full-run-once` lets a whole test run or whole type check through the `full-run-once` session hook. |
 | `reason` | Why. Printed on every push. |
 | `who` | Who excused it. Printed on every push. |
 | `when` | The date you wrote the entry. |
@@ -349,7 +356,7 @@ What it costs on an 8-core laptop with 24 GB, measured on a Next.js project of 5
 
 ## Checks after the merge
 
-Set `full_checks.where` to `after-merge` to move the whole set of checks out of the push. The push to the default branch then runs the quick checks only: the rules scanner, the formatter and the linter on the changed files, the duplicate-code check, and the protected-branch check. It also runs `own-checks` on changed files that no finish-time check has already passed.
+Set `full_checks.where` to `after-merge` to move the whole set of checks out of the push. [Where the checks run](where-the-checks-run.md) walks through the setups. The push to the default branch then runs the quick checks only: the rules scanner, the formatter and the linter on the changed files, the duplicate-code check, and the protected-branch check. It also runs `own-checks` on changed files that no finish-time check has already passed.
 
 The whole set runs once after each merge, on another machine:
 
@@ -396,7 +403,7 @@ A session runs a deploy command only when the builder's latest message asks for 
 
 Every run of the whole set of checks and every nightly deploy appends one line to `runs.jsonl` on the branch named by `runs.branch`. The branch holds only that file, so a record never starts a check.
 
-Print the first-try pass rate and the time per check for the last 10 runs:
+Print the first-try pass rate, the failed checks and the median and worst seconds per check for the last 10 runs, then the hours per runner this month with the month-end pace:
 
 ```bash
 python3 .coast/checks/runs.py report --last 10
@@ -413,7 +420,7 @@ python3 .coast/checks/runs.py report --last 10
 | `runner`, `date` | Where and when it ran |
 | `deployed`, `fix_attempts` | Whether the nightly run deployed, and how many fixes it took |
 
-The finish-time check keeps its own log in `<git dir>/coast-gate/own-checks.jsonl`, one line per run.
+The finish-time check keeps its own log in `<git common dir>/coast-gate/own-checks.jsonl`, one line per run, shared by every worktree of the repository.
 
 ## Run every check on one push
 

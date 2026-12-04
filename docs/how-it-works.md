@@ -1,18 +1,21 @@
 # How it works
 
-*Last updated: 2026-09-16*
+*Last updated: 2026-12-03*
 
 ## When the checks run
 
 | When | What runs | How long |
 |---|---|---|
 | An AI coding agent saves a file | The scanner, on that file | Under a second |
+| An AI coding agent ends its turn | Format, lint, types and the direct tests of the files it changed | Seconds to minutes; stopped after `own_checks.seconds` |
 | You commit | The scanner, on the lines you added, and a commit-message check | Seconds |
-| You push | The pre-push hook's checks, on what the push changed (see below) | Seconds for documents; the affected build and tests for code |
+| You push to the default branch | The pre-push hook's checks, on what the push changed (see below) | Seconds for documents; the affected build and tests for code |
+| After the merge, when `full_checks.where` is `after-merge` | The whole set of checks, once per commit, on another machine | The project's full build and test suite |
+| Each night, when scheduled | Check the default branch, hand a failure to a fixer agent, deploy when green | Nothing when the commit already passed |
 
-The pre-push hook runs: build, tests, linter, formatter, the scanner, duplicate-code detection, and a check that your main branch is protected on GitHub.
+The pre-push hook runs: build, tests, linter, formatter, the scanner, duplicate-code detection, and a check that your main branch is protected on GitHub. With `full_checks.where: after-merge`, the build and the tests leave the push and run after the merge instead.
 
-Everything runs on your machine. A refusal never leaves it.
+With the default settings, everything runs on your machine and a refusal never leaves it. [Where the checks run](where-the-checks-run.md) covers the other setups, their costs, and the nightly deploy.
 
 ## A push only checks what it changed
 
@@ -85,7 +88,7 @@ The installer counts the enforced rules (for example "rules enforced by a check:
 
 ## Guard-rails for AI agents
 
-If you use Claude Code, session hooks stop an agent from editing the check files, changing cloud infrastructure, skipping hooks, force-pushing, or ending its turn with unpushed commits. See [Working with AI coding agents](ai-agents.md).
+If you use Claude Code, session hooks stop an agent from editing the check files, changing cloud infrastructure, skipping hooks, force-pushing, ending its turn with unpushed commits or with failing checks on what it changed, running the whole suite twice on the same commits, and deploying when you did not ask. See [Working with AI coding agents](ai-agents.md).
 
 ## Where the checks live
 
@@ -93,6 +96,6 @@ In your project. The installer copies the checks, hooks and rules into it. It re
 
 ## What it never does
 
-- It never sends your code anywhere.
-- It never calls an AI model. The checks are scripts.
-- It never edits your code. It only refuses.
+- The checks never send your code anywhere. The CI templates run only where you install them.
+- The checks never call an AI model. The one exception is the fixer: when the default branch is red, `nightly.py fix` starts the agent in `fixer.command`. Set it to `""` to start none.
+- The checks never edit your code. They only refuse. The fixer agent edits code only to make a red default branch pass.

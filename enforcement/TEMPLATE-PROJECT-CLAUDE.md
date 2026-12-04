@@ -32,7 +32,7 @@ The files below define the checks. They are GOVERNING: you may not edit them.
 | `{{HOOKS_DIR}}/pre-commit` | Runs the scanner on the staged changes (every added line, including the doc-comment check). Takes seconds. |
 | `{{HOOKS_DIR}}/commit-msg` | Requires a subject line under 100 characters. |
 | `{{HOOKS_DIR}}/pre-push` | Runs the checks on what the push changed (see below). |
-| `{{SESSION_HOOK}}` with `{{SETTINGS_FILE}}` | The Claude Code session hooks. They refuse edits to governing files, chained `cd` commands, infrastructure commands, `--no-verify`, force pushes, and a commit while the scan is failing. |
+| `{{SESSION_HOOK}}` with `{{SETTINGS_FILE}}` | The Claude Code session hooks. They refuse edits to governing files, chained `cd` commands, infrastructure commands, `--no-verify`, force pushes, a commit while the scan is failing, ending a turn while your changed files fail their checks, a second whole test run or type check, and a deploy the builder did not ask for. |
 | `{{STATE_DIR}}/ratchet-baseline.json` | The baselines (see below). |
 | `{{CONFIG_FILE}}` | The switches and names: which rules, pre-push checks, linters and session hooks are off, and who to ask. It belongs to a person; an agent cannot write it. The number above counts what it switches off. |
 | `{{STATE_DIR}}/platform`, `{{STATE_DIR}}/paths.json` (when present), `{{CHECKS_DIR}}/` | The platform, the project's paths, and the checks themselves. |
@@ -53,6 +53,18 @@ What runs depends on what the push changed:
 - **Code:** the linter and formatter on the changed files, and the tests of the modules that depend on the change.
 - **The checks themselves:** everything.
 - **Work branches only** (the push names no default branch and no tag): no check runs. A work branch is a backup of work in progress; push it every time you commit, compiling or not. The push to the default branch checks every commit it brings in.
+
+### Where the checks run
+
+- **When you end your turn:** format, lint, types and the direct tests of the files you changed in this session must pass (`own-checks-at-stop`). Fix what fails, or say plainly what you could not fix and why.
+- **On the push to the default branch:** `full_checks.where` in `{{CONFIG_FILE}}` decides. `push`: every check on what the push changed. `after-merge`: the quick checks, plus the finish-time check on changed files it has not passed; the build and the whole test suite run after the merge on another machine.
+- **The whole suite runs once per set of commits.** Never start a second whole test run or whole type check on commits that already had one; `full-run-once` refuses it. Run the failed tests and the tests related to what changed.
+- **Deploy only when the builder's latest message asks for it.** Otherwise merge to the default branch, stop, and say in one line that the work is merged and not deployed. `deploy-needs-ask` refuses the rest.
+- **A red default branch comes first.** When the session starts with `The default branch is RED on record`, fix that before other work.
+- **The session hooks load only when Claude Code is opened in this project's folder.** If this session did not start with `Coast Standards — what this session is held to:`, none of them run. Tell the builder in one line to reopen Claude Code in the project's folder. The git hooks still run on commit and push.
+- **When checks are slow,** do not work around them. Tell the builder the options, which are theirs to choose: `full_checks.where: after-merge`, `own_checks.off`, `own_checks.seconds`, `tests_deadline_seconds`, or a dated entry in the exceptions file.
+
+The full page: `{{STANDARDS_PATH}}/docs/where-the-checks-run.md`.
 
 ### Baselines
 
@@ -84,7 +96,7 @@ There is a way to excuse a check (a door), and it is {{OWNER}}'s to open, not yo
        "who": "{{OWNER}}", "when": "{{TODAY}}", "until": "{{UNTIL}}"}
     ]}
 
-- An entry skips one named check until its `until` date. The seat names are `build`, `tests`, `lint`, `format`, `rules-scan`, `doc-comments`, `jscpd` and `gh-ruleset`.
+- An entry skips one named check until its `until` date. The seat names are `build`, `tests`, `lint`, `format`, `rules-scan`, `doc-comments`, `jscpd`, `own-checks`, `gh-ruleset` and `full-run-once`.
 - Every push prints who excused the check and why.
 - The check starts refusing again on the day the entry expires.
 - An entry with no `until` is ignored.

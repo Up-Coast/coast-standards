@@ -1,6 +1,6 @@
 # What gets checked
 
-*Last updated: 2026-09-16*
+*Last updated: 2026-12-03*
 
 A summary of what the checks look for. The exact rules for your platform are in your project's `docs/domain-rules.md`. Each rule there names the check that enforces it.
 
@@ -60,6 +60,9 @@ A summary of what the checks look for. The exact rules for your platform are in 
 
 - A commit message must have a subject line under 100 characters.
 - Your main branch must be protected on GitHub: pull requests required, no deletion, no force-push, no bypass.
+- An AI agent's changed files must pass format, lint, types and their own tests before it ends its turn.
+- The whole test suite and the whole type check run once per set of commits. After that, only what failed and what changed run.
+- An AI agent deploys only when your own message asks for a deploy.
 
 ## What a machine does not check
 

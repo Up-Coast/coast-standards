@@ -1,6 +1,6 @@
 # When a check stops you
 
-*Last updated: 2026-11-11*
+*Last updated: 2026-12-03*
 
 ## Reading a refusal
 
@@ -70,6 +70,39 @@ Build warnings, linter findings, formatter findings and duplicate code do not re
 
 If the suite genuinely takes longer, a person can raise `tests_deadline_seconds` in `.coast/config.json`. An agent cannot. See [Options](options.md).
 
+## "own-checks-at-stop: … failed" when an agent ends its turn
+
+**Means:** the agent changed files in this session, and the formatter, linter, type checker or those files' own tests fail on them. The agent cannot end its turn until they pass. The refusal lists the failing pieces, the failure lines and the path of the whole output.
+
+1. Fix what failed.
+2. End the turn again. Unchanged files get the same answer without running again.
+3. If something cannot be fixed, say plainly which and why. Claude Code ends the turn by itself after eight refusals in a row with no tool call between them.
+
+`own-checks-at-stop: NOT JUDGED` is not a refusal. The check did not finish within `own_checks.seconds`, or waited that long for another session's check. The turn ends. See [Where the checks run](where-the-checks-run.md#the-push-or-the-finish-time-check-takes-too-long).
+
+## "FAIL own-checks …: the … piece failed on what this push changed"
+
+**Means:** `full_checks.where` is `after-merge`, and the push ran the finish-time check on changed files no finish-time check had passed. One piece failed.
+
+1. Fix what failed.
+2. Push again.
+
+## "full-run-once: a whole test run is already on record"
+
+**Means:** the whole test suite, or the whole type check, already ran on this commit or one it contains. It does not run whole again, whether it passed or failed. Under `after-merge`, once the run records branch exists, every whole run belongs to the runner after the merge.
+
+1. Run what the refusal names instead: the test files that failed, and the tests related to the files changed since.
+2. For types, end the turn: the finish-time check type-checks what this session changed.
+
+A person can let one through until a date with a `full-run-once` entry in `.coast/rules-exceptions.json`.
+
+## "deploy-needs-ask: nothing is deployed unless the builder asks"
+
+**Means:** an agent tried a deploy command, and your latest message did not ask for a deploy. A deploy command is `deploy.command`, a package script named `deploy…`, `release…` or `publish…`, or a known deploy tool such as `vercel --prod` or `firebase deploy`.
+
+1. Agents: merge to the default branch and stop there. Say in one line that the work is merged and not deployed.
+2. To deploy, say so in your own message with one of `deploy.ask_words` (`deploy`, `release`, `ship`). Otherwise the nightly run deploys. See [Where the checks run](where-the-checks-run.md#how-do-i-deploy-now).
+
 ## "The build failed on a warning"
 
 **Means:** the build treats warnings as errors.
@@ -113,7 +146,7 @@ A lock left by a push that died is removed automatically once it is an hour old.
 
 ## The check is wrong
 
-1. **Set it aside with an end date.** A person adds an entry to `.coast/rules-exceptions.json`. It can excuse one rule on one file, or one whole pre-push check until a date. Each entry records who and why. See [Options](options.md).
+1. **Set it aside with an end date.** A person adds an entry to `.coast/rules-exceptions.json`. It can excuse one rule on one file, or one whole pre-push check until a date. Each entry records who and why. See [Options](options.md#exceptions-file).
 2. **Report it.** Open an issue on the standards repository with the FAIL line and the refused code.
 
 Do not use `git push --no-verify`. It turns off every check at once and leaves no record. AI agents are blocked from using it.

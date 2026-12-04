@@ -1,0 +1,204 @@
+# Where the checks run
+
+*Last updated: 2026-12-03*
+
+This page says which checks run at each moment, on which machine, and how long they take. Pick a setup below, then set the keys it names in `.coast/config.json`. Every key and flag is described once, in [Options](options.md).
+
+## The five moments
+
+| Moment | What runs | Which machine | How long |
+|---|---|---|---|
+| An AI agent ends its turn | Format, lint, types and the direct tests of the files the agent changed ([the finish-time check](options.md#the-finish-time-check)) | The machine the agent runs on | Seconds for format and lint. A type check loads every file the changed files import. Stopped after `own_checks.seconds` (600 by default). |
+| You commit | The scanner on the lines you added, and the commit-message check | Yours | Seconds |
+| You push to the default branch | With `full_checks.where: push`: every check on what the push changed, build and tests included. With `after-merge`: the quick checks only (below). | The machine that pushes | `push`: the affected build and tests. `after-merge`: no build or tests; the finish-time check runs only on content it has not already passed. |
+| After the merge | The whole set of checks, once per commit ([Checks after the merge](options.md#checks-after-the-merge)) | A self-hosted runner, a GitHub-hosted runner, or Xcode Cloud | The project's full build and test suite. `runs.py report` prints the median and worst seconds per check. |
+| Each night | Pull the default branch, check it, hand a failure to the fixer agent, deploy when green ([The nightly deploy](options.md#the-nightly-deploy)) | The machine that holds the nightly schedule | Nothing, when the commit already passed after the merge. Otherwise the whole set, then the deploy. |
+
+A push that updates only work branches runs no check. The default branch is where the checks apply.
+
+Under `full_checks.where: after-merge`, the push to the default branch runs:
+
+- the rules scanner
+- the formatter and the linter on the changed files
+- the duplicate-code check
+- the protected-branch check
+- `own-checks`: the finish-time check on the changed files whose exact content no finish-time check has already passed
+
+The build and the tests print `gate: build — runs after the merge (full_checks.where)` and are left to the run after the merge.
+
+## Choose a setup
+
+| You have | Web, React Native, Android, Python | iOS, macOS |
+|---|---|---|
+| A second machine that stays on | `after-merge`, a self-hosted runner, and the nightly schedule on that machine | `after-merge`, Xcode Cloud, and the nightly schedule on that machine |
+| Only your own computer | `push`, or `after-merge` with the GitHub-hosted fallback and its monthly cap | `push`, or `after-merge` with Xcode Cloud; the nightly schedule on your computer |
+
+The finish-time check and the commit checks are the same in every setup.
+
+## With a second machine that stays on
+
+1. In `.coast/config.json`, set the whole set to run after the merge. Agents cannot edit this file.
+
+   ```json
+   {"full_checks": {"where": "after-merge"}}
+   ```
+
+2. Install the CI template:
+
+   ```bash
+   python3 <standards>/enforcement/adopt.py <project> --ci
+   ```
+
+   This writes `.github/workflows/coast-main-check.yml` on web, React Native, Android and Python.
+3. Register the second machine as a self-hosted runner for the repository, with the extra label `coast` (Settings > Actions > Runners > New self-hosted runner).
+4. In the workflow, replace the placeholder install step in both jobs with the project's install command, for example `npm ci`.
+5. Install and sign in the agent program named in `fixer.command` on that machine. The fixer runs there when the default branch is red.
+6. Clone the project on that machine into a folder used only for the nightly run. The nightly run refuses a checkout that is not on the default branch, or has changed tracked files.
+7. In that clone, print the schedule, then save and load it as the printed comment says:
+
+   ```bash
+   python3 .coast/checks/nightly.py schedule --print launchd
+   ```
+
+   Use `cron` or `systemd` in place of `launchd` on Linux.
+8. Set `deploy.command`, and `notify.command` if you want a message when the default branch stays red or a deploy does not happen.
+
+GitHub does not bill the minutes a self-hosted runner uses.
+
+## With no second machine
+
+### Web, React Native, Android, Python
+
+Choose one:
+
+- **Keep `full_checks.where: push`** (the default). Every check runs inside the push, on your computer, on what the push changed. Nothing runs anywhere else.
+- **Use `after-merge` with the GitHub-hosted fallback.** Install the CI template as above. With no self-hosted runner online, the `check` job waits in the queue. Once a day the `fallback` job runs on a GitHub-hosted Linux runner: when the default branch's newest commit has no run record, it cancels the waiting `check` runs and runs the whole set itself.
+
+What the fallback costs:
+
+| Fact | Value |
+|---|---|
+| Included usage on GitHub Free, personal or organisation | US$12 a month, shared by every private repository of the account. At $0.006 a minute for a Linux 2-core runner, that is about 2,000 minutes. |
+| macOS runner | $0.062 a minute, about ten times Linux |
+| Public repositories | Standard GitHub-hosted runners are free |
+| Rounding | Each job is rounded up to a whole minute. The fallback's first step costs one minute a day even when it stops at once. |
+| No payment method on the account | GitHub blocks usage when the included amount is used up. Nothing is charged. |
+| The template's own cap | `CAP_MINUTES` in the workflow, 600 by default. The fallback stops once the run records show that many GitHub-hosted minutes this calendar month. |
+| One run | At most 20 minutes (`timeout-minutes`) |
+
+Sources: GitHub's [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and [runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing) pages.
+
+### The nightly deploy from your own computer
+
+The nightly run works from your own computer, with the same steps 6 to 8 as above. Use a separate clone for it: the nightly run refuses a checkout that is on a work branch or has changed tracked files, and sends `notify.command` "not deployed tonight" with the reason.
+
+When the computer is not running at `deploy.time`:
+
+| Scheduler | Asleep | Switched off |
+|---|---|---|
+| launchd (macOS) | The run starts when the Mac wakes. Several missed nights become one run. | That night's run does not happen. |
+| cron | Skipped | Skipped |
+| systemd timer, as printed | Not covered here | `Persistent=true` starts the missed run at the next boot. |
+
+A run that never started tells nobody: `notify.command` is sent only by a run that started. Nothing is lost. The next run deploys everything merged since the last deploy, after checking it.
+
+## Apple apps: Xcode Cloud
+
+On iOS and macOS, the whole set runs on Xcode Cloud after the merge.
+
+1. Install the script:
+
+   ```bash
+   python3 <standards>/enforcement/adopt.py <project> --ci
+   ```
+
+   This writes `ci_scripts/ci_post_clone.sh`. Xcode Cloud runs it after it clones the repository. It runs the linter, the formatter, the rules scanner and the duplicate-code check, and a failure fails the build.
+2. In the Xcode Cloud workflow, add the Build and Test actions. The script does not build or test.
+
+Xcode Cloud writes no run record. A nightly run on your own Mac therefore finds no record for the commit and runs the whole set there before it deploys.
+
+The Apple Developer Program membership includes 25 Xcode Cloud compute hours a month, shared by every app of the team. 100 hours a month cost US$49.99 ([Apple's Xcode Cloud page](https://developer.apple.com/xcode-cloud/)).
+
+Watch the hours three ways:
+
+| Where | What it shows |
+|---|---|
+| App Store Connect, Users and Access, Xcode Cloud | The hours Apple bills. This is the figure that counts. |
+| `python3 .coast/checks/xcode_cloud.py hours` | The team's hours this month per product, the total, and the month-end pace against the 25 free hours. Exits 3 when the month is on pace to pass them, so a scheduled job can send a notice. Needs an App Store Connect API key (`xcode_cloud.*` in [the settings](options.md#all-keys), or `ASC_ISSUER_ID`, `ASC_KEY_ID`, `ASC_KEY_FILE`). |
+| `python3 .coast/checks/runs.py report` | Hours per runner this month, from the run records, with the month-end pace. A runner named `xcode-cloud` is compared with the 25 free hours. `ci_post_clone.sh` writes no run record, so Xcode Cloud builds appear here only if something records them under that runner name. |
+
+`xcode_cloud.py` counts the time from each build run's start to its finish. App Store Connect may count compute hours differently, so read its page before you buy hours.
+
+## FAQ
+
+### The push, or the finish-time check, takes too long
+
+Try these, in this order:
+
+1. **Move the whole set out of the push.** Set `full_checks.where` to `after-merge`. The push then runs the quick checks only. This needs somewhere for the whole set to run: see [Choose a setup](#choose-a-setup).
+2. **Switch off a piece of the finish-time check.** List it in `own_checks.off`: `format`, `lint`, `types` or `tests`. Switch the whole check off with `own-checks-at-stop` in `session_hooks.off`.
+3. **Change the time limits.** `own_checks.seconds` limits one finish-time check (600 by default). A check that passes it is reported as not judged, and the turn ends. `tests_deadline_seconds` limits the push's test run (900 by default). A run that long usually means a test hangs: find it before you raise the limit.
+4. **Excuse one step until a date.** A person adds an entry to `.coast/rules-exceptions.json` ([Exceptions file](options.md#exceptions-file)). An entry for `format`, `lint`, `tests` or `build` also excuses that piece of the finish-time check (`build` excuses `types`).
+
+Two waits are normal:
+
+- **Finish-time checks on one machine run one at a time.** A check waits while another session's check runs. The wait counts against `own_checks.seconds`. When the whole limit passes waiting, the check prints `NOT JUDGED — another run held the machine lock` and the turn ends.
+- **Pushes from one checkout run one at a time.** A second push waits for the first, for up to 45 minutes.
+
+A second whole test run or whole type check is refused by the `full-run-once` session hook. Once the whole suite has run on a commit, it does not run whole again on that commit or any commit that contains it, pass or fail. The refusal names what to run instead: the test files that failed, and the tests related to the files changed since. Under `after-merge`, once the run records branch exists, a whole run belongs to the runner after the merge and is refused in every session.
+
+### My agent was not stopped by the finish-time check, or the session hooks did not run
+
+**Means:** Claude Code was opened somewhere other than the project's own folder. Claude Code reads the project's `.claude/settings.json`, hooks included, "from the session's primary working directory" ([Claude Code settings](https://code.claude.com/docs/en/settings)). A session opened in a parent folder, or in another project, runs none of this project's session hooks.
+
+**How to tell:** the session's start has no line `Coast Standards — what this session is held to:`.
+
+**What still holds:**
+
+- The git hooks (`pre-commit`, `pre-push`) run wherever the session was opened, when `core.hooksPath` is set in that clone. Check it with `git config core.hooksPath`. The installer sets it.
+- Under `after-merge`, the push's `own-checks` step runs the finish-time check on what the push changed, unless a finish-time check already passed that exact content.
+- Under `push`, the push runs every check on what it changed.
+
+**What to do:**
+
+1. Close the session.
+2. Open Claude Code in the project's own folder.
+
+### The default branch is red. Who fixes it?
+
+The fixer agent, then you.
+
+1. The run after the merge records the failure on the run records branch.
+2. `nightly.py fix` hands the failures to the agent in `fixer.command`, up to `fixer.attempts` times (2 by default). The agent is told to fix the cause on the default branch, never weaken a test, run only the failed and related tests, commit and push, and not deploy.
+3. After each attempt, the checks run again on what failed and on what changed. The build and the type check run whole.
+4. When it is still red after the last attempt, `notify.command` gets one line.
+
+Every session that starts while the default branch is red on record opens with a line saying so: `The default branch is RED on record: …`. Fix it before other work. The fixer pushes to the default branch, so its account must be allowed to push there.
+
+### Why didn't tonight's deploy happen?
+
+Read the nightly log, `.git/coast-gate/nightly.log` in the nightly clone. The `notify.command` line, when one was sent, says the reason.
+
+| Reason | What you see |
+|---|---|
+| The computer was off, or the schedule is not loaded | No line in the log for that night, and no message |
+| `deploy.nightly` is `false` | `the nightly deploy is switched off (deploy.nightly)` |
+| Nothing merged since the last deploy | `nothing new since the last deploy` |
+| The clone is on a work branch, or has changed tracked files | `not deployed tonight: the checkout is on …` or `tracked files have changes` |
+| `git pull --ff-only` failed | `not deployed tonight: git pull --ff-only failed (…)` |
+| The checks could not run | `not deployed tonight: the checks could not run` |
+| Still red after the fixer's attempts | `not deployed tonight: main is red after N fix attempt(s): …` |
+| `deploy.command` is blank | `not deployed tonight: deploy.command is blank` |
+| The deploy command failed | `not deployed tonight: the deploy command exited N`, with the path of `last-deploy.log` |
+
+### How do I deploy now?
+
+- **Through an agent:** say so in your own message, using one of `deploy.ask_words` (`deploy`, `release`, `ship`, in any form). The `deploy-needs-ask` session hook refuses a deploy command when your latest message has none of them.
+- **Yourself:** run the deploy command. The session hooks do not apply to you.
+- **Checked first:** in the nightly clone, run `python3 .coast/checks/nightly.py deploy`. It checks the default branch, hands a failure to the fixer, and deploys only when green.
+
+### Will I run out of Xcode Cloud hours or GitHub minutes?
+
+- **Xcode Cloud:** run `xcode_cloud.py hours`. It prints the month-end pace and exits 3 when the month is on pace to pass the 25 free hours. App Store Connect's usage page is the billing figure.
+- **GitHub-hosted minutes:** only the fallback job uses them. It stops at `CAP_MINUTES` a month (600 by default), and one run is at most 20 minutes. With no payment method on the account, GitHub blocks usage when the included amount runs out, so nothing is charged. `runs.py report` prints the hours each runner used this month.
+- **Self-hosted runner:** free. The cost is the machine's power.

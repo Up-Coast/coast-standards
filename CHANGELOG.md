@@ -7,6 +7,28 @@ What changes for a project that upgrades, one section per version. Every merge t
 ### Added
 
 - **Web: every page takes its header, navigation, footer and background from one shared shell with no second look.** A redesign that reached only some pages left a site showing two designs at once; now a redesign changes every page in the same release or does not ship.
+- **An AI agent's own work is checked when it ends its turn.** The `own-checks-at-stop` session hook runs format, lint, types and the direct tests on the files the agent changed, and keeps the turn going while they fail. Set `own_checks.off` or `own_checks.seconds` to tune it.
+- **The whole set of checks can run after the merge instead of inside the push.** With `full_checks.where` set to `after-merge`, the push to the default branch runs only the quick checks plus the finish-time check on content it has not passed, and the build and tests run on another machine. See https://up-coast.github.io/coast-standards/docs/where-the-checks-run/.
+- **The whole test suite and the whole type check run once per set of commits.** Later runs take only what failed and what changed since, and the `full-run-once` session hook refuses a second whole run.
+- **A nightly run checks the default branch, hands a failure to a fixer agent, and deploys when green.** A red default branch no longer waits for someone to notice. Set `deploy.command`, `fixer.command`, `fixer.attempts` and `notify.command`, then load the schedule `nightly.py schedule --print` prints.
+- **An agent deploys only when the builder's own message asks for it.** The `deploy-needs-ask` session hook refuses a deploy command otherwise. Set the accepted words in `deploy.ask_words`.
+- **Every run of the whole set is recorded, and `runs.py report` summarises them.** It prints the first-try pass rate, the failed checks, the seconds per check, and the hours each runner used this month with the month-end pace. The records live on their own branch, `runs.branch`, so they never start a check.
+- **`xcode_cloud.py hours` shows the team's Xcode Cloud hours this month.** It reads the App Store Connect API, prints the pace against the 25 free hours, and exits 3 when the month is on pace to pass them.
+- **CI templates for the run after the merge, installed with `adopt.py --ci`.** Web, React Native, Android and Python get a GitHub Actions workflow for a self-hosted runner with a capped daily GitHub-hosted fallback; iOS and macOS get an Xcode Cloud script.
+- **A session that starts while the default branch is red says so in its first lines.** The agent fixes the default branch before other work.
+- **A new page, Where the checks run, covers each setup, its costs, and the questions builders ask.** Read it at https://up-coast.github.io/coast-standards/docs/where-the-checks-run/.
+
+### Changed
+
+- **The standards' own test suite runs in parallel with `tools/run_tests.py`.** Test batches run in several processes at once, and the whole suite takes about three minutes. The repository's pre-commit hook uses it.
+
+### Fixed
+
+- **The test suite no longer hangs after the push-lock test.** Stopping a waiting push left the hook's second shell running and holding its output, so the suite waited on it.
+
+### Upgrading
+
+Re-run the installer (`adopt.py <project> --release latest`), or let the session-start update install it. The push keeps running every check until a person sets `full_checks.where` to `after-merge`; add `--ci` to install the CI template then. The three new session hooks (`own-checks-at-stop`, `full-run-once`, `deploy-needs-ask`) are on from the update; a person switches any of them off in `session_hooks.off`.
 
 ## 2.1.1 — 2026-12-02
 

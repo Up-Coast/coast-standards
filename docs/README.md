@@ -1,6 +1,6 @@
 # Coast Standards documentation
 
-*Last updated: 2026-09-16*
+*Last updated: 2026-12-03*
 
 Coast Standards is a set of engineering rules, and a tool that installs checks for them into your project. The checks run on every commit and push, and stop changes that break a rule. Each refusal says what was wrong and where.
 
@@ -8,6 +8,7 @@ Coast Standards is a set of engineering rules, and a tool that installs checks f
 
 - [Quickstart](quickstart.md): install it into your project in about ten minutes.
 - [How it works](how-it-works.md): what runs, and when.
+- [Where the checks run](where-the-checks-run.md): which machine runs each check, what it costs, and the nightly deploy.
 - [What gets checked](what-gets-checked.md): the mistakes it catches.
 - [Options](options.md): every setting, installer flag and file you can change.
 - [When a check stops you](when-a-check-stops-you.md): what to do after a refusal.

@@ -106,6 +106,7 @@ An agent holds two short files on every task: [`00-priority-rules.md`](rules/00-
 | Linter and formatter configs | For example `.swiftlint.yml` or `eslint.config.mjs`. Only added when you do not have one. |
 | `.claude/skills/` | Two writing guides that AI agents follow when they write documentation. You can switch them off. |
 | `CLAUDE.md` | A block that tells AI agents the rules and how many are enforced by a check. |
+| `.github/workflows/coast-main-check.yml` or `ci_scripts/ci_post_clone.sh` | Only with `--ci`: the template that runs the whole set of checks after each merge. See [Where the checks run](docs/where-the-checks-run.md). |
 
 On a first install the installer also builds the project once and scans every tracked file for secrets. It stops if it finds a secret.
 
@@ -169,7 +170,7 @@ Add its name to the matching `off` list in `.coast/config.json`:
 | List | What it switches off | The names |
 |---|---|---|
 | `rules.off` | A scanner rule. | The id in a `FAIL` line, for example `:scrim-modal:`. |
-| `seats.off` | A step of the pre-push hook. | `build`, `tests`, `lint`, `format`, `rules-scan`, `doc-comments`, `jscpd`, `gh-ruleset` |
+| `seats.off` | A step of the pre-push hook. | `build`, `tests`, `lint`, `format`, `rules-scan`, `doc-comments`, `jscpd`, `own-checks`, `gh-ruleset` |
 | `session_hooks.off` | A guard-rail for AI agents. | Listed in [Options](docs/options.md#settings-file). |
 | `linters.off` | One linter or formatter. | Listed in [Options](docs/options.md#settings-file). |
 | `writing_guides.off` | A writing guide for AI agents. Switch these off if you already have documentation instructions. | `write-developer-documentation`, `write-a-guide` |
@@ -183,6 +184,9 @@ The same file also sets:
 - `auto_update`: install each new release at the start of a session (default `true`).
 - `ratchet_days`: how far out a new baseline's deadline is (default 90).
 - `tests_deadline_seconds`: the time limit on the push's test run (default 900).
+- `full_checks.where`: run the whole set of checks inside the push (`push`, the default) or after the merge on another machine (`after-merge`).
+- `own_checks`: the pieces and time limit of the check that runs when an AI agent ends its turn.
+- `deploy`, `fixer`, `notify`: the nightly deploy, the agent that fixes a red default branch, and who is told.
 
 Details for each are in [Options](docs/options.md#settings-file).
 
@@ -233,6 +237,7 @@ Never skip the hooks with `--no-verify`. More cases are in [When a check stops y
 | [Quickstart](docs/quickstart.md) | You want it installed now. |
 | [Options](docs/options.md) | You want the full list of settings, installer flags and files. |
 | [How it works](docs/how-it-works.md) | You want to know what runs, and when. |
+| [Where the checks run](docs/where-the-checks-run.md) | You want to know which machine runs each check, what it costs, or why a deploy did not happen. |
 | [What gets checked](docs/what-gets-checked.md) | You want to know which mistakes it catches. |
 | [When a check stops you](docs/when-a-check-stops-you.md) | Something was refused. |
 | [Working with AI coding agents](docs/ai-agents.md) | You use Claude Code or a similar tool. |

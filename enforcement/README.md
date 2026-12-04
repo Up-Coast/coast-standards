@@ -1,6 +1,6 @@
 # Rules enforcement: design and build plan
 
-*Last updated: 2026-10-24*
+*Last updated: 2026-12-03*
 
 ## Summary
 
@@ -16,6 +16,11 @@ The parts:
 | Git hooks | `enforcement/hooks/pre-commit`, `commit-msg`, `pre-push` | Run the scanner at commit, check the commit message, and run every check at push. |
 | Claude Code session hooks | `enforcement/hooks/claude-hook.py`, `claude-settings.json` | Refuse agent actions the rules forbid (editing check files, chained `cd`, infrastructure commands, force pushes, `--no-verify`, stopping with unpushed work). |
 | Installer | `enforcement/adopt.py` | Installs all of the above into a project. Safe to re-run. |
+| Finish-time check | `enforcement/checks/own_checks.py` | Checks the files an agent changed when it ends its turn. |
+| The whole set, once | `enforcement/checks/full_check.py`, `runs.py` | Runs every check once per set of commits and keeps one record per run on a branch of its own. |
+| Red main and the nightly deploy | `enforcement/checks/nightly.py` | Hands a red default branch to a fixer agent, and checks then deploys each night. |
+| Hours | `enforcement/checks/runs.py report`, `xcode_cloud.py` | The time each runner used this month, and the Xcode Cloud pace against the free hours. |
+| CI templates | `enforcement/ci/` | The run after the merge on a self-hosted runner with a GitHub-hosted fallback, or on Xcode Cloud. |
 
 The user manual for what is built is [DEVELOPER-GUIDE.md](DEVELOPER-GUIDE.md). This document is the design and the build plan. Every design decision is taken (section 7): a session builds, it does not re-ask.
 
@@ -26,7 +31,7 @@ The user manual for what is built is [DEVELOPER-GUIDE.md](DEVELOPER-GUIDE.md). T
 1. [The problem this solves](#1-the-problem-this-solves)
 2. [The principle](#2-the-principle)
 3. [Tools considered](#3-tools-considered)
-4. [The architecture](#4-the-architecture): 4.1 rule registry, 4.2 scanner, 4.3 linter configs, 4.4 session hooks, 4.5 inside Coast, 4.6 versioning, 4.7 adoption defaults, 4.7b excusing a check, 4.8 a project's own hooks, 4.9 one push at a time
+4. [The architecture](#4-the-architecture): 4.1 rule registry, 4.2 scanner, 4.3 linter configs, 4.4 session hooks, 4.5 inside Coast, 4.6 versioning, 4.7 adoption defaults, 4.7b excusing a check, 4.8 a project's own hooks, 4.9 one push at a time, 4.10 where the checks run
 5. [Every rule, its bin, its check](#5-every-rule-its-bin-its-check)
 6. [The build plan](#6-the-build-plan)
 7. [The decisions](#7-the-decisions)
@@ -299,7 +304,10 @@ The committed `.claude/settings.json` wires every hook to one script, `claude-ho
 | `scan-at-commit` | `PreToolUse`, `Bash` | On `git commit` (including `git -C <dir> commit`, routed to that repo), runs `check_rules.py --staged`. A failing scan blocks the commit with the FAIL lines. The hook reads the command itself, because the settings `if` filter is only a best-effort prefix match. | 00 §1, §2, §2d |
 | `scan-on-edit` | `PostToolUse`, `Edit\|Write\|MultiEdit` | Runs `check_rules.py --files <path>`. Findings exit 2 so the model sees them (stderr on exit 0 is not shown). Nothing is blocked; the edit already happened. | all machine rules |
 | `unpushed-at-stop` | `Stop` | Refuses to end the turn with commits not on the remote, or uncommitted source changes: "push before finishing". The refusal for unpushed commits is said once per session for a given set of commits (HEAD and upstream, recorded in the repository's git directory); later turns pass with a one-line note until a new commit arrives, so an integration session that pushes once at the end is told, not nagged. Uncommitted source changes are refused every time. Passes when `stop_hook_active` is true, or when there is no upstream (with a note). | 00 §7, 07 |
-| `rules-at-start` | `SessionStart` | When `auto_update` is on, first moves the project to the newest release and commits it (`checks/self_update.py`; see docs/options.md, Automatic updates). Then prints as context: platform and project type, the enforced/total number (read from the CLAUDE.md block `adopt.py` wrote), the review-only rules, and the ratchet counts. Always exits 0. | 01 |
+| `rules-at-start` | `SessionStart` | When `auto_update` is on, first moves the project to the newest release and commits it (`checks/self_update.py`; see docs/options.md, Automatic updates). Then prints as context: platform and project type, the enforced/total number (read from the CLAUDE.md block `adopt.py` wrote), the review-only rules, the ratchet counts, and one line when the run records say the default branch is red. Always exits 0. | 01 |
+| `own-checks-at-stop` | `PostToolUse` (edit tools), `Stop`, `SubagentStop` | PostToolUse records the edited file for the session. Stop and SubagentStop refuse to end the turn while format, lint, types or the direct tests fail on the files this session (or this agent) changed (`checks/own_checks.py`). Does not pass on `stop_hook_active`. | 06 |
+| `full-run-once` | `PreToolUse`, `Bash` | Refuses a whole test run or whole type check when one is already on record for the commit or an ancestor, or when `full_checks.where` is `after-merge` and the records branch exists (`checks/full_check.py may-run`). | 06 |
+| `deploy-needs-ask` | `UserPromptSubmit`, `PreToolUse`, `Bash` | Stores the builder's latest message, and refuses a deploy command unless that message holds one of `deploy.ask_words`. | 00, 07 |
 
 How the hook finds its inputs:
 
@@ -387,6 +395,28 @@ Two pushes running in the same working tree interfere: their builds cross, and t
 - After waiting, re-fetches. If the remote moved and the branch does not contain it, it says so at once instead of building.
 - Releases the lock on exit, including Ctrl-C.
 - Takes no lock for a `--seat` or `--measure` run.
+
+### 4.10 Where the checks run
+
+The checks follow how a team works: an engineer's own work is checked when they finish it, the merge to the default branch keeps only quick checks, the whole set runs after the merge on another machine, and deploys happen when someone asks or on a schedule. The setups for builders are in [docs/where-the-checks-run.md](../docs/where-the-checks-run.md).
+
+| Moment | Check | Where it lives |
+|---|---|---|
+| An agent ends its turn | Format, lint, types and the direct tests of the files it changed | `own-checks-at-stop` hook, `checks/own_checks.py`, `pre-push --own` |
+| Push to the default branch, `full_checks.where: push` | Every seat, on what the push changed | `pre-push` |
+| Push to the default branch, `after-merge` | The quick seats, and `own-checks` on content no finish-time check passed | `pre-push`, `own_checks.py --range` |
+| After the merge | Every seat, once per set of commits | `nightly.py check` in `ci/main-check.yml`, or Xcode Cloud with `ci/ci_post_clone.sh` |
+| Red default branch | The fixer agent, then one line to the builder | `nightly.py fix` |
+| Nightly | Check, fix, deploy | `nightly.py deploy` on a schedule from `nightly.py schedule --print` |
+
+The reasons:
+
+- **Checking at finish time.** An agent fixes its own work fastest while it is still in front of it. Checking only the files it changed keeps the check to seconds or minutes, and the content hash it records lets the push skip what was already proven.
+- **The whole set runs once per set of commits.** A whole test run or type check uses gigabytes of memory and minutes of time. Running it again on code it already judged finds nothing new. Records on a branch of their own let every machine see what ran, without adding commits to the default branch.
+- **Running it after the merge.** A push that runs the whole suite blocks the builder's machine and queues every other session behind it. After the merge, the cost moves to a machine that has nothing else to do.
+- **Deploys need the builder's words.** A merge and a deploy are separate decisions. The hook reads the builder's own message, so an agent cannot decide on its own that work should go live.
+- **The fixer has a fixed number of attempts.** After `fixer.attempts`, the builder is told, so a red branch never loops unattended.
+- **Free first.** Self-hosted runners are not billed by GitHub. The GitHub-hosted fallback carries a monthly cap read from the run records, and `xcode_cloud.py` warns before the 25 free Xcode Cloud hours run out.
 
 ## 5. Every rule, its bin, its check
 
@@ -638,6 +668,16 @@ Checks run only when code changes, and only on the changed code and what depends
 | E8.5 | **DONE 2026-09-09 (release 1.2.0).** Docs: rules/07, the README, the project `CLAUDE.md` template, how-it-works, options (`SCOPE`, the `files` map), the developer guide, CHANGELOG 1.2.0. | S | verify_rules green; the site builds |
 | E8.6 | **DONE 2026-09-09 (release 1.3.0).** Module graphs for Gradle (`settings.gradle[.kts]`, `project(':x')`; `:m:build`, `:m:test`), npm workspaces (`npm test -w`) and Python (imports resolved to files; `pytest`/`unittest` on the reached test files). `jest --findRelatedTests` and `vitest related` on changed files; ktlint on changed files. | M | `test_scope.py` (each graph); `test_hooks_and_adopt.py` (Android, web and Python scoped pushes) |
 
+### Phase E9 — where the checks run (2026-12-03)
+
+| Task | What | Guard |
+|---|---|---|
+| E9.1 | **DONE.** Config keys `full_checks`, `own_checks`, `deploy`, `fixer`, `notify`, `runs`, `xcode_cloud`; the `own-checks` seat; the three session hook names; `tools/run_tests.py`, the parallel test runner. | `test_config.py`, `test_options_reference.py` |
+| E9.2 | **DONE.** `full_check.py`, `runs.py`, `nightly.py`; `pre-push --full`, `--failures`; the `full-run-once` and `deploy-needs-ask` hooks; the red line at session start. | `test_full_check.py`, `test_runs.py`, `test_nightly.py`, `test_claude_hooks.py` |
+| E9.3 | **DONE.** `own_checks.py` and `pre-push --own`; the `own-checks-at-stop` hook; the `own-checks` seat under `after-merge`; the machine lock. | `test_own_checks.py`, `test_hooks_and_adopt.py` |
+| E9.4 | **DONE.** `ci/main-check.yml` with the capped fallback, `ci/ci_post_clone.sh`, `ci/nightly.launchd.plist.example`; `adopt.py --ci`; `xcode_cloud.py hours`; the hours and pace in `runs.py report`. | `test_nightly.py`, `test_xcode_cloud.py`, `test_runs.py` |
+| E9.5 | **DONE.** Docs: `docs/where-the-checks-run.md`, the project `CLAUDE.md` template, options, how-it-works, the refusals page, the developer guide, CHANGELOG. | the site builds; `test_options_reference.py` |
+
 ## 7. The decisions
 
 All decided on 2026-09-04, as recommended. A session builds these; it does not re-ask them.
@@ -649,10 +689,13 @@ All decided on 2026-09-04, as recommended. A session builds these; it does not r
 5. **The build order is E0 → E1 → Coast's own adoption (E2.3) → the builder's apps (E2.4) → Coast's customer-facing half (E3).** Coast does not ship the scanner to customers before it is proven on Coast's own code.
 6. **The enforced number is shown from day one.** Each project's Rules tab shows "rules enforced by a check: N of M" and lists the rest as reviewer-judged, even while N is low.
 7. **The design lives here only.** Coast's task list stays in Coast's plan folder, points here, and restates nothing.
+8. **`full_checks.where` defaults to `push`.** A project behaves as before until a person chooses `after-merge`, because `after-merge` needs a machine to run the whole set on.
+9. **A deploy is never an agent's own decision.** It runs when the builder's latest message asks for one, or from the nightly run after the whole set passes.
+10. **The run records live on a branch of their own.** Every runner reads and writes them, and they never trigger a check or add a commit to the default branch.
 
 ## 8. Limits of this document
 
 - **Verified** from the code and each tool's documentation on 2026-09-03: the state in section 1, the tool facts in section 3, and Coast's prompts, gate runner, hook and scaffold at that date.
 - **Not verified:** Semgrep's free per-language coverage (not listed on a primary source). Signature precision on real code is measured by the plants and the ratchet baselines, not asserted here.
-- **Built:** phases E0, E1, E2 (reviewed line by line on 2026-09-07), E5, E6, E7, E8 and E4.5. The layer is installed and proven on four real repositories: Coast's own repo and three iOS apps, each adopted and pushed through its own gate.
+- **Built:** phases E0, E1, E2 (reviewed line by line on 2026-09-07), E5, E6, E7, E8, E9 and E4.5. The layer is installed and proven on four real repositories: Coast's own repo and three iOS apps, each adopted and pushed through its own gate.
 - **Not built:** phase E3 (Coast's customer-facing half) and the rest of E4 are design until their rows say DONE.

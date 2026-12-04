@@ -1,6 +1,6 @@
 # Working with AI coding agents
 
-*Last updated: 2026-09-16*
+*Last updated: 2026-12-03*
 
 AI coding agents do not reliably follow written rules. Coast Standards turns the rules into scripts, so the agent gets a verdict in seconds while the code is still in front of it.
 
@@ -8,9 +8,10 @@ AI coding agents do not reliably follow written rules. Coast Standards turns the
 
 | When | What |
 |---|---|
-| Session start | A summary: platform, number of enforced rules, baseline counts and deadlines, and what will refuse it |
+| Session start | A summary: platform, number of enforced rules, baseline counts and deadlines, and what will refuse it. When the run records say the default branch is red, a line saying so. |
 | After each file it saves | The scanner's findings for that file |
 | Before each commit | The scanner on the staged changes. Any failure blocks the commit. |
+| When it ends its turn | Format, lint, types and the direct tests of the files it changed in this session. Any failure keeps the turn going, with the failure lines. |
 | Always, in `CLAUDE.md` | A block the installer keeps current: where the rules are, the enforced count, and the files it must not edit |
 
 ## What the agent is blocked from doing
@@ -24,6 +25,9 @@ These are refused in every permission mode:
 | Changing cloud infrastructure (Fly, Cloudflare, Terraform, AWS, GitHub secrets and rulesets) | It must ask you first. Read-only commands still work. |
 | Skipping hooks (`--no-verify`) or force-pushing | That turns the checks off or rewrites history |
 | Ending its turn with unpushed commits | Every commit is pushed in the same session |
+| Ending its turn while format, lint, types or the direct tests fail on the files it changed | Its own work is checked while it is still in front of it |
+| A second whole test run or whole type check on commits that already had one | The whole suite runs once per set of commits; after that, only what failed and what changed |
+| Running a deploy command when your latest message did not ask for a deploy | Work is merged and stops there; deploys happen when you ask, or nightly |
 
 A person can switch individual session hooks off in `.coast/config.json`. See [Options](options.md).
 
@@ -34,7 +38,7 @@ It should say what was refused and stop. If it thinks the check is wrong, it sho
 ## Setup
 
 1. Run the installer. It writes the hooks into `.claude/settings.json` and keeps your other settings in that file.
-2. Start Claude Code at the project root. The hooks load at session start.
+2. Start Claude Code in the project's own folder. Claude Code reads `.claude/settings.json` only from the session's primary working directory, so a session opened in a parent folder runs none of these hooks. The session's start shows `Coast Standards — what this session is held to:` when they loaded. The git hooks run either way. See [Where the checks run](where-the-checks-run.md#my-agent-was-not-stopped-by-the-finish-time-check-or-the-session-hooks-did-not-run).
 
 `disableAllHooks: true` in your personal Claude Code settings does not turn these hooks off. The project file sets it to `false`, which takes priority.
 
