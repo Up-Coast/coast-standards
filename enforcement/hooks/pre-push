@@ -69,6 +69,21 @@
 # `pre-push --measure <name>[,<name>]` to run the build/format seats in
 # counting mode: each prints `MEASURE <id> <count>` instead of judging, so
 # adopt.py can write the ratchet baseline from what the tools report.
+# Three more modes, none of which git passes:
+#   pre-push --own <listing>   the finish-time check (own_checks.py runs it): format, lint, types and
+#                              the related tests on the listed files, against the working tree; no
+#                              lock, no ref lines, no rules scan, no jscpd, no build
+#   pre-push --full [--since <sha>] [--retry-tests <listing>] [--seat <names>]
+#                              the whole battery for the run after the merge: every seat, scope all, no
+#                              lock and no previous hooks; with --since, lint and format read the files
+#                              changed since <sha> and the tests run what those files reach plus the
+#                              listed test files, while the build and the type check stay whole
+#   pre-push --failures <log> [<most>]   the failure lines of a log, as a refused push prints them
+# --own and --full never stop at a failure: each seat (each piece) prints
+# `gate-time <seat> <seconds> <ok|failed|skipped>` when it ends, --full prints a failed jest or vitest
+# test file as `gate-failed-test <path>`, and the exit status is 1 when any failed.
+# Under full_checks.where = after-merge in the config, the push leaves the build and the tests seats to
+# the run after the merge and runs the own-checks seat (own_checks.py --range) in their place.
 # Every path this hook names comes from the layout table (layout.json beside
 # the checks), rendered by adopt.py as layout.sh in the state dir; the state
 # dir is the one name the hook carries, and it is the table's default. The
@@ -82,7 +97,21 @@ set -u
 # learn which test failed. The hook runs itself once more under tee: everything it prints
 # goes to the terminal and to <git dir>/coast-gate/last-push.log, and a refusal ends with
 # the failure lines gathered from that log and the log's path.
-if [ -z "${COAST_GATE_TEED:-}" ]; then
+failure_lines() {  # <log> [<most>]: one line per failure, colour codes stripped, in the order printed
+  tr -d '\033' < "$1" | sed 's/\[[0-9;]*m//g' \
+    | grep -E '(^| )FAIL( |$)|FAILED|✕|^ *× |^not ok |error TS[0-9]+|: error:|Test timed out|the push was refused' \
+    | awk '!seen[$0]++' | tail -n "${2:-40}"
+}
+# `pre-push --failures <log> [<most>]` prints those lines of any log (the finish-time check reads its own
+# run's log this way), and needs no project around it.
+if [ "${1-}" = --failures ]; then
+  failure_lines "${2:?--failures needs a log}" "${3:-40}"
+  exit 0
+fi
+# --own and --full are run by a program that keeps their output itself, so they are not teed into the
+# push's log.
+case "${1-}" in --own|--full) gate_tee=0 ;; *) gate_tee=1 ;; esac
+if [ "$gate_tee" = 1 ] && [ -z "${COAST_GATE_TEED:-}" ]; then
   gate_self=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$0")
   gate_dir=$(git rev-parse --absolute-git-dir 2>/dev/null)/coast-gate
   if mkdir -p "$gate_dir" 2>/dev/null && gate_tmp=$(mktemp "$gate_dir/push.XXXXXX"); then
@@ -92,10 +121,7 @@ if [ -z "${COAST_GATE_TEED:-}" ]; then
     rm -f "$gate_tmp.status"
     mv -f "$gate_tmp" "$gate_dir/last-push.log"
     if [ "$gate_status" != 0 ]; then
-      # Colour codes stripped; one line per failure, in the order they were printed.
-      failures=$(tr -d '\033' < "$gate_dir/last-push.log" | sed 's/\[[0-9;]*m//g' \
-        | grep -E '(^| )FAIL( |$)|FAILED|✕|^ *× |^not ok |error TS[0-9]+|: error:|Test timed out|the push was refused' \
-        | awk '!seen[$0]++' | tail -n 40)
+      failures=$(failure_lines "$gate_dir/last-push.log" 40)
       printf '\ngate: REFUSED. What failed:\n%s\ngate: the whole output of this push is in %s\n' \
         "${failures:-  (no failure line recognised; read the log)}" "$gate_dir/last-push.log"
     fi
@@ -132,16 +158,45 @@ fi
 
 seats=all
 measure=0
+mode=push         # push (git's call), seat, measure, own (the finish-time check) or full (the battery after the merge)
+own_listing=""; full_since=""; retry_tests=""
 push_remote=${1-}
 push_url=${2-}
 if [ "${1-}" = "--seat" ]; then
   seats=${2:?--seat needs a name}
+  mode=seat
   push_remote=""; push_url=""
 elif [ "${1-}" = "--measure" ]; then
   seats=${2:?--measure needs a name}
   measure=1
+  mode=measure
   push_remote=""; push_url=""
+elif [ "${1-}" = "--own" ]; then
+  own_listing=${2:?--own needs a listing of files}
+  mode=own
+  push_remote=""; push_url=""
+elif [ "${1-}" = "--full" ]; then
+  mode=full
+  push_remote=""; push_url=""
+  shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --since) full_since=${2:?--since needs a commit}; shift 2 ;;
+      --retry-tests) retry_tests=${2:?--retry-tests needs a listing}; shift 2 ;;
+      --seat) seats=${2:?--seat needs a name}; shift 2 ;;
+      *) echo "FAIL pre-push --full:0:usage: unknown argument '$1' (--since <sha>, --retry-tests <listing>, --seat <names>)" >&2; exit 1 ;;
+    esac
+  done
 fi
+# --own and --full never stop at the first failure: every seat runs, each prints
+# `gate-time <seat> <seconds> <ok|failed|skipped>` when it ends, and the exit status is 1 when any failed.
+keep_going=0
+case "$mode" in own|full) keep_going=1 ;; esac
+any_failed=0
+# Under full_checks.where = after-merge the push to the default branch leaves the build and the tests to
+# the run after the merge, and the own-checks seat runs in their place (a hand-run --seat is the same push).
+after_merge=0
+case "$mode" in push|seat) [ "${config_full_checks_where:-push}" = after-merge ] && after_merge=1 ;; esac
 
 # A seat a PERSON has excused, with a reason and a date it runs again. The builder writes
 # these into the state dir's rules-exceptions.json, which is GOVERNING — the session hooks refuse an
@@ -192,17 +247,82 @@ wants_named() {  # <seat> — named on the command line (or every seat), excuses
 switched_off() {  # <list> <name>
   case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac
 }
-wants() {
-  wants_named "$1" || return 1
-  if switched_off "${config_seats_off:-}" "$1"; then
+# <name> <off list> <excused seat>: false, with a line, when the config's list switches the name off
+# or a person excused the seat.
+seat_allowed() {
+  if switched_off "$2" "$1"; then
     printf 'gate: %s OFF (config)\n' "$1"
+    note_seat_time "$1" 0 skipped
     return 1
   fi
-  if excuse=$(excused "$1"); then
+  if excuse=$(excused "$3"); then
     printf 'gate: %s SKIPPED — %s\n' "$1" "$excuse"
+    note_seat_time "$1" 0 skipped
     return 1
   fi
   [ -n "${excuse:-}" ] && printf 'gate: %s — %s\n' "$1" "$excuse"
+  return 0
+}
+wants() {
+  wants_named "$1" || return 1
+  gate_seat=$1
+  if [ "$after_merge" = 1 ]; then
+    case "$1" in
+      build|tests) printf 'gate: %s — runs after the merge (full_checks.where)\n' "$1"; return 1 ;;
+    esac
+  fi
+  seat_allowed "$1" "${config_seats_off:-}" "$1" || return 1
+  seat_scope "$1"
+  return 0
+}
+
+# ---------------------------------------------------------------- the time each seat took (--own, --full)
+# One `gate-time` line per seat, printed when the next seat starts and at the end: a seat that runs
+# several commands (the web build: tsc, then npm run build) adds their seconds, and fails when any failed.
+gate_seat=""; timed_seat=""; timed_secs=0; timed_result=""
+flush_seat_time() {
+  if [ -n "$timed_seat" ]; then
+    printf 'gate-time %s %s %s\n' "$timed_seat" "$timed_secs" "$timed_result"
+  fi
+  timed_seat=""; timed_secs=0; timed_result=""
+}
+note_seat_time() {  # <seat> <seconds> <ok|failed|skipped>
+  [ "$keep_going" = 1 ] || return 0
+  if [ "$1" != "$timed_seat" ]; then
+    flush_seat_time
+    timed_seat=$1
+  fi
+  timed_secs=$(( timed_secs + $2 ))
+  case "$3/$timed_result" in
+    failed/*|*/failed) timed_result=failed ;;
+    ok/*|*/ok) timed_result=ok ;;
+    *) timed_result=$3 ;;
+  esac
+  return 0
+}
+# A seat that cannot start (a missing tool, a refused setting): the push stops here; --own and --full
+# record the seat as failed and go on with the next one.
+refuse_seat() {
+  if [ "$keep_going" = 1 ]; then
+    any_failed=1
+    note_seat_time "$gate_seat" 0 failed
+    return 1
+  fi
+  exit 1
+}
+# <seat>: the scope the seat reads. The push reads what it changed. --full builds and type-checks the
+# whole project whatever changed; a re-run of the same commit (--since names HEAD) reads the whole tree
+# for every seat but the tests, which run what failed there.
+scope_kind_changed=""; full_same_commit=0
+seat_scope() {
+  [ -n "$scope_kind_changed" ] || return 0
+  scope_kind=$scope_kind_changed
+  [ "$mode" = full ] || return 0
+  case "$1" in
+    build) scope_kind=all ;;
+    tests) ;;
+    *) [ "$full_same_commit" = 1 ] && scope_kind=all ;;
+  esac
   return 0
 }
 
@@ -276,12 +396,12 @@ remote_still_ours() {
 # again. A `--seat` run reads them too when they are piped in (the tests push a branch that
 # is not HEAD this way); --measure never reads stdin.
 refs_file=""
-if [ ! -t 0 ] && [ "$measure" = 0 ]; then
+if [ ! -t 0 ] && { [ "$mode" = push ] || [ "$mode" = seat ]; }; then
   refs_file=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}refs.XXXXXX") || refs_file=""
   [ -n "$refs_file" ] && cat > "$refs_file"
 fi
 
-if [ "$seats" = all ]; then
+if [ "$seats" = all ] && [ "$keep_going" = 0 ]; then
   take_push_lock || exit 1
   remote_still_ours || exit 1
 fi
@@ -305,6 +425,18 @@ if [ -n "$refs_file" ]; then
     esac
     ranges="$ranges $base:$local_sha"
   done < "$refs_file"
+fi
+if [ "$mode" = full ]; then
+  # The battery after the merge: the lines added since the named commit, or none (the tree scan
+  # and the ratchets judge the whole tree either way).
+  if [ -n "$full_since" ]; then
+    full_since=$(git rev-parse --verify -q "$full_since^{commit}") \
+      || { echo "FAIL pre-push --full:0:since: --since names no commit of this repository" >&2; exit 1; }
+    ranges="$full_since:HEAD"
+    [ "$full_since" = "$(git rev-parse HEAD)" ] && full_same_commit=1
+  else
+    ranges="HEAD:HEAD"
+  fi
 fi
 [ -z "$ranges" ] && ranges="$(git rev-parse --verify -q '@{upstream}' 2>/dev/null || echo "$empty_tree"):HEAD"
 
@@ -340,15 +472,39 @@ fi
 scope_files_listing=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}scope.XXXXXX") || exit 1
 scope_measured_listing=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}scope.XXXXXX") || exit 1
 scope_tests_listing=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}scope.XXXXXX") || exit 1
+scope_only_testing_listing=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}scope.XXXXXX") || exit 1
+scope_direct_tests_listing=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}scope.XXXXXX") || exit 1
+own_files_listing=""; scope_paths_from=""
 if [ "$measure" = 1 ]; then
   scope_args="--all"   # a measurement is the whole tree, always
+elif [ "$mode" = own ]; then
+  # The files the agent changed that still exist: they are the scope, with no range around them.
+  own_files_listing=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}own.XXXXXX") || exit 1
+  while IFS= read -r path; do
+    [ -n "$path" ] && [ -f "$path" ] && printf '%s\n' "$path"
+  done < "$own_listing" > "$own_files_listing"
+  scope_paths_from=$own_files_listing
+  scope_args=""
+elif [ "$mode" = full ] && [ -z "$full_since" ]; then
+  scope_args="--all"   # the whole battery
+elif [ "$mode" = full ] && [ "$full_same_commit" = 1 ] && [ ! -s "${retry_tests:-/dev/null}" ]; then
+  scope_args="--all"   # a re-run of the same commit with no failed test files named: everything again
+elif [ "$mode" = full ] && [ -s "${retry_tests:-/dev/null}" ]; then
+  scope_paths_from=$retry_tests   # the failed test files count as changed
+  scope_args=$ranges
 else
   scope_args=$ranges
 fi
 # shellcheck disable=SC2086
-scope=$(python3 "$checks/scope.py" --platform "$platform" --files-to "$scope_files_listing" --measured-to "$scope_measured_listing" --tests-to "$scope_tests_listing" $scope_args) \
+scope=$(python3 "$checks/scope.py" --platform "$platform" --files-to "$scope_files_listing" --measured-to "$scope_measured_listing" --tests-to "$scope_tests_listing" --only-testing-to "$scope_only_testing_listing" --direct-tests-to "$scope_direct_tests_listing" ${scope_paths_from:+--paths-from "$scope_paths_from"} $scope_args) \
   || { echo "FAIL pre-push $checks/scope.py:0:scope: what this push changed could not be read — see the lines above" >&2; exit 1; }
 eval "$scope"
+if [ "$mode" = own ]; then
+  # Every changed file is read by the linter and the formatter, whatever the scope says of the build.
+  cp "$own_files_listing" "$scope_files_listing"
+  scope_kind=files
+fi
+scope_kind_changed=$scope_kind
 if [ "$measure" != 1 ]; then
   printf 'gate: scope %s — %s\n' "$scope_kind" "$scope_reason"
 fi
@@ -393,12 +549,24 @@ run() {
     tests*)
       if [ "${running_deferred:-0}" = 0 ]; then
         printf 'gate: %s — runs last, after the quick checks\n' "$name"
-        deferred_tests="${deferred_tests}running_deferred=1 run $(quote_args "$name" "$@")
+        deferred_tests="${deferred_tests}gate_seat=$(quote_args "$gate_seat")
+running_deferred=1 run $(quote_args "$name" "$@")
 "
         return 0
       fi ;;
   esac
   printf 'gate: %s\n' "$name"
+  if [ "$keep_going" = 1 ]; then
+    run_seat=$gate_seat; run_label=$name; run_started=$(date +%s)
+    if "$@"; then
+      run_result=ok
+    else
+      run_result=failed; any_failed=1
+      printf 'gate: %s failed\n' "$run_label" >&2
+    fi
+    note_seat_time "$run_seat" $(( $(date +%s) - run_started )) "$run_result"
+    return 0
+  fi
   if ! "$@"; then
     printf 'gate: %s failed — the push was refused. Fix what it printed, then push again.\n' "$name" >&2
     exit 1
@@ -594,6 +762,7 @@ workspace_flags() {  # <workspace…> — `-w name` for each
 scoped() {  # <seat> — false, with a line, when no code changed: the seat has nothing to judge
   if [ "$scope_kind" = none ]; then
     printf 'gate: %s SKIPPED — no code changed (%s)\n' "$1" "$scope_reason"
+    note_seat_time "$gate_seat" 0 skipped
     return 1
   fi
   return 0
@@ -649,14 +818,14 @@ sys.exit(0 if any(n.endswith(("Tests", "UITests")) for n in names) else 1)' && e
 # no simulator at all (one adopting app on a developer's Mac: only "Any iOS Simulator Device" and
 # "My Mac, Designed for iPad" were listed, every real device unmatched), the same tests
 # run on the Mac's Designed-for-iPad destination, which needs no simulator to boot.
-xcode_tests() {
-  scheme=$1
+xcode_tests() {  # <scheme> [<xcodebuild argument>…] (the finish-time check passes -only-testing:…)
+  scheme=$1; shift
   log=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}tests.XXXXXX") || return 1
-  xcodebuild test -quiet -scheme "$scheme" -destination "$(xcode_test_destination)" CODE_SIGNING_ALLOWED=NO > "$log" 2>&1
+  xcodebuild test -quiet -scheme "$scheme" -destination "$(xcode_test_destination)" CODE_SIGNING_ALLOWED=NO "$@" > "$log" 2>&1
   status=$?
   if [ $status -ne 0 ] && [ "$platform" = ios ] && grep -q 'Unable to find a device matching the provided destination' "$log"; then
     printf 'tests: no iOS simulator matched, so the tests run on the Mac (Designed for iPad)\n'
-    xcodebuild test -quiet -scheme "$scheme" -destination 'platform=macOS,variant=Designed for [iPad,iPhone]' CODE_SIGNING_ALLOWED=NO > "$log" 2>&1
+    xcodebuild test -quiet -scheme "$scheme" -destination 'platform=macOS,variant=Designed for [iPad,iPhone]' CODE_SIGNING_ALLOWED=NO "$@" > "$log" 2>&1
     status=$?
   fi
   cat "$log"
@@ -701,19 +870,24 @@ retry_listing() {
 }
 
 # <runner> <command…>: runs the related-tests command, showing its output as it comes, and
-# records the test files that failed (or clears the record when it passes).
+# records the test files that failed (or clears the record when it passes). --full prints each
+# failed test file as a `gate-failed-test <path>` line instead (the run record keeps them), and
+# --own leaves the push's record alone.
 remember_failures() {
   runner_now=$1; shift
   seat_out=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}tests.XXXXXX") || { "$@"; return $?; }
   { "$@"; echo $? > "$seat_out.status"; } 2>&1 | tee "$seat_out"
   seat_status=$(cat "$seat_out.status" 2>/dev/null)
   seat_status=${seat_status:-1}
-  if [ "$seat_status" = 0 ]; then
+  # ` FAIL  tests/a.test.ts > a name` (vitest), `FAIL tests/a.test.ts` (jest).
+  failed=""
+  [ "$seat_status" = 0 ] || failed=$(tr -d '\033' < "$seat_out" | sed 's/\[[0-9;]*m//g' \
+      | sed -n -E 's/^ ?FAIL +([^ >]+).*/\1/p' | sort -u)
+  if [ "$keep_going" = 1 ]; then
+    [ "$mode" = full ] && [ -n "$failed" ] && printf '%s\n' "$failed" | sed 's/^/gate-failed-test /'
+  elif [ "$seat_status" = 0 ]; then
     rm -f "$failed_record"
   else
-    # ` FAIL  tests/a.test.ts > a name` (vitest), `FAIL tests/a.test.ts` (jest).
-    failed=$(tr -d '\033' < "$seat_out" | sed 's/\[[0-9;]*m//g' \
-      | sed -n -E 's/^ ?FAIL +([^ >]+).*/\1/p' | sort -u)
     if [ -n "$failed" ] && [ -n "$push_tip" ]; then
       printf '%s %s %s\n%s\n' "$push_base" "$push_tip" "$runner_now" "$failed" > "$failed_record"
     else
@@ -782,7 +956,208 @@ print(best[1] if best else "")' 2>/dev/null)
   fi
 }
 
+# ------------------------------------------------------------------ the commands the seats run
+# One home for each command line: the push's seats and the finish-time check's pieces (--own) both
+# call these.
+swiftlint_seat() { findings_seat lint-findings lint swift swiftlint lint --strict --quiet --force-exclude; }
+swift_format_seat() { findings_seat format-findings format swift swift-format lint --strict; }
+ktlint_files() { listed_seat format 'kt|kts' ktlint; }
+eslint_files() { listed_seat lint 'ts|tsx|js|jsx|mjs|cjs' npx --no-install eslint --max-warnings 0; }
+prettier_files() { listed_seat format '[a-z]+' npx --no-install prettier --check; }
+ruff_check_files() { listed_seat lint py ruff check --extend-exclude "$layout_state_dir"; }
+ruff_format_files() { listed_seat format py ruff format --check --extend-exclude "$layout_state_dir"; }
+test_runner() {  # the program package.json's test script starts (jest, vitest, …), or nothing
+  runner_word=$(python3 "$checks/jsonc.py" package.json scripts.test 2>/dev/null | tr -d '"' | awk '{print $1}')
+  echo "${runner_word##*/}"
+}
+jest_related() {  # <what> <listing>: the tests whose imports reach the listed files
+  run "tests (jest --findRelatedTests, $1)" \
+    timed_tests remember_failures jest with_listing "$2" npm test --silent -- --passWithNoTests --findRelatedTests
+}
+vitest_related() {  # <what> <listing>
+  run "tests (vitest related, $1)" \
+    timed_tests remember_failures vitest with_listing "$2" npx --no-install vitest related --run --passWithNoTests
+}
+python_listed_tests() {  # <what> <listing>: the listed test files, warnings as errors
+  if python3 -c 'import pytest' 2>/dev/null; then
+    run "tests (pytest, $1)" timed_tests with_listing "$2" env PYTHONWARNINGS=error python3 -m pytest -q
+  else
+    run "tests (unittest, $1)" timed_tests with_listing "$2" env PYTHONWARNINGS=error python3 -m unittest -q
+  fi
+}
+xcode_tests_listed() {  # <scheme> <listing>: xcode_tests with the listing's lines as its arguments
+  listed_scheme=$1; listed_args=$2
+  set --
+  while IFS= read -r listed_arg; do
+    [ -n "$listed_arg" ] && set -- "$@" "$listed_arg"
+  done < "$listed_args"
+  xcode_tests "$listed_scheme" "$@"
+}
+need_xcode() {  # sets scheme; false, with the FAIL line, when xcodebuild or a scheme is missing
+  need xcodebuild "install Xcode" && scheme=$(xcode_scheme)
+}
+
+# ------------------------------------------------------------------ --own: the finish-time check
+# format → lint → types → tests on the files an agent changed, against the working tree: what the
+# agent can fix before it says it is done. No lock, no rules scan, no jscpd, no build. A piece named
+# in own_checks.off is OFF; an excuse for the seat (types: build) skips it; linters.off and the
+# ratchet baselines count as they do in the push.
+own_wants() {  # <piece>
+  gate_seat=$1
+  if [ "$1" = types ]; then excuse_seat=build; else excuse_seat=$1; fi
+  seat_allowed "$1" "${config_own_checks_off:-}" "$excuse_seat"
+}
+own_skip() {  # <piece> <why>
+  printf 'gate: %s SKIPPED — %s\n' "$1" "$2"
+}
+piece_done() {  # <piece>: a piece that ran nothing is recorded as skipped; its gate-time line is printed
+  [ "$timed_seat" = "$1" ] || note_seat_time "$1" 0 skipped
+  flush_seat_time
+}
+if [ "$mode" = own ]; then
+  running_deferred=1   # the pieces run in their order; the tests are the last of them anyway
+  own_count=$(count_lines "$scope_files_listing")
+  scheme=""
+  case "$platform" in
+    ios|macos)
+      if own_wants format && linter_on swiftformat; then
+        if need swift-format "brew install swift-format" || refuse_seat; then swift_format_seat; fi
+      fi
+      piece_done format
+      if own_wants lint && linter_on swiftlint; then
+        if need swiftlint "brew install swiftlint" || refuse_seat; then swiftlint_seat; fi
+      fi
+      piece_done lint
+      if [ -f Package.swift ]; then
+        # The package's own incremental build; a warning is the battery's to judge, an error is not.
+        own_wants types && run "types (swift build, errors only)" swift build
+        piece_done types
+        if own_wants tests; then
+          if [ "$scope_modules" != 1 ]; then
+            own_skip tests "the package's graph was not read ($scope_reason), so no related test is known; the whole suite runs with the battery"
+          elif [ -z "$scope_test_targets" ]; then
+            own_skip tests "no test target depends on what changed ($scope_targets)"
+          else
+            run "tests ($scope_test_targets)" tests_seat swift test --filter "$scope_test_filter"
+          fi
+        fi
+        piece_done tests
+      else
+        if own_wants types; then
+          if need_xcode || refuse_seat; then
+            run "types (xcodebuild build, errors only)" xcodebuild build -quiet -scheme "$scheme" \
+              -destination "$(xcode_build_destination)" CODE_SIGNING_ALLOWED=NO
+          fi
+        fi
+        piece_done types
+        if own_wants tests; then
+          if [ ! -s "$scope_only_testing_listing" ]; then
+            own_skip tests "no test file among the changed files, and no <Name>Tests.swift for them"
+          elif [ -n "$scheme" ] || need_xcode || refuse_seat; then
+            run "tests ($(count_lines "$scope_only_testing_listing") test class(es))" \
+              tests_seat xcode_tests_listed "$scheme" "$scope_only_testing_listing"
+          fi
+        fi
+        piece_done tests
+      fi
+      ;;
+    android)
+      if own_wants format && linter_on ktlint; then
+        if need ktlint "brew install ktlint" || refuse_seat; then ktlint_files; fi
+      fi
+      piece_done format
+      own_wants lint && own_skip lint "detekt reads whole modules; it runs with the battery"
+      piece_done lint
+      own_wants types && own_skip types "the affected modules compile in their test task"
+      piece_done types
+      if own_wants tests; then
+        if [ "$scope_modules" = 1 ] && [ -n "$scope_test_targets" ]; then
+          # shellcheck disable=SC2046
+          run "tests (affected modules: $scope_test_targets)" timed_tests ./gradlew --quiet $(gradle_tasks test $scope_test_targets)
+        else
+          own_skip tests "the module graph was not read ($scope_reason), so no affected module is known; the tests run with the battery"
+        fi
+      fi
+      piece_done tests
+      ;;
+    react-native|web)
+      own_wants format && linter_on prettier && prettier_files
+      piece_done format
+      own_wants lint && linter_on eslint && eslint_files
+      piece_done lint
+      if own_wants types && linter_on tsc; then
+        if [ -f tsconfig.json ]; then
+          # The whole project, incrementally, with a build-info file of its own: tsc loads everything
+          # a file imports, so a check of a few files costs nearly the whole project, while a repeat
+          # run with the build-info file re-checks only what changed. Every error refuses.
+          mkdir -p node_modules/.cache/coast 2>/dev/null
+          run "types (tsc --noEmit --incremental, the whole project)" npx --no-install tsc --noEmit \
+            --incremental --tsBuildInfoFile node_modules/.cache/coast/own.tsbuildinfo
+        else
+          own_skip types "no tsconfig.json"
+        fi
+      fi
+      piece_done types
+      if own_wants tests; then
+        # Only the tests the change reaches directly: the changed test files and the test file
+        # named after each changed file. The tests that reach a changed file through other files
+        # run after the merge; for a core file they are most of the suite.
+        runner=$(test_runner)
+        direct_count=$(count_lines "$scope_direct_tests_listing")
+        if [ "$direct_count" = 0 ]; then
+          own_skip tests "no test file among the changed files, and no <name>.test or <name>.spec file for them"
+        elif [ "$runner" = jest ]; then
+          run "tests (jest, $direct_count test file(s))" \
+            timed_tests remember_failures jest with_listing "$scope_direct_tests_listing" npm test --silent -- --passWithNoTests
+        elif [ "$runner" = vitest ]; then
+          run "tests (vitest, $direct_count test file(s))" \
+            timed_tests remember_failures vitest with_listing "$scope_direct_tests_listing" npx --no-install vitest run --passWithNoTests
+        else
+          own_skip tests "the test script is not jest or vitest, so the hook cannot name test files to it; the whole suite runs after the merge"
+        fi
+      fi
+      piece_done tests
+      ;;
+    python)
+      if own_wants format && linter_on ruff; then
+        if need ruff "pip install ruff" || refuse_seat; then ruff_format_files; fi
+      fi
+      piece_done format
+      if own_wants lint && linter_on ruff; then
+        if need ruff "pip install ruff" || refuse_seat; then ruff_check_files; fi
+      fi
+      piece_done lint
+      if own_wants types && linter_on mypy; then
+        if need mypy "pip install mypy" || refuse_seat; then listed_seat types py mypy; fi
+      fi
+      piece_done types
+      if own_wants tests; then
+        if [ "$scope_tests" = 0 ]; then
+          own_skip tests "no test file imports what changed ($scope_reason)"
+        else
+          python_listed_tests "$scope_tests test file(s) reached by the change" "$scope_tests_listing"
+        fi
+      fi
+      piece_done tests
+      ;;
+    *)
+      echo "FAIL pre-push $state/platform:0:platform: unknown platform '$platform' (ios, macos, android, react-native, web, python)" >&2
+      exit 1
+      ;;
+  esac
+  rm -f "$scope_files_listing" "$scope_measured_listing" "$scope_tests_listing" "$scope_only_testing_listing" "$scope_direct_tests_listing" "$own_files_listing"
+  if [ "$any_failed" = 1 ]; then
+    printf 'gate: own checks: some failed — fix what the lines above print\n'
+    exit 1
+  fi
+  printf 'gate: own checks green\n'
+  exit 0
+fi
+
 # ------------------------------------------------------------------ build → tests → lint → format
+# In --full every seat runs whatever an earlier one did (refuse_seat records a seat that cannot start),
+# the whole test run keeps its failed test files (remember_failures), and the build is always whole.
+full_capture=""
 case "$platform" in
   ios|macos)
     if [ -f Package.swift ]; then
@@ -791,15 +1166,17 @@ case "$platform" in
       # depend on what changed; anything else builds and tests the whole package.
       modular=0
       [ "$scope_kind" = files ] && [ "$scope_modules" = 1 ] && modular=1
+      build_modular=$modular
+      [ "$mode" = full ] && build_modular=0
       if wants build && scoped build; then
         if ratcheted build-warnings; then
-          if [ "$modular" = 1 ] && per_file build-warnings; then
+          if [ "$build_modular" = 1 ] && per_file build-warnings; then
             # shellcheck disable=SC2086
             targets_rebuild $scope_targets
             run "build (warnings ratchet, the affected targets rebuilt: $scope_targets)" \
               ratcheted_run build-warnings "$scope_measured_listing" swift build
           else
-            if [ "$modular" = 1 ]; then
+            if [ "$build_modular" = 1 ]; then
               printf 'gate: build — the build-warnings baseline has no per-file map, so every own target is rebuilt; run adopt.py --measure-tools build to let a push rebuild only what it changed\n'
             fi
             own_targets_rebuild
@@ -827,32 +1204,31 @@ case "$platform" in
       # xcodebuild. The scheme is the state dir's xcode-scheme file, else the first scheme
       # xcodebuild lists; the destination is a generic simulator for the
       # build and the first available iPhone (or the Mac) for the tests.
-      need xcodebuild "install Xcode" || exit 1
-      scheme=$(xcode_scheme) || exit 1
-      if wants build && scoped build; then
-        if ratcheted build-warnings; then
-          run "build (warnings ratchet, clean build)" ratcheted_run build-warnings "" \
-            xcodebuild clean build -quiet -scheme "$scheme" -destination "$(xcode_build_destination)" \
-            CODE_SIGNING_ALLOWED=NO
-        else
-          # warnings-as-errors: SWIFT_TREAT_WARNINGS_AS_ERRORS fails the build on any warning.
-          run "build (warnings-as-errors)" xcodebuild build -quiet -scheme "$scheme" \
-            -destination "$(xcode_build_destination)" SWIFT_TREAT_WARNINGS_AS_ERRORS=YES \
-            CODE_SIGNING_ALLOWED=NO
+      gate_seat=build
+      if need_xcode || refuse_seat; then
+        if wants build && scoped build; then
+          if ratcheted build-warnings; then
+            run "build (warnings ratchet, clean build)" ratcheted_run build-warnings "" \
+              xcodebuild clean build -quiet -scheme "$scheme" -destination "$(xcode_build_destination)" \
+              CODE_SIGNING_ALLOWED=NO
+          else
+            # warnings-as-errors: SWIFT_TREAT_WARNINGS_AS_ERRORS fails the build on any warning.
+            run "build (warnings-as-errors)" xcodebuild build -quiet -scheme "$scheme" \
+              -destination "$(xcode_build_destination)" SWIFT_TREAT_WARNINGS_AS_ERRORS=YES \
+              CODE_SIGNING_ALLOWED=NO
+          fi
         fi
+        wants tests && scoped tests && run "tests" tests_seat xcode_tests "$scheme"
       fi
-      wants tests && scoped tests && run "tests" tests_seat xcode_tests "$scheme"
     fi
     # The linter and the formatter over the changed Swift files, or every tracked one (so an
     # Xcode layout with no Sources/ folder is covered too). --force-exclude keeps the config's
     # excluded paths excluded when files are named one by one (SwiftLint's own flag for it).
     if wants lint && linter_on swiftlint && scoped lint; then
-      need swiftlint "brew install swiftlint" || exit 1
-      findings_seat lint-findings lint swift swiftlint lint --strict --quiet --force-exclude
+      if need swiftlint "brew install swiftlint" || refuse_seat; then swiftlint_seat; fi
     fi
     if wants format && linter_on swiftformat && scoped format; then
-      need swift-format "brew install swift-format" || exit 1
-      findings_seat format-findings format swift swift-format lint --strict
+      if need swift-format "brew install swift-format" || refuse_seat; then swift_format_seat; fi
     fi
     ;;
   android)
@@ -860,11 +1236,10 @@ case "$platform" in
       # warnings-as-errors: Kotlin's allWarningsAsErrors must be set in the build files.
       if ! grep -rqs 'allWarningsAsErrors[[:space:]]*=[[:space:]]*true\|allWarningsAsErrors\.set(true)' --include='*.gradle' --include='*.gradle.kts' .; then
         echo "FAIL pre-push build.gradle:0:warnings-as-errors: the Kotlin build does not set allWarningsAsErrors = true — add it to the module's kotlinOptions/compilerOptions" >&2
-        exit 1
-      fi
+        refuse_seat
       # A scoped push builds the affected modules (`:m:build` runs each module's own
       # check, test and lint tasks); anything else builds the whole tree.
-      if [ "$scope_kind" = files ] && [ "$scope_modules" = 1 ]; then
+      elif [ "$scope_kind" = files ] && [ "$scope_modules" = 1 ]; then
         run "build + tests + lint (warnings-as-errors, affected modules: $scope_targets)" \
           timed_tests ./gradlew --quiet $(gradle_tasks build $scope_targets)
       else
@@ -881,11 +1256,12 @@ case "$platform" in
       run "lint (detekt)" ./gradlew --quiet detekt
     fi
     if wants format && linter_on ktlint && scoped format; then
-      need ktlint "brew install ktlint" || exit 1
-      if [ "$scope_kind" = files ]; then
-        listed_seat format 'kt|kts' ktlint
-      else
-        run "format (ktlint)" ktlint
+      if need ktlint "brew install ktlint" || refuse_seat; then
+        if [ "$scope_kind" = files ]; then
+          ktlint_files
+        else
+          run "format (ktlint)" ktlint
+        fi
       fi
     fi
     ;;
@@ -896,9 +1272,10 @@ case "$platform" in
       if linter_on tsc; then
         if [ -f tsconfig.json ] && [ "$(python3 "$checks/jsonc.py" tsconfig.json compilerOptions.strict 2>/dev/null)" != true ]; then
           echo "FAIL pre-push tsconfig.json:0:warnings-as-errors: compilerOptions.strict is not true — the shipped tsconfig seed sets it" >&2
-          exit 1
+          refuse_seat
+        else
+          run "typecheck (tsc --noEmit, warnings-as-errors)" npx --no-install tsc --noEmit
         fi
-        run "typecheck (tsc --noEmit, warnings-as-errors)" npx --no-install tsc --noEmit
       fi
       if python3 -c 'import json,sys; sys.exit(0 if "build" in json.load(open("package.json")).get("scripts",{}) else 1)' 2>/dev/null; then
         run "build (npm run build)" npm run --silent build
@@ -908,32 +1285,29 @@ case "$platform" in
       # The runner's own related-tests mode when the test script is jest or vitest: the tests
       # whose imports reach the changed files (`jest --findRelatedTests`, `vitest related`).
       # Else the affected workspaces (`npm test -w`), else the whole suite.
-      runner=$(python3 "$checks/jsonc.py" package.json scripts.test 2>/dev/null | tr -d '"' | awk '{print $1}')
-      runner=${runner##*/}
+      runner=$(test_runner)
+      [ "$mode" = full ] && full_capture="remember_failures ${runner:-npm}"
       if [ "$scope_kind" = files ] && [ "$runner" = jest ] && [ -s "$scope_files_listing" ]; then
-        tests_listing=$(retry_listing jest "$scope_files_listing")
-        run "tests (jest --findRelatedTests, $scope_files changed file(s))" \
-          timed_tests remember_failures jest with_listing "$tests_listing" npm test --silent -- --passWithNoTests --findRelatedTests
+        jest_related "$scope_files changed file(s)" "$(retry_listing jest "$scope_files_listing")"
       elif [ "$scope_kind" = files ] && [ "$runner" = vitest ] && [ -s "$scope_files_listing" ]; then
-        tests_listing=$(retry_listing vitest "$scope_files_listing")
-        run "tests (vitest related, $scope_files changed file(s))" \
-          timed_tests remember_failures vitest with_listing "$tests_listing" npx --no-install vitest related --run --passWithNoTests
+        vitest_related "$scope_files changed file(s)" "$(retry_listing vitest "$scope_files_listing")"
       elif [ "$scope_kind" = files ] && [ "$scope_modules" = 1 ]; then
         run "tests (npm test, affected workspaces: $scope_test_targets)" timed_tests npm test --silent --if-present $(workspace_flags $scope_test_targets)
       else
-        run "tests (npm test)" timed_tests npm test --silent
+        # shellcheck disable=SC2086
+        run "tests (npm test)" timed_tests $full_capture npm test --silent
       fi
     fi
     if wants lint && linter_on eslint && scoped lint; then
       if [ "$scope_kind" = files ]; then
-        listed_seat lint 'ts|tsx|js|jsx|mjs|cjs' npx --no-install eslint --max-warnings 0
+        eslint_files
       else
         run "lint (eslint --max-warnings 0)" npx --no-install eslint . --max-warnings 0
       fi
     fi
     if wants format && linter_on prettier && scoped format; then
       if [ "$scope_kind" = files ]; then
-        listed_seat format '[a-z]+' npx --no-install prettier --check
+        prettier_files
       else
         run "format (prettier --check)" npx --no-install prettier --check .
       fi
@@ -947,13 +1321,7 @@ case "$platform" in
           printf 'gate: tests SKIPPED — no test file imports what changed (%s)\n' "$scope_reason"
         elif [ "$scope_kind" = files ] && [ "$scope_modules" = 1 ]; then
           # The test files whose imports reach the changed files (scope.py's Python graph).
-          if python3 -c 'import pytest' 2>/dev/null; then
-            run "tests (pytest, $scope_tests test file(s) reached by the change)" \
-              timed_tests with_listing "$scope_tests_listing" env PYTHONWARNINGS=error python3 -m pytest -q
-          else
-            run "tests (unittest, $scope_tests test file(s) reached by the change)" \
-              timed_tests with_listing "$scope_tests_listing" env PYTHONWARNINGS=error python3 -m unittest -q
-          fi
+          python_listed_tests "$scope_tests test file(s) reached by the change" "$scope_tests_listing"
         elif python3 -c 'import pytest' 2>/dev/null; then
           run "tests (pytest, warnings-as-errors)" timed_tests env PYTHONWARNINGS=error python3 -m pytest -q
         else
@@ -968,22 +1336,20 @@ case "$platform" in
     # are the tools' own: ruff `--extend-exclude` ("adds additional files and directories on top
     # of those already excluded"), mypy `--exclude` (a regular expression, hence the escaped name).
     if wants lint && scoped lint; then
-      if linter_on ruff; then
-        need ruff "pip install ruff" || exit 1
+      if linter_on ruff && { need ruff "pip install ruff" || refuse_seat; }; then
         if [ "$scope_kind" = files ]; then
-          listed_seat lint py ruff check --extend-exclude "$layout_state_dir"
+          ruff_check_files
         else
           run "lint (ruff check)" ruff check . --extend-exclude "$layout_state_dir"
         fi
       fi
-      if linter_on mypy; then
-        need mypy "pip install mypy" || exit 1
+      if linter_on mypy && { need mypy "pip install mypy" || refuse_seat; }; then
         run "types (mypy)" mypy . --exclude "^$layout_state_dir_regex/"
       fi
     fi
     if wants format && linter_on ruff && scoped format; then
       if [ "$scope_kind" = files ]; then
-        listed_seat format py ruff format --check --extend-exclude "$layout_state_dir"
+        ruff_format_files
       else
         run "format (ruff format --check)" ruff format --check . --extend-exclude "$layout_state_dir"
       fi
@@ -1140,9 +1506,27 @@ wants gh-ruleset && run "gh-ruleset (protected main)" gh_ruleset_seat
 # The project's own hook runs before the test seats; COAST_GATE tells it the gate
 # runs the tests, so a hook that also runs them can leave them to the gate.
 export COAST_GATE=1
-[ "$seats" = all ] && run "the hooks this project already had" previous_hooks
-run_deferred_tests
-[ -n "$refs_file" ] && rm -f "$refs_file"
-rm -f "$scope_files_listing" "$scope_measured_listing" "$scope_tests_listing"
+[ "$seats" = all ] && [ "$keep_going" = 0 ] && run "the hooks this project already had" previous_hooks
 
+# ------------------------------------------------------------------ own-checks: proven at finish time
+# Under full_checks.where = after-merge the build and the tests run after the merge, and the push
+# runs the finish-time check on what it changed instead: own_checks.py passes at once on content a
+# finish-time check already proved, and runs `pre-push --own` on the rest.
+if [ "$after_merge" = 1 ] && wants own-checks && scoped own-checks; then
+  for range in $ranges; do
+    base=${range%%:*}; tip=${range#*:}
+    run "own-checks ($(git rev-parse --short "$base" 2>/dev/null || echo "$base")..$(git rev-parse --short "$tip" 2>/dev/null || echo "$tip"))" \
+      python3 "$checks/own_checks.py" --range "$base" "$tip"
+  done
+fi
+
+run_deferred_tests
+flush_seat_time
+[ -n "$refs_file" ] && rm -f "$refs_file"
+rm -f "$scope_files_listing" "$scope_measured_listing" "$scope_tests_listing" "$scope_only_testing_listing" "$scope_direct_tests_listing"
+
+if [ "$any_failed" = 1 ]; then
+  printf 'gate: the battery is red — the gate-time lines above name the seats that failed\n'
+  exit 1
+fi
 printf 'gate: every check green\n'

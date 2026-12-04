@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """What a push changed, and what the battery therefore runs (enforcement task E8).
 
-    scope.py [--platform <p>] [--files-to <listing>] [--measured-to <listing>] <base>:<tip> …
+    scope.py [--platform <p>] [--files-to <listing>] [--measured-to <listing>] [--paths-from <listing>]
+             [--only-testing-to <listing>] <base>:<tip> …
 
 The pushed ranges' changed paths are classified with the scanner's own path classes
 (``paths.json``, the project's bindings merged in). The answer is printed as shell
@@ -25,6 +26,10 @@ assignments the pre-push hook ``eval``s:
     scope_tests=<n>             how many test FILES the change reaches (Python: the test
                                 files whose imports lead to a changed file) — the listing
                                 --tests-to writes, for a runner that takes test files
+
+``--paths-from`` adds the paths a listing names to the ranges' (the hook's ``--own`` mode has
+no range: the listing is the files an agent changed). ``--only-testing-to`` writes the
+``-only-testing:<Target>/<Class>`` arguments an Xcode project's tests take for those files.
 
 A path in one of ``not_code_classes`` (docs, plans, the design bundle, generated files)
 or with one of ``prose_extensions`` is not code. A path in one of ``full_run_classes``
@@ -340,6 +345,62 @@ def decide(paths, paths_table, extensions, graph, forced=False, lists=None, flav
     return Scope("files", reason, modules=True, targets=built, test_targets=tests, files=files, measured=sorted(set(measured)))
 
 
+def xcode_test_ids(paths, tracked):
+    """``-only-testing:<Target>/<Class>`` for each changed Swift file that is a test file
+    (``…Tests.swift``) and for each ``<Name>Tests.swift`` the tree holds for a changed
+    ``<Name>.swift``. The target is the nearest folder named ``…Tests`` (or the file's top
+    folder); the class is the file's name. An Xcode project has no graph the hook reads, so
+    the file names are the link between a source and its tests."""
+    by_name = {}
+    for path in tracked:
+        by_name.setdefault(os.path.basename(path), []).append(path)
+    found = []
+    for path in paths:
+        name = os.path.basename(path)
+        if not name.endswith(".swift"):
+            continue
+        tests = [path] if name.endswith("Tests.swift") else by_name.get(name[:-len(".swift")] + "Tests.swift", [])
+        for test in tests:
+            folders = test.split("/")[:-1]
+            target = next((part for part in reversed(folders) if part.endswith("Tests")), folders[0] if folders else "")
+            if target:
+                found.append(f"-only-testing:{target}/{os.path.basename(test)[:-len('.swift')]}")
+    return sorted(set(found))
+
+
+JS_TEST = re.compile(r"\.(test|spec)\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$")
+JS_CODE = re.compile(r"\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$")
+
+
+def js_direct_tests(paths, tracked):
+    """The test files an agent's change reaches directly: each changed test file
+    (``x.test.ts``, ``x.spec.tsx`` …) and each test file whose name is a changed file's name
+    with ``.test`` or ``.spec`` before the extension, wherever it lives. Not the tests that
+    import a changed file through other files: for a core file that is most of the suite,
+    which belongs to the run after the merge."""
+    stems = {}
+    for path in tracked:
+        name = os.path.basename(path)
+        if JS_TEST.search(name):
+            stems.setdefault(JS_TEST.sub("", name), []).append(path)
+    tracked_set = set(tracked)
+    found = set()
+    for path in paths:
+        name = os.path.basename(path)
+        if JS_TEST.search(name):
+            if path in tracked_set or os.path.exists(path):
+                found.add(path)
+        elif JS_CODE.search(name):
+            found.update(stems.get(JS_CODE.sub("", name), []))
+    return sorted(found)
+
+
+def listed_paths(listing):
+    """The paths a listing names, one per line (blank lines skipped)."""
+    with open(listing, encoding="utf-8") as handle:
+        return [line.strip() for line in handle if line.strip()]
+
+
 def parse_range(text):
     if ":" not in text:
         raise argparse.ArgumentTypeError(f"a range is <base>:<tip>, not {text!r}")
@@ -355,10 +416,23 @@ def main(argv=None):
     parser.add_argument("--measured-to", metavar="LISTING", help="write the affected targets' files here, one per line")
     parser.add_argument("--tests-to", metavar="LISTING", help="write the test files the change reaches here, one per line")
     parser.add_argument("--all", action="store_true", help="answer 'all' without looking (the hook's --measure mode)")
+    parser.add_argument("--paths-from", metavar="LISTING",
+                        help="paths that count as changed besides the ranges', one per line (the hook's --own mode, "
+                             "and the failed tests a --full retry runs again)")
+    parser.add_argument("--only-testing-to", metavar="LISTING",
+                        help="write the xcodebuild -only-testing arguments for the changed Swift files here, one per line")
+    parser.add_argument("--direct-tests-to", metavar="LISTING",
+                        help="write the changed JS/TS test files and the test files named after the changed files here")
     args = parser.parse_args(argv)
     _signatures, paths_table = check_rules.load_tables(args.platform)
     forced = args.all or (check_rules.LAYOUT.env_value("SCOPE") or "").strip().lower() == "all"
-    paths = [] if forced else changed_paths(args.ranges)
+    paths = [] if forced else sorted(set(changed_paths(args.ranges)) | set(listed_paths(args.paths_from) if args.paths_from else ()))
+    if args.direct_tests_to:
+        with open(args.direct_tests_to, "w", encoding="utf-8") as handle:
+            handle.write("".join(line + "\n" for line in js_direct_tests(paths, check_rules.tree_files(False))))
+    if args.only_testing_to:
+        with open(args.only_testing_to, "w", encoding="utf-8") as handle:
+            handle.write("".join(line + "\n" for line in xcode_test_ids(paths, check_rules.tree_files(False))))
     graph, flavour = None, "swiftpm"
     if args.platform in ("ios", "macos"):
         graph = swiftpm_graph

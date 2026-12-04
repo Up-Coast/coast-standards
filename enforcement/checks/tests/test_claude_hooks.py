@@ -97,11 +97,11 @@ class Repo:
     def push(self):
         sh(self.path, "git", "push", "-q", "origin", "main")
 
-    def hook(self, hook_id, event, hook=HOOK):
+    def hook(self, hook_id, event, hook=HOOK, env=None):
         payload = {"session_id": "test", "transcript_path": "/dev/null", "cwd": self.path, "permission_mode": "default"}
         payload.update(event)
         return subprocess.run([sys.executable, hook, hook_id], input=json.dumps(payload), cwd=self.path,
-                              capture_output=True, text=True, env=git_env())
+                              capture_output=True, text=True, env=dict(git_env(), **(env or {})))
 
     def pre_tool(self, hook_id, tool_name, **tool_input):
         return self.hook(hook_id, {"hook_event_name": "PreToolUse", "tool_name": tool_name,
@@ -531,7 +531,7 @@ class SettingsFile(unittest.TestCase):
             settings = json.load(handle)
         self.assertEqual(set(settings), {"_comment", "disableAllHooks", "permissions", "hooks"})
         events = settings["hooks"]
-        self.assertEqual(set(events), {"PreToolUse", "PostToolUse", "Stop", "SessionStart"})
+        self.assertEqual(set(events), {"PreToolUse", "PostToolUse", "Stop", "SubagentStop", "UserPromptSubmit", "SessionStart"})
         for event, groups in events.items():
             for group in groups:
                 for entry in group["hooks"]:
@@ -579,8 +579,265 @@ class SettingsFile(unittest.TestCase):
         usage = subprocess.run([sys.executable, HOOK], capture_output=True, text=True).stderr
         implemented = set(usage.split("one of: ")[1].strip().split(", "))
         self.assertEqual(implemented, {"governing-edit", "chained-cd", "infra-command", "no-verify", "force-push",
-                                       "scan-at-commit", "scan-on-edit", "unpushed-at-stop", "rules-at-start"})
+                                       "scan-at-commit", "scan-on-edit", "unpushed-at-stop", "rules-at-start",
+                                       "own-checks-at-stop", "full-run-once", "deploy-needs-ask"})
         self.assertEqual(wired, implemented)
+
+    def test_the_team_model_hooks_are_wired_on_their_events(self):
+        with open(SETTINGS, encoding="utf-8") as handle:
+            events = json.load(handle)["hooks"]
+
+        def wired(event, matcher=None):
+            return {entry["command"].rsplit(" ", 1)[-1]: entry for group in events[event]
+                    if group.get("matcher") == matcher for entry in group["hooks"]}
+
+        self.assertIn("own-checks-at-stop", wired("PostToolUse", "Edit|Write|MultiEdit|NotebookEdit"))
+        for event in ("Stop", "SubagentStop"):
+            self.assertEqual(wired(event)["own-checks-at-stop"]["timeout"], 900)
+        self.assertIn("full-run-once", wired("PreToolUse", "Bash"))
+        self.assertIn("deploy-needs-ask", wired("PreToolUse", "Bash"))
+        self.assertIn("deploy-needs-ask", wired("UserPromptSubmit"))
+        for hook_id in ("own-checks-at-stop", "full-run-once", "deploy-needs-ask"):
+            with open(HOOK, encoding="utf-8") as handle:
+                self.assertIn(f'"{hook_id}"', handle.read(), "verify_rules.py resolves session:<id> in both files")
+
+
+# ---------------------------------------------------------------- the team model hooks
+
+
+def load_hook_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("claude_hook_under_test", HOOK)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+OWN_STUB = """#!/bin/sh
+printf '%s\\n' "$(tr '\\n' ' ' < "$2")" >> "$STUB_CALLS"
+echo "gate-time format 0 ok"
+if [ -n "${STUB_FAIL:-}" ]; then
+  echo "FAIL lint Sources/App/HomeView.swift:1:identifier_name: stubbed"
+  echo "gate-time lint 1 failed"
+  exit 1
+fi
+echo "gate-time lint 0 ok"
+exit 0
+"""
+
+
+class OwnChecksAtStop(HookCase):
+    def setUp(self):
+        super().setUp()
+        self.stub = self.repo.write("../stub-own", OWN_STUB)
+        os.chmod(self.stub, 0o755)
+        self.calls = os.path.join(self.repo.dir.name, "calls.txt")
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def env(self, **extra):
+        return dict(COAST_OWN_COMMAND=self.stub, STUB_CALLS=self.calls, TMPDIR=self.tmp, **extra)
+
+    def edit(self, relative):
+        path = self.repo.write(relative, CLEAN_VIEW)
+        return self.repo.hook("own-checks-at-stop", {"hook_event_name": "PostToolUse", "tool_name": "Write",
+                                                     "tool_input": {"file_path": path, "content": CLEAN_VIEW},
+                                                     "tool_response": {}}, env=self.env())
+
+    def stop(self, event="Stop", **extra):
+        payload = {"hook_event_name": event, "stop_hook_active": False, "last_assistant_message": "done"}
+        if event == "SubagentStop":
+            payload.update(agent_id="a1", agent_type="general-purpose")
+        return self.repo.hook("own-checks-at-stop", payload, env=self.env(**extra))
+
+    def test_an_edit_is_noted_and_the_stop_runs_the_checks_on_it(self):
+        self.assertPassed(self.edit("Sources/App/HomeView.swift"))
+        self.assertRefused(self.stop(STUB_FAIL="1"), "own-checks-at-stop: lint failed", "FAIL lint Sources/App/HomeView.swift",
+                           "say plainly which you could not fix")
+        with open(self.calls, encoding="utf-8") as handle:
+            self.assertEqual(handle.read().split(), ["Sources/App/HomeView.swift"])
+
+    def test_a_passing_check_lets_the_turn_end(self):
+        self.edit("Sources/App/HomeView.swift")
+        self.assertPassed(self.stop())
+
+    def test_a_subagent_stop_checks_only_that_agent(self):
+        self.edit("Sources/App/HomeView.swift")   # the main agent's edit
+        self.assertPassed(self.stop("SubagentStop", STUB_FAIL="1"))
+        self.assertFalse(os.path.exists(self.calls), "the subagent touched nothing")
+
+    def test_without_own_checks_installed_it_passes(self):
+        installed = os.path.join(self.repo.path, ".coast", "hooks", "claude-hook.py")
+        os.makedirs(os.path.dirname(installed))
+        shutil.copy(HOOK, installed)
+        shutil.copytree(CHECKS_DIR, os.path.join(self.repo.path, ".coast", "checks"),
+                        ignore=shutil.ignore_patterns("tests", "__pycache__", "own_checks.py"))
+        self.repo.write("Sources/App/HomeView.swift", CLEAN_VIEW)
+        result = self.repo.hook("own-checks-at-stop", {"hook_event_name": "Stop", "stop_hook_active": False},
+                                hook=installed, env=self.env(STUB_FAIL="1"))
+        self.assertPassed(result)
+
+
+class WholeRunDetection(unittest.TestCase):
+    """full-run-once's reading of a command: which forms are a whole test run or type check."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.hook = load_hook_module()
+        cls.root = tempfile.mkdtemp()
+        with open(os.path.join(cls.root, "package.json"), "w", encoding="utf-8") as handle:
+            json.dump({"scripts": {"test": "vitest run", "typecheck": "tsc --noEmit", "check": "tsc --noEmit && vitest run",
+                                   "test:one": "vitest run src/a.test.ts", "deploy": "wrangler deploy"}}, handle)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.root, True)
+
+    def kinds(self, command):
+        found = []
+        for _, program, args in self.hook.commands(command):
+            found += [kind for kind in self.hook.whole_run_kinds(program, args, self.root) if kind not in found]
+        return found
+
+    def test_whole_runs_are_detected(self):
+        for command, expected in (("vitest", ["tests"]), ("vitest run", ["tests"]), ("npx vitest run --reporter dot", ["tests"]),
+                                  ("jest", ["tests"]), ("npx jest --ci", ["tests"]), ("tsc --noEmit", ["types"]),
+                                  ("npx --no-install tsc --noEmit -p tsconfig.json", ["types"]), ("tsc -b", ["types"]),
+                                  ("pytest", ["tests"]), ("pytest -q", ["tests"]), ("python -m pytest", ["tests"]),
+                                  ("python3 -m unittest", ["tests"]), ("python3 -m unittest discover -s tests", ["tests"]),
+                                  ("swift test", ["tests"]), ("swift test --parallel", ["tests"]),
+                                  ("xcodebuild test -scheme App", ["tests"]), ("./gradlew test", ["tests"]),
+                                  ("npm test", ["tests"]), ("pnpm test", ["tests"]), ("yarn test", ["tests"]),
+                                  ("npm run typecheck", ["types"]), ("npm run check", ["types", "tests"]),
+                                  ("sh .githooks/pre-push --full", ["tests", "types"]), ("A=1 vitest run", ["tests"]),
+                                  ("git status && npm test", ["tests"]), ('sh -c "vitest run"', ["tests"])):
+            with self.subTest(command=command):
+                self.assertEqual(self.kinds(command), expected)
+
+    def test_scoped_runs_are_not(self):
+        for command in ("vitest related src/a.ts", "vitest run src/a.test.ts", "npx vitest related --run src/a.ts",
+                        "jest src/a.test.ts", "jest --findRelatedTests src/a.ts", "tsc --noEmit src/a.ts", "tsc",
+                        "pytest tests/test_a.py", "pytest -k name", "pytest tests/test_a.py::test_x",
+                        "python -m unittest tests.test_a", "python3 -m unittest -k name", "swift test --filter AppTests",
+                        "xcodebuild test -only-testing:AppTests/FooTests", "xcodebuild build -scheme App",
+                        "./gradlew :app:test", "./gradlew test --tests Foo", "npm test -- src/a.test.ts",
+                        "npm test -- --findRelatedTests src/a.ts", "npm run test:one", "npm run deploy",
+                        "python3 .coast/checks/full_check.py run", "sh .githooks/pre-push --seat lint", "npm install"):
+            with self.subTest(command=command):
+                self.assertEqual(self.kinds(command), [])
+
+
+FULL_CHECK_STUB = """import os, sys
+with open(os.environ["STUB_CALLS"], "a") as handle:
+    handle.write(" ".join(sys.argv[1:]) + "\\n")
+if os.environ.get("STUB_REFUSE"):
+    sys.stderr.write("full-check: the whole tests already ran on abc12345; run the related tests instead\\n")
+    sys.exit(2)
+sys.exit(0)
+"""
+
+
+class FullRunOnce(HookCase):
+    def setUp(self):
+        super().setUp()
+        self.installed = os.path.join(self.repo.path, ".coast", "hooks", "claude-hook.py")
+        os.makedirs(os.path.dirname(self.installed))
+        shutil.copy(HOOK, self.installed)
+        shutil.copytree(CHECKS_DIR, os.path.join(self.repo.path, ".coast", "checks"),
+                        ignore=shutil.ignore_patterns("tests", "__pycache__", "full_check.py"))
+        self.calls = os.path.join(self.repo.dir.name, "calls.txt")
+
+    def install_stub(self):
+        self.repo.write(".coast/checks/full_check.py", FULL_CHECK_STUB)
+
+    def bash(self, command, **env):
+        return self.repo.hook("full-run-once", {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                                "tool_input": {"command": command}}, hook=self.installed,
+                              env=dict(STUB_CALLS=self.calls, **env))
+
+    def calls_made(self):
+        if not os.path.exists(self.calls):
+            return []
+        with open(self.calls, encoding="utf-8") as handle:
+            return handle.read().splitlines()
+
+    def test_a_whole_run_asks_and_a_refusal_is_passed_on(self):
+        self.install_stub()
+        self.assertPassed(self.bash("swift test"))
+        self.assertEqual(self.calls_made(), ["may-run tests"])
+        self.assertRefused(self.bash("swift test", STUB_REFUSE="1"), "already ran on abc12345", "related tests instead")
+
+    def test_a_scoped_run_never_asks(self):
+        self.install_stub()
+        self.assertPassed(self.bash("swift test --filter AppTests", STUB_REFUSE="1"))
+        self.assertEqual(self.calls_made(), [])
+
+    def test_the_full_battery_asks_for_both_kinds(self):
+        self.install_stub()
+        self.assertPassed(self.bash("sh .githooks/pre-push --full"))
+        self.assertEqual(self.calls_made(), ["may-run tests", "may-run types"])
+
+    def test_without_full_check_installed_it_passes(self):
+        self.assertPassed(self.bash("swift test", STUB_REFUSE="1"))
+
+
+class DeployNeedsAsk(HookCase):
+    REFUSAL = "deploy-needs-ask: nothing is deployed unless the builder asks for it in their own message"
+
+    def prompt(self, text, session="test"):
+        return self.repo.hook("deploy-needs-ask", {"hook_event_name": "UserPromptSubmit", "prompt": text, "session_id": session})
+
+    def bash(self, command, session="test"):
+        return self.repo.hook("deploy-needs-ask", {"hook_event_name": "PreToolUse", "tool_name": "Bash", "session_id": session,
+                                                   "tool_input": {"command": command}})
+
+    def test_a_deploy_without_the_word_is_refused_and_with_it_passes(self):
+        self.assertRefused(self.bash("npm run deploy"), self.REFUSAL, "say in one line that the work is merged and not deployed")
+        result = self.prompt("The fix looks right. Please deploy it now.")
+        self.assertPassed(result)
+        self.assertEqual(result.stdout + result.stderr, "", "the prompt hook says nothing")
+        self.assertPassed(self.bash("npm run deploy"))
+        self.prompt("Now fix the typo in the footer.")
+        self.assertRefused(self.bash("npm run deploy"), self.REFUSAL)
+
+    def test_the_word_counts_in_its_forms_and_only_as_a_whole_word(self):
+        for text in ("Ship it", "we're releasing today", "is it deployed?", "Release the build", "go ahead and deploying is fine",
+                     "SHIPPING is ok"):
+            with self.subTest(text=text):
+                self.prompt(text)
+                self.assertPassed(self.bash("fly deploy"))
+        for text in ("fix the relationship view", "redeployment notes only", "a shipment table", "no words here"):
+            with self.subTest(text=text):
+                self.prompt(text)
+                self.assertRefused(self.bash("fly deploy"), self.REFUSAL)
+
+    def test_each_deploy_form_is_held_and_ordinary_commands_pass(self):
+        for command in ("fly deploy", "flyctl deploy -a app", "wrangler deploy", "npx wrangler publish", "vercel --prod",
+                        "vercel deploy", "netlify deploy --prod", "firebase deploy", "gcloud run deploy svc",
+                        "eas submit -p ios", "eas update", "fastlane ios release", "fastlane beta",
+                        "xcrun altool --upload-app -f App.ipa", "npm run release", "pnpm publish", "yarn deploy:prod",
+                        "bun run deploy", "npm test && npm run deploy"):
+            with self.subTest(command=command):
+                self.assertRefused(self.bash(command), self.REFUSAL)
+        for command in ("npm test", "git push origin main", "fly status", "npm run build", "fastlane test", "eas build",
+                        "echo deploy", "gcloud run services list"):
+            with self.subTest(command=command):
+                self.assertPassed(self.bash(command))
+
+    def test_the_projects_own_deploy_command_is_held(self):
+        self.repo.write(".coast/config.json", json.dumps({"deploy": {"command": "make deploy-prod"}}))
+        self.assertRefused(self.bash("make deploy-prod"), self.REFUSAL)
+        self.assertPassed(self.bash("make test"))
+
+    def test_the_message_belongs_to_its_session(self):
+        self.prompt("deploy please", session="one")
+        self.assertPassed(self.bash("npm run deploy", session="one"))
+        self.assertRefused(self.bash("npm run deploy", session="two"), self.REFUSAL)
+
+    def test_the_session_start_names_the_new_refusals(self):
+        result = self.repo.hook("rules-at-start", {"hook_event_name": "SessionStart", "source": "startup"})
+        self.assertIn("a deploy the builder's own message did not ask for", result.stdout)
+        self.assertIn("a second whole test run or whole type check", result.stdout)
 
 if __name__ == "__main__":
     unittest.main()

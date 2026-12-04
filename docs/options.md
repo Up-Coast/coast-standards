@@ -103,7 +103,7 @@ An example with some changes:
 | `deploy.nightly` | `true` or `false` | `true` | Whether the nightly run deploys after its checks pass. `false` switches the nightly deploy off. |
 | `deploy.time` | 24-hour time | `"02:30"` | When the nightly run starts, in the time zone of the machine that runs it. |
 | `deploy.ask_words` | list of words | `["deploy", "release", "ship"]` | The words that count as the builder asking for a deploy. One of them must be in the builder's latest message for a session to run a deploy command. |
-| `fixer.command` | text | `"claude -p"` | The agent command a failing default branch is handed to. The failures are appended as its last argument. Blank means no agent is started. |
+| `fixer.command` | text | `"claude -p --permission-mode auto"` | The agent command a failing default branch is handed to. The failures are appended as its last argument. Blank means no agent is started. |
 | `fixer.attempts` | whole number, 0 or more | `2` | How many times the agent may try before the builder is told. |
 | `notify.command` | text | `""` | A command run with one line of text as its last argument when the default branch stays red or a nightly deploy did not happen. Blank means nobody is told. |
 | `runs.branch` | branch name | `"coast-runs"` | The branch the run records are kept on. See [Run records](#run-records). |
@@ -323,6 +323,93 @@ To stay on one release, set `"auto_update": false` in `.coast/config.json`. Only
 | `COAST_STANDARDS_MAIN_ARCHIVE` | The address of the tarball of `main`, used when a version's tag is not published yet. |
 | `COAST_STANDARDS_VERSION_URL` | The address of `main`'s `CHECKS-VERSION`, read to find the newest version. |
 | `JSCPD_BIN` | The `jscpd` program to use. |
+
+## The finish-time check
+
+When an AI agent ends its turn, the `own-checks-at-stop` session hook checks the files that agent changed in this session. It runs the formatter, the linter, the type checker and the changed files' own tests. While any of them fails, the agent cannot end its turn, and it is shown the failures.
+
+| Platform | Format | Lint | Types | Tests |
+|---|---|---|---|---|
+| Web, React Native | `prettier --check` on the files | `eslint --max-warnings 0` on the files | `tsc --noEmit --incremental` on the project, with its own build-info file | the test files the agent changed, and the test file named after each changed file |
+| Swift package | `swift-format lint` on the files | `swiftlint` on the files | `swift build` (incremental) | `swift test --filter` for the test targets that depend on the changed targets |
+| Xcode project | `swift-format lint` on the files | `swiftlint` on the files | `xcodebuild build` (incremental) | `xcodebuild test -only-testing:` for the changed test files and the test file named after each changed file |
+| Android | `ktlint` on the files | not run | not run (the test task compiles) | `gradlew :<module>:test` for the affected modules |
+| Python | `ruff format --check` on the files | `ruff check` on the files | `mypy` on the files | the test files whose imports reach the changed files |
+
+- The check runs once per set of file contents. Ending the turn again with the same contents gives the same answer without running anything.
+- Checks from several sessions on one machine run one at a time.
+- A check that has not finished after `own_checks.seconds` is stopped and reported as not judged. The turn ends.
+- Switch off one piece with `own_checks.off`, or the whole check with `session_hooks.off`.
+
+What it costs on an 8-core laptop with 24 GB, measured on a Next.js project of 5,800 TypeScript files: format 1 s and lint 23 s for two files. A type check loads every file the changed files import, so checking four files loaded 2,776 files (46 s, 3 GB of memory); the whole project took 83 s and 4.4 GB. The incremental type check re-reads only what changed since its last run. The test step runs a file's own tests and not every test that imports it: for a file imported across the project, "related tests" was 5,455 tests and 11 minutes.
+
+## Checks after the merge
+
+Set `full_checks.where` to `after-merge` to move the whole set of checks out of the push. The push to the default branch then runs the quick checks only: the rules scanner, the formatter and the linter on the changed files, the duplicate-code check, and the protected-branch check. It also runs `own-checks` on changed files that no finish-time check has already passed.
+
+The whole set runs once after each merge, on another machine:
+
+| Platform | Where | Cost |
+|---|---|---|
+| Web, React Native, Python, Android | A GitHub Actions self-hosted runner on a machine the builder owns, from `enforcement/ci/main-check.yml` | Free. GitHub does not bill self-hosted runner minutes. |
+| The same, when that machine is off | The same workflow's daily `fallback` job on a GitHub-hosted Linux runner | Minutes from the plan's included amount: $0.006 a minute for Linux, each job rounded up to a whole minute. With no payment method on the account, GitHub blocks usage when the included amount is used up, so no minute is ever paid. |
+| iOS, macOS | Xcode Cloud, with `enforcement/ci/ci_post_clone.sh` as `ci_scripts/ci_post_clone.sh` | 25 compute hours a month come with Apple Developer Program membership. 100 hours a month cost US$49.99. Hours used are in App Store Connect, Users and Access, Xcode Cloud. |
+
+Xcode Cloud runs custom scripts and installs tools with Homebrew, and a script that exits with a nonzero code fails the build. `ci_post_clone.sh` runs the formatter, the linter, the rules scanner and the duplicate-code check there. The build and the tests are the Xcode Cloud workflow's own Build and Test actions.
+
+Prices from GitHub's [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and [runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing) pages and Apple's [Xcode Cloud](https://developer.apple.com/xcode-cloud/) page.
+
+### When the default branch is red
+
+1. `nightly.py check` records the failure.
+2. `nightly.py fix` hands the failures to the agent in `fixer.command`, up to `fixer.attempts` times. The agent fixes the cause on the default branch and pushes.
+3. Each attempt is checked again, running only what failed and the tests related to what changed.
+4. If the branch is still red after the last attempt, `notify.command` gets one line.
+
+### The whole set runs once
+
+`full_check.py run` runs the whole set once per set of commits. After it:
+
+- The same commit is not checked again, whether it passed or failed.
+- On a later commit, only the tests that failed, and the tests related to the files changed since, run. The type check and the build run whole.
+- A session that starts a whole test run or a whole type check on commits that already had one is refused by the `full-run-once` session hook. The refusal names the command that runs only the failed and related tests.
+
+## The nightly deploy
+
+`nightly.py deploy` runs once a night at `deploy.time` on the machine that holds the project:
+
+1. Pull the default branch.
+2. Run the whole set of checks, once.
+3. If anything fails, hand it to the fixer, as in [When the default branch is red](#when-the-default-branch-is-red).
+4. When everything passes, run `deploy.command`.
+5. When it cannot reach green, do not deploy, and send one line to `notify.command`.
+
+Print a schedule for it with `nightly.py schedule --print launchd`, `cron` or `systemd`. Switch the nightly deploy off with `"nightly": false` under `deploy`.
+
+A session runs a deploy command only when the builder's latest message asks for one (`deploy.ask_words`). The `deploy-needs-ask` session hook refuses it otherwise.
+
+## Run records
+
+Every run of the whole set of checks and every nightly deploy appends one line to `runs.jsonl` on the branch named by `runs.branch`. The branch holds only that file, so a record never starts a check.
+
+Print the first-try pass rate and the time per check for the last 10 runs:
+
+```bash
+python3 .coast/checks/runs.py report --last 10
+```
+
+| Field | What it holds |
+|---|---|
+| `project` | The project's name |
+| `kind` | `main-check`, `nightly-deploy` or `local` |
+| `sha`, `since` | The commit checked, and the earlier checked commit it built on |
+| `first_try` | `true` when every check passed on the first run for that commit |
+| `failed`, `failed_tests` | The checks and the test files that failed |
+| `seconds` | Seconds per check |
+| `runner`, `date` | Where and when it ran |
+| `deployed`, `fix_attempts` | Whether the nightly run deployed, and how many fixes it took |
+
+The finish-time check keeps its own log in `<git dir>/coast-gate/own-checks.jsonl`, one line per run.
 
 ## Run every check on one push
 

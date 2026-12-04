@@ -19,7 +19,8 @@
 #     even when it stops at once.
 #   - With no payment method on the account, GitHub blocks usage when the included amount is used up.
 #   The fallback is the only job here that uses GitHub-hosted minutes. Its timeout keeps one run
-#   at 20 minutes or less.
+#   at 20 minutes or less, and it stops on its own once the run records show CAP_MINUTES of
+#   GitHub-hosted minutes in the current calendar month (600 by default).
 #
 # Before it works
 #   1. Register a self-hosted runner for the repository with the extra label `coast`
@@ -85,8 +86,36 @@ jobs:
             echo "The newest commit $tip has no run record: the self-hosted machine was off."
             echo "on_record=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Cancel the queued check runs
+      - name: Stop before the monthly cap on GitHub-hosted minutes
+        id: cap
         if: steps.record.outputs.on_record == 'false'
+        env:
+          RUNS_BRANCH: coast-runs   # runs.branch in .coast/config.json
+          CAP_MINUTES: "600"        # EDIT: GitHub-hosted minutes this job may use in a calendar month
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          used=$(gh api -H "Accept: application/vnd.github.raw" \
+                   "repos/$GITHUB_REPOSITORY/contents/runs.jsonl?ref=$RUNS_BRANCH" 2>/dev/null \
+                 | python3 -c 'import json, sys, datetime
+          month = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m")
+          total = 0
+          for line in sys.stdin:
+              try:
+                  rec = json.loads(line)
+              except ValueError:
+                  continue
+              if rec.get("runner") == "github-hosted" and str(rec.get("date", "")).startswith(month):
+                  total += sum(-(-int(s) // 60) for s in (rec.get("seconds") or {}).values())
+          print(total)')
+          echo "GitHub-hosted minutes recorded this month: ${used:-0} of $CAP_MINUTES"
+          if [ "${used:-0}" -ge "$CAP_MINUTES" ]; then
+            echo "The monthly cap is reached: the check waits for the self-hosted machine."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Cancel the queued check runs
+        if: steps.record.outputs.on_record == 'false' && steps.cap.outputs.go == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -94,12 +123,12 @@ jobs:
             --json databaseId --jq '.[].databaseId' \
           | while read -r id; do gh run cancel "$id" --repo "$GITHUB_REPOSITORY" || true; done
       - uses: actions/checkout@v4
-        if: steps.record.outputs.on_record == 'false'
+        if: steps.record.outputs.on_record == 'false' && steps.cap.outputs.go == 'true'
         with:
           fetch-depth: 0
       - name: Install the project's dependencies
-        if: steps.record.outputs.on_record == 'false'
+        if: steps.record.outputs.on_record == 'false' && steps.cap.outputs.go == 'true'
         run: echo "PLACEHOLDER — replace this line with the project's install command (for example npm ci)"
       - name: The whole battery, once
-        if: steps.record.outputs.on_record == 'false'
+        if: steps.record.outputs.on_record == 'false' && steps.cap.outputs.go == 'true'
         run: python3 .coast/checks/nightly.py check --runner github-hosted

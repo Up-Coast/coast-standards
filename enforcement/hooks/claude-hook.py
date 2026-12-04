@@ -69,6 +69,29 @@ name; ``verify_rules.py`` resolves it by finding the id in this file and in
   review-only rules in one list, and the ratchet counts from the state dir's
   ratchet baseline. Always exits 0.
 
+* ``own-checks-at-stop`` — PostToolUse on Edit|Write|MultiEdit|NotebookEdit, Stop and
+  SubagentStop; it reads ``hook_event_name``. PostToolUse records the edited file for the
+  session (``own_checks.py --touched``) and always passes. Stop and SubagentStop run
+  ``own_checks.py --stop``: format, lint, types and the related tests on the files this session
+  (on SubagentStop, this agent) changed, and its exit status and stderr are the hook's. It does
+  not pass on ``stop_hook_active``: a turn this hook continued is checked again.
+* ``full-run-once`` — PreToolUse on Bash. A whole test run or whole type check (``vitest`` or
+  ``vitest run`` or ``jest`` with no file, ``related`` or ``--findRelatedTests``; ``tsc`` with
+  ``--noEmit`` or ``-b`` and no file; ``pytest`` or ``python -m pytest|unittest`` with no path, ``-k``
+  or node id; ``swift test`` without ``--filter``; ``xcodebuild test`` without ``-only-testing``;
+  ``gradlew test`` without ``--tests``; ``npm|pnpm|yarn|bun [run] <script>`` whose script text is
+  one of these, one level deep, with the arguments after ``--``; ``pre-push --full``) asks
+  ``full_check.py may-run <kind>`` first, and its refusal (exit 2, the reason on stderr) is the
+  hook's. Without full_check.py the hook passes.
+* ``deploy-needs-ask`` — UserPromptSubmit and PreToolUse on Bash. UserPromptSubmit stores the
+  ``prompt`` for the session in ``<git dir>/coast-gate/asks/<session_id>`` (the latest only) and
+  passes. PreToolUse refuses a deploy command (the config's ``deploy.command``, a package script
+  named deploy…, release… or publish…, ``fly deploy``, ``wrangler deploy|publish``, ``vercel
+  --prod|deploy``, ``netlify deploy``, ``firebase deploy``, ``gcloud … deploy``, ``eas
+  submit|update``, a fastlane release, deploy or beta lane, ``xcrun altool --upload-app``) unless
+  the stored message holds one of ``deploy.ask_words`` as a whole word in any of its forms; no
+  stored message is a refusal.
+
 A hook the project's config switches off (``session_hooks.off`` in the state
 dir's ``config.json``, task E5.3) exits 0 with a one-line note on stderr and
 does nothing; the config is GOVERNING, so only a person can write that.
@@ -145,7 +168,11 @@ https://docs.anthropic.com/en/docs/claude-code/hooks redirects there; read
   ``stop_hook_active`` field is ``true`` when Claude Code is already
   continuing as a result of a stop hook. Check this value or process the
   transcript to avoid blocking on a condition that will never resolve."
-  SessionStart hooks "receive ``source`` and optionally ``model``".
+  SessionStart hooks "receive ``source`` and optionally ``model``". UserPromptSubmit hooks receive
+  the submitted text in ``prompt``. Inside a subagent every hook also receives ``agent_id`` and
+  ``agent_type``; SubagentStop, like Stop, receives ``stop_hook_active`` and
+  ``last_assistant_message``. Hooks of one event run in parallel; a hook that reaches its
+  ``timeout`` is cancelled and does not block (600 s by default for a command hook).
 * Settings schema: ``{"hooks": {"<Event>": [{"matcher": …, "hooks":
   [{"type": "command", "command": …}]}]}}``. Matcher: "``Bash`` matches only
   the Bash tool; ``Edit|Write`` and ``Edit, Write`` each match either tool
@@ -162,7 +189,8 @@ https://docs.anthropic.com/en/docs/claude-code/hooks redirects there; read
   also exported "as the environment variables ``CLAUDE_PROJECT_DIR`` …".
 * Exit codes: "Exit code 2 is the way a hook signals 'stop, don't do this.'"
   Per event: PreToolUse — "Blocks the tool call"; Stop — "Prevents Claude
-  from stopping, continues the conversation" and "A hook that blocks by
+  from stopping, continues the conversation"; SubagentStop — "Prevents the
+  subagent from stopping"; and "A hook that blocks by
   exiting 2 routes the same way as ``reason``: Claude receives the stderr
   message as the explanation for why it should continue"; PostToolUse —
   "Shows stderr to Claude; the tool already ran". "The blocking message is
@@ -824,6 +852,240 @@ def unpushed_already_said(event, root, upstream):
     return False
 
 
+# ---------------------------------------------------------------- the team model: own checks, whole runs, deploys
+
+
+def checks_script(root, name):
+    """The named script in the project's checks folder, or None."""
+    checks = checks_dir(root) if root else None
+    path = os.path.join(checks, name) if checks else None
+    return path if path and os.path.isfile(path) else None
+
+
+def own_checks_at_stop(event):
+    """PostToolUse (the edit tools): record the file this session touched, and pass. Stop and SubagentStop:
+    own_checks.py --stop decides, and its exit status and stderr are the hook's."""
+    root = repo_root(event)
+    script = checks_script(root, "own_checks.py")
+    if not script:
+        return PASS
+    entry = "--touched" if event.get("hook_event_name") == "PostToolUse" else "--stop"
+    done = subprocess.run([sys.executable, script, entry], input=json.dumps(event), cwd=root, capture_output=True, text=True)
+    if entry == "--touched":
+        return PASS
+    sys.stdout.write(done.stdout)
+    sys.stderr.write(done.stderr)
+    return BLOCK if done.returncode == BLOCK else PASS
+
+
+def positionals(args, takes_value=()):
+    """The arguments that are not options (nor the value of an option that takes one); all after `--`."""
+    found, index = [], 0
+    while index < len(args):
+        token = args[index]
+        if token == "--":
+            found += args[index + 1:]
+            break
+        if token in takes_value:
+            index += 2
+            continue
+        if not token.startswith("-"):
+            found.append(token)
+        index += 1
+    return found
+
+
+VITEST_VALUE_OPTIONS = {"--reporter", "--config", "-c", "--project", "--root", "-r", "--dir", "--environment", "--pool",
+                        "--shard", "-t", "--testNamePattern", "--mode", "--outputFile"}
+JEST_VALUE_OPTIONS = {"--config", "-c", "--reporters", "-t", "--testNamePattern", "--maxWorkers", "-w", "--shard",
+                      "--selectProjects", "--testTimeout", "--outputFile", "--rootDir"}
+PYTEST_VALUE_OPTIONS = {"-c", "-p", "--rootdir", "-o", "--maxfail", "-n", "--durations", "-W", "--tb", "-r", "--junitxml",
+                        "--junit-xml", "--cov", "--basetemp", "--confcutdir", "-m", "--log-level", "--timeout", "--ignore",
+                        "--deselect", "--cov-report"}
+UNITTEST_DISCOVER_VALUE_OPTIONS = {"-s", "--start-directory", "-p", "--pattern", "-t", "--top-level-directory", "-k"}
+TS_SOURCE = re.compile(r"\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$")
+PACKAGE_RUNNERS = {"npm", "pnpm", "yarn", "bun"}
+
+
+def package_script(args):
+    """(script name, the arguments the script is given) of `npm|pnpm|yarn|bun [run] <script> …`; (None, [])."""
+    if not args:
+        return None, []
+    if args[0] in ("run", "run-script"):
+        args = args[1:]
+    if not args or args[0].startswith("-"):
+        return None, []
+    name, rest = args[0], args[1:]
+    if "--" in rest:
+        return name, rest[rest.index("--") + 1:]
+    return name, [token for token in rest if not token.startswith("-")]
+
+
+def package_scripts(root):
+    try:
+        with open(os.path.join(root, "package.json"), encoding="utf-8") as handle:
+            scripts = json.load(handle).get("scripts") or {}
+        return scripts if isinstance(scripts, dict) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def whole_run_kinds(program, args, root, depth=0):
+    """The whole runs ('tests', 'types') this one command is: a test run or a type check with nothing
+    narrowing it to some files, tests or modules."""
+    if program == "vitest":
+        rest = positionals(args, VITEST_VALUE_OPTIONS)
+        if rest[:1] in (["run"], ["watch"], ["dev"]):
+            rest = rest[1:]
+        scoped = rest or "related" in args or any(token.startswith("--findRelatedTests") for token in args)
+        return [] if scoped else ["tests"]
+    if program == "jest":
+        scoped = (positionals(args, JEST_VALUE_OPTIONS)
+                  or any(token.startswith(("--findRelatedTests", "--testPathPattern", "--runTestsByPath")) for token in args))
+        return [] if scoped else ["tests"]
+    if program == "tsc":
+        checks_types = any(token in ("--noEmit", "-b", "--build") for token in args)
+        return ["types"] if checks_types and not any(TS_SOURCE.search(token) for token in positionals(args)) else []
+    if program in ("pytest", "py.test"):
+        scoped = positionals(args, PYTEST_VALUE_OPTIONS) or any(token.startswith("-k") for token in args)
+        return [] if scoped else ["tests"]
+    if re.fullmatch(r"python[0-9.]*", program) and "-m" in args[:-1]:
+        module, rest = args[args.index("-m") + 1], args[args.index("-m") + 2:]
+        if module == "pytest":
+            return whole_run_kinds("pytest", rest, root, depth)
+        if module == "unittest":
+            named = positionals(rest, UNITTEST_DISCOVER_VALUE_OPTIONS)
+            return ["tests"] if named in ([], ["discover"]) and "-k" not in rest else []
+        return []
+    if program == "swift":
+        return ["tests"] if args[:1] == ["test"] and not any(token.startswith("--filter") for token in args) else []
+    if program == "xcodebuild":
+        testing = any(token in ("test", "test-without-building") for token in args)
+        return ["tests"] if testing and not any(token.startswith("-only-testing") for token in args) else []
+    if program in ("gradlew", "gradle"):
+        return ["tests"] if "test" in args and not any(token.startswith("--tests") for token in args) else []
+    if program in PACKAGE_RUNNERS and depth == 0:
+        name, extra = package_script(args)
+        text = package_scripts(root).get(name) if name else None
+        if not isinstance(text, str):
+            return []
+        found = list(commands(text))
+        kinds = []
+        for index, (_, inner, inner_args) in enumerate(found):
+            given = inner_args + extra if index == len(found) - 1 else inner_args
+            kinds += [kind for kind in whole_run_kinds(inner, given, root, depth + 1) if kind not in kinds]
+        return kinds
+    hook = args[0] if program in SHELLS and args else (program if program == "pre-push" else "")
+    if os.path.basename(hook) == "pre-push" and "--full" in args:
+        return ["tests", "types"]
+    return []
+
+
+def full_run_once(event):
+    """A whole test run or type check asks full_check.py may-run <kind> first; its refusal is the hook's."""
+    root = repo_root(event)
+    script = checks_script(root, "full_check.py")
+    if not script:
+        return PASS
+    kinds = []
+    for _, program, args in commands(command_of(event)):
+        kinds += [kind for kind in whole_run_kinds(program, args, root) if kind not in kinds]
+    for kind in kinds:
+        done = subprocess.run([sys.executable, script, "may-run", kind], cwd=root, capture_output=True, text=True)
+        if done.returncode == BLOCK:
+            return refuse(done.stderr.strip() or f"full-run-once: a whole {kind} run is already on record for this commit.")
+    return PASS
+
+
+DEPLOY_SENTENCE = ("deploy-needs-ask: nothing is deployed unless the builder asks for it in their own message, or the "
+                   "nightly run does it. Merge to the default branch and stop there; say in one line that the work is "
+                   "merged and not deployed.")
+DEPLOY_SCRIPT = re.compile(r"^(deploy|release|publish)")
+FASTLANE_DEPLOY_LANES = {"release", "deploy", "beta"}
+
+
+def ask_pattern(word):
+    """A whole word of the builder's message, its forms included: deploy, deploys, deployed, deploying;
+    release, released, releasing; ship, ships, shipped, shipping. Several words match as a phrase."""
+    parts = word.strip().lower().split()
+    if len(parts) > 1:
+        return re.compile(r"\b" + r"\s+".join(re.escape(part) for part in parts) + r"\b", re.IGNORECASE)
+    word = parts[0]
+    if word.endswith("e"):
+        return re.compile(rf"\b{re.escape(word[:-1])}(?:e|es|ed|ing)\b", re.IGNORECASE)
+    return re.compile(rf"\b{re.escape(word)}{re.escape(word[-1])}?(?:s|es|ed|ing)?\b", re.IGNORECASE)
+
+
+def asks_for_deploy(prompt, ask_words):
+    return any(ask_pattern(word).search(prompt) for word in ask_words if word.strip())
+
+
+def is_deploy(program, args, configured):
+    """Whether one command deploys: the project's deploy.command (program and first arguments), a package
+    script named deploy…, release… or publish…, or a deploy program's deploying form."""
+    plain = [token for token in args if not token.startswith("-")]
+    if configured:
+        own_program, own_args = configured
+        if program == own_program and args[:len(own_args[:2])] == own_args[:2]:
+            return True
+    if program in PACKAGE_RUNNERS:
+        name, _ = package_script(args)
+        return bool(name and DEPLOY_SCRIPT.match(name))
+    if program in ("fly", "flyctl"):
+        return "deploy" in plain[:3]
+    if program == "wrangler":
+        return bool({"deploy", "publish"} & set(plain[:3]))
+    if program == "vercel":
+        return "--prod" in args or plain[:1] == ["deploy"]
+    if program in ("netlify", "firebase"):
+        return plain[:1] == ["deploy"]
+    if program == "gcloud":
+        return "deploy" in plain
+    if program == "eas":
+        return plain[:1] in (["submit"], ["update"])
+    if program == "fastlane":
+        return bool(FASTLANE_DEPLOY_LANES & set(plain))
+    if program == "xcrun":
+        return plain[:1] == ["altool"] and "--upload-app" in args
+    return False
+
+
+def asks_folder(root):
+    git_dir = run(["git", "rev-parse", "--absolute-git-dir"], cwd=root).stdout.strip()
+    return os.path.join(git_dir, "coast-gate", "asks") if git_dir else None
+
+
+def deploy_needs_ask(event):
+    """UserPromptSubmit: keep the builder's latest message for this session. PreToolUse (Bash): a deploy
+    command passes only when that message asks for one."""
+    root = repo_root(event)
+    folder = asks_folder(root) if root else None
+    if not folder:
+        return PASS
+    ask_file = os.path.join(folder, re.sub(r"[^A-Za-z0-9._-]", "_", str(event.get("session_id") or "session")))
+    if event.get("hook_event_name") == "UserPromptSubmit":
+        os.makedirs(folder, exist_ok=True)
+        with open(ask_file, "w", encoding="utf-8") as handle:
+            handle.write(str(event.get("prompt") or ""))
+        return PASS
+    table = config_of(root) or {}
+    deploy = table.get("deploy") or {}
+    own = (deploy.get("command") or "").strip()
+    configured = program_and_args(words(own)) if own else None
+    for segment, program, args in commands(command_of(event)):
+        if not is_deploy(program, args, configured):
+            continue
+        try:
+            with open(ask_file, encoding="utf-8") as handle:
+                prompt = handle.read()
+        except OSError:
+            prompt = None
+        if prompt is not None and asks_for_deploy(prompt, deploy.get("ask_words") or []):
+            return PASS
+        return refuse(f"`{segment.strip()}` — {DEPLOY_SENTENCE}")
+    return PASS
+
+
 def number_labels(checks):
     """(current label, every label ever used) from vocabulary.json in the checks folder; defaults when it is missing."""
     try:
@@ -938,7 +1200,10 @@ def rules_at_start(event):
         lines.append(f"rules {number_labels(checks)[0]}: unknown (no check_rules.py beside this hook or in the checks dir the layout names)")
     lines.append(ratchet_line(root))
     lines.append("session hooks that will refuse: edits to governing files, chained cd, infrastructure commands, "
-                 "--no-verify, force pushes, a red scan at commit, and ending a turn with unpushed commits.")
+                 "--no-verify, force pushes, a red scan at commit, ending a turn with unpushed commits, ending a turn "
+                 "while format, lint, types or the related tests fail on what the agent changed, a second whole test "
+                 "run or whole type check on commits that already had one, and a deploy the builder's own message "
+                 "did not ask for.")
     table = config_of(root)
     off = ((table or {}).get("session_hooks") or {}).get("off") or []
     if off:
@@ -957,6 +1222,9 @@ HOOKS = {
     "scan-on-edit": scan_on_edit,
     "unpushed-at-stop": unpushed_at_stop,
     "rules-at-start": rules_at_start,
+    "own-checks-at-stop": own_checks_at_stop,
+    "full-run-once": full_run_once,
+    "deploy-needs-ask": deploy_needs_ask,
 }
 
 

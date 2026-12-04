@@ -181,6 +181,18 @@
             "command": "python3 \"${CLAUDE_PROJECT_DIR}/{session_hook}\" scan-at-commit",
             "statusMessage": "rules: scan-at-commit (scanning the staged diff)",
             "timeout": 300
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/{session_hook}\" full-run-once",
+            "statusMessage": "rules: full-run-once",
+            "timeout": 60
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/{session_hook}\" deploy-needs-ask",
+            "statusMessage": "rules: deploy-needs-ask",
+            "timeout": 30
           }
         ]
       }
@@ -196,6 +208,17 @@
             "timeout": 300
           }
         ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/{session_hook}\" own-checks-at-stop",
+            "statusMessage": "rules: own-checks-at-stop (noting the changed file)",
+            "timeout": 30
+          }
+        ]
       }
     ],
     "Stop": [
@@ -205,6 +228,36 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PROJECT_DIR}/{session_hook}\" unpushed-at-stop",
             "statusMessage": "rules: unpushed-at-stop",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/{session_hook}\" own-checks-at-stop",
+            "statusMessage": "rules: own-checks-at-stop (format, lint, types and the related tests on what changed)",
+            "timeout": 900
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/{session_hook}\" own-checks-at-stop",
+            "statusMessage": "rules: own-checks-at-stop (format, lint, types and the related tests on what changed)",
+            "timeout": 900
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/{session_hook}\" deploy-needs-ask",
+            "statusMessage": "rules: deploy-needs-ask (noting the message)",
             "timeout": 30
           }
         ]

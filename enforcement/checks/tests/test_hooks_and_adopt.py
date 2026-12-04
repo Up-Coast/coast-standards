@@ -687,6 +687,193 @@ class AdoptTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("gate: tests SKIPPED — no test file imports what changed", out)
 
+    # ------------------------------------------------------------ the team model: --own, --full, after-merge
+
+    # `npx` and `npm` stand-ins: eslint fails while STUB_LINT_FAIL is set, a test run while STUB_TEST_FAIL is.
+    WEB_STUB = ("case \"$*\" in\n"
+                "  *eslint*) if [ -n \"${STUB_LINT_FAIL:-}\" ]; then echo 'src/one.ts'; echo '  1:1  error  stubbed  no-x'; exit 1; fi ;;\n"
+                "  *vitest*|test*) if [ -n \"${STUB_TEST_FAIL:-}\" ]; then printf ' FAIL  tests/a.test.ts > a name\\n'; exit 1; fi ;;\n"
+                "esac\nexit 0\n")
+
+    def _web_stubs(self):
+        stub_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, stub_dir, True)
+        record = os.path.join(stub_dir, "calls.txt")
+        for name in ("npx", "npm"):
+            with open(os.path.join(stub_dir, name), "w", encoding="utf-8") as handle:
+                handle.write("#!/bin/sh\necho \"" + name + " $@\" >> " + json.dumps(record) + "\n" + self.WEB_STUB)
+            os.chmod(os.path.join(stub_dir, name), 0o755)
+        own_tmp = tempfile.mkdtemp()   # the machine lock and the hook's scratch files stay in the test's own folder
+        self.addCleanup(shutil.rmtree, own_tmp, True)
+        return {"PATH": stub_dir + os.pathsep + os.environ.get("PATH", ""), "TMPDIR": own_tmp}, record
+
+    def _web_project(self):
+        return self._scoped_project("web", {
+            "package.json": json.dumps({"name": "site", "scripts": {"test": "vitest"}}),
+            "tsconfig.json": json.dumps({"compilerOptions": {"strict": True}}),
+            "src/one.ts": "export const one = 1;\n",
+            "src/two.ts": "export const two = 2;\n",
+            "tests/a.test.ts": "import { one } from '../src/one';\n",
+            "tests/one.test.ts": "import { one } from '../src/one';\n",
+        }, {"src/one.ts": "export const one = 11;\n"})
+
+    def _listing(self, *paths):
+        handle, path = tempfile.mkstemp()
+        self.addCleanup(os.remove, path)
+        with os.fdopen(handle, "w", encoding="utf-8") as listing:
+            listing.write("".join(p + "\n" for p in paths))
+        return path
+
+    def _set_config(self, **sections):
+        config = json.loads(self.project.read(".coast/config.json"))
+        config.update(sections)
+        self.project.write(".coast/config.json", json.dumps(config))
+
+    def test_own_mode_runs_every_piece_on_the_listed_files_and_times_each(self):
+        self._web_project()
+        gate = os.path.join(self.project.path, ".git", "coast-gate")
+        for earlier in ("failed-tests", "last-push.log"):   # left by the setup's own pushes and checks
+            if os.path.exists(os.path.join(gate, earlier)):
+                os.remove(os.path.join(gate, earlier))
+        overrides, record = self._web_stubs()
+        listing = self._listing("src/one.ts", "src/gone.ts")
+        code, out = self.project.hook("pre-push", "--own", listing,
+                                      env=clean_env(STUB_LINT_FAIL="1", STUB_TEST_FAIL="1", **overrides))
+        self.assertEqual(code, 1, out)
+        for piece, result in (("format", "ok"), ("lint", "failed"), ("types", "ok"), ("tests", "failed")):
+            self.assertRegex(out, rf"(?m)^gate-time {piece} \d+ {result}$")
+            self.assertEqual(len(re.findall(rf"(?m)^gate-time {piece} ", out)), 1, f"one line for {piece}")
+        self.assertEqual(self._calls(record), [
+            "npx --no-install prettier --check src/one.ts",
+            "npx --no-install eslint --max-warnings 0 src/one.ts",
+            "npx --no-install tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/coast/own.tsbuildinfo",
+            "npx --no-install vitest run --passWithNoTests tests/one.test.ts"])
+        for absent in ("rules-scan", "jscpd", "REFUSED", "another push"):
+            self.assertNotIn(absent, out)
+        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".git", "coast-gate", "failed-tests")),
+                         "the finish-time check leaves the push's retry record alone")
+        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".git", "coast-gate", "last-push.log")),
+                         "nor does it write the push's log")
+
+    def test_own_mode_skips_the_pieces_the_config_switches_off(self):
+        self._web_project()
+        self._set_config(own_checks={"off": ["types", "tests"], "seconds": 600})
+        overrides, record = self._web_stubs()
+        code, out = self.project.hook("pre-push", "--own", self._listing("src/one.ts"), env=clean_env(**overrides))
+        self.assertEqual(code, 0, out)
+        self.assertIn("gate: types OFF (config)", out)
+        self.assertIn("gate: tests OFF (config)", out)
+        self.assertRegex(out, r"(?m)^gate-time tests 0 skipped$")
+        self.assertRegex(out, r"(?m)^gate-time lint \d+ ok$")
+        self.assertEqual(len(self._calls(record)), 2, "format and lint only")
+        self.assertIn("gate: own checks green", out)
+
+    def test_own_mode_on_a_swift_package_builds_and_runs_the_dependent_test_targets(self):
+        overrides, record = self._stub_tools()
+        self.project.adopt()
+        self.project.commit("adopt")
+        code, out = self.project.hook("pre-push", "--own", self._listing("Sources/App/One.swift"), env=clean_env(**overrides))
+        self.assertEqual(code, 0, out)
+        for piece in ("format", "lint", "types", "tests"):
+            self.assertRegex(out, rf"(?m)^gate-time {piece} \d+ ok$")
+        calls = self._calls(record)
+        self.assertIn("swift build", calls, "incremental, errors only")
+        self.assertIn("swift test --filter ^(AppTests)\\.", calls)
+        self.assertFalse(any("-warnings-as-errors" in call for call in calls))
+
+    def test_an_after_merge_push_leaves_build_and_tests_and_runs_own_checks(self):
+        base, tip = self._web_project()
+        self._set_config(full_checks={"where": "after-merge"})
+        overrides, record = self._web_stubs()
+        code, out = self.project.hook("pre-push", "--seat", "build,tests,own-checks", stdin=self._push_refs(base, tip),
+                                      env=clean_env(**overrides))
+        self.assertEqual(code, 0, out)
+        self.assertIn("gate: build — runs after the merge (full_checks.where)", out)
+        self.assertIn("gate: tests — runs after the merge (full_checks.where)", out)
+        self.assertIn("gate: own-checks (", out)
+        self.assertIn("own-checks: format, lint, types and the related tests pass on 1 file(s)", out)
+        calls = self._calls(record)
+        self.assertNotIn("npx --no-install tsc --noEmit", calls, "the build seat's whole type check did not run")
+        self.assertIn("npx --no-install vitest run --passWithNoTests tests/one.test.ts", calls,
+                      "the test file named after the changed file, not every test that imports it")
+        # The same content again: proven, nothing runs.
+        before = len(calls)
+        code, out = self.project.hook("pre-push", "--seat", "own-checks", stdin=self._push_refs(base, tip), env=clean_env(**overrides))
+        self.assertEqual(code, 0, out)
+        self.assertIn("own-checks: already proven at finish time (1 file(s))", out)
+        self.assertEqual(len(self._calls(record)), before)
+
+    def test_an_after_merge_push_is_refused_when_its_own_checks_fail(self):
+        base, tip = self._web_project()
+        self._set_config(full_checks={"where": "after-merge"})
+        overrides, _ = self._web_stubs()
+        code, out = self.project.hook("pre-push", "--seat", "own-checks", stdin=self._push_refs(base, tip),
+                                      env=clean_env(STUB_LINT_FAIL="1", **overrides))
+        self.assertEqual(code, 1, out)
+        self.assertIn(":0:lint: the lint piece failed on what this push changed", out)
+        self.assertIn("gate: REFUSED. What failed:", out)
+
+    def test_a_push_under_the_default_setting_is_unchanged(self):
+        base, tip = self._web_project()
+        overrides, record = self._web_stubs()
+        code, out = self.project.hook("pre-push", "--seat", "build,own-checks", stdin=self._push_refs(base, tip),
+                                      env=clean_env(**overrides))
+        self.assertEqual(code, 0, out)
+        self.assertIn("gate: typecheck (tsc --noEmit, warnings-as-errors)", out)
+        self.assertNotIn("own-checks", out)
+        self.assertNotIn("runs after the merge", out)
+        self.assertNotIn("gate-time", out)
+        self.assertEqual(self._calls(record), ["npx --no-install tsc --noEmit"])
+
+    def test_full_runs_every_seat_after_a_failure_and_reports_times_and_failed_tests(self):
+        self._web_project()
+        overrides, record = self._web_stubs()
+        code, out = self.project.hook("pre-push", "--full", "--seat", "build,tests,lint,format,rules-scan",
+                                      env=clean_env(STUB_LINT_FAIL="1", STUB_TEST_FAIL="1", **overrides))
+        self.assertEqual(code, 1, out)
+        self.assertIn("gate: scope all", out)
+        for seat, result in (("build", "ok"), ("tests", "failed"), ("lint", "failed"), ("format", "ok"),
+                             ("rules-scan", "(ok|failed)")):
+            self.assertRegex(out, rf"(?m)^gate-time {seat} \d+ {result}$")
+            self.assertEqual(len(re.findall(rf"(?m)^gate-time {seat} ", out)), 1, f"one line for {seat}")
+        self.assertRegex(out, r"(?m)^gate-failed-test tests/a\.test\.ts$")
+        calls = self._calls(record)
+        for whole in ("npx --no-install tsc --noEmit", "npm test --silent", "npx --no-install eslint . --max-warnings 0",
+                      "npx --no-install prettier --check ."):
+            self.assertIn(whole, calls)
+        self.assertLess(calls.index("npx --no-install eslint . --max-warnings 0"), calls.index("npm test --silent"),
+                        "the tests still run last")
+        self.assertNotIn("another push", out)
+        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".git", "coast-gate", "failed-tests")))
+
+    def test_full_since_a_commit_narrows_lint_and_tests_and_keeps_the_build_whole(self):
+        base, _ = self._web_project()
+        overrides, record = self._web_stubs()
+        retry = self._listing("tests/a.test.ts")
+        code, out = self.project.hook("pre-push", "--full", "--since", base, "--retry-tests", retry,
+                                      "--seat", "build,tests,lint", env=clean_env(**overrides))
+        self.assertEqual(code, 0, out)
+        self.assertIn("gate: scope files", out)
+        calls = self._calls(record)
+        self.assertIn("npx --no-install tsc --noEmit", calls, "the type check stays whole")
+        self.assertIn("npx --no-install eslint --max-warnings 0 src/one.ts tests/a.test.ts", calls)
+        self.assertIn("npx --no-install vitest related --run --passWithNoTests src/one.ts tests/a.test.ts", calls)
+        self.assertFalse(any("src/two.ts" in call for call in calls))
+        # A re-run of the same commit: the tests run what failed, everything else reads the whole tree.
+        code, out = self.project.hook("pre-push", "--full", "--since", "HEAD", "--retry-tests", retry,
+                                      "--seat", "tests,lint", env=clean_env(**overrides))
+        self.assertEqual(code, 0, out)
+        calls = self._calls(record)
+        self.assertEqual(calls[-2:], ["npx --no-install eslint . --max-warnings 0",
+                                      "npx --no-install vitest related --run --passWithNoTests tests/a.test.ts"])
+
+    def test_failures_mode_prints_a_logs_failure_lines(self):
+        self.project.adopt()
+        log = self._listing("gate: tests", " FAIL  tests/a.test.ts > a name", "ok line", "src/a.ts(1,1): error TS2304: x")
+        code, out = self.project.hook("pre-push", "--failures", log)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines(), [" FAIL  tests/a.test.ts > a name", "src/a.ts(1,1): error TS2304: x"])
+
     def _stub_tools(self):
         """A `swift` and a `swift-format` on PATH that print STUB_WARNINGS / STUB_FINDINGS distinct
         finding lines and record their arguments; returns (env overrides, the calls file)."""

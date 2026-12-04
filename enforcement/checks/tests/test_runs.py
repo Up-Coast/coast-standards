@@ -142,6 +142,17 @@ class ReportTest(unittest.TestCase):
         self.assertRegex(text, r"tests\s+2")
         self.assertRegex(text, r"self-hosted\s+0\.6")
 
+    def test_the_report_warns_when_xcode_cloud_is_on_pace_past_its_free_hours(self):
+        today = datetime.date(2026, 11, 10)
+        rows = [{"kind": "after-merge", "date": "2026-11-0%dT02:00:00Z" % day, "runner": "xcode-cloud",
+                 "seconds": {"tests": 3 * 3600}, "first_try": True} for day in (1, 5, 9)]
+        numbers = runs.summary(rows, today=today)
+        self.assertEqual(numbers["on_pace"]["xcode-cloud"], {"hours": 27.0, "allowance": 25})
+        text = runs.report_text(numbers)
+        self.assertIn("on pace for 27.0 by the month's end, of 25 free; OVER the free hours at this pace", text)
+        under = runs.summary(rows[:1], today=today)
+        self.assertNotIn("OVER", runs.report_text(under))
+
     def test_report_last_counts_only_the_newest_runs(self):
         numbers = json.loads(self.report("--json", "--last", "2"))
         self.assertEqual(numbers["runs"], 2)

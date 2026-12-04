@@ -1,0 +1,378 @@
+"""Tests for own_checks.py: the finish-time check and the push seat that trusts it.
+
+Every run goes through a real subprocess in a throwaway git repository. The checks themselves
+(``pre-push --own``) are replaced by a stub through ``COAST_OWN_COMMAND``: it records each call
+with the files it was handed, prints the hook's ``gate-time`` lines, and fails while a marker file
+exists. The machine lock lives in the test's own temp folder (TMPDIR), so no other run on the
+machine is touched. The hook's own ``--own`` mode is tested in test_hooks_and_adopt.py.
+
+Run from the repo root:  python3 -m unittest discover -s enforcement/checks/tests
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+CHECKS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OWN_CHECKS = os.path.join(CHECKS_DIR, "own_checks.py")
+GIT_REDIRECT_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+                          "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_NAMESPACE", "COAST_PLATFORM",
+                          "COAST_OWN_COMMAND")
+
+STUB = """#!/bin/sh
+# A stand-in for `sh pre-push --own <listing>`.
+printf 'start %s %s\\n' "$(date +%s)" "$(tr '\\n' ' ' < "$2")" >> "$STUB_CALLS"
+echo $$ > "$STUB_CALLS.pid"
+if [ -n "${STUB_SLEEP:-}" ]; then sleep "$STUB_SLEEP"; fi
+printf 'end %s\\n' "$(date +%s)" >> "$STUB_CALLS"
+echo "gate-time format 0 ok"
+if [ -f "$STUB_FAIL" ]; then
+  echo "gate: lint (1 changed file(s))"
+  echo "FAIL lint src/a.ts:1:no-unused-vars: 'x' is never used"
+  echo "gate: lint (1 changed file(s)) failed" >&2
+  echo "gate-time lint 2 failed"
+  echo "gate-time types 3 ok"
+  echo "gate-time tests 1 ok"
+  exit 1
+fi
+echo "gate-time lint 0 ok"
+echo "gate-time types 3 ok"
+echo "gate-time tests 1 ok"
+exit 0
+"""
+
+
+def git(cwd, *args):
+    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, env=base_env())
+    if done.returncode != 0:
+        raise RuntimeError(f"git {args} failed:\n{done.stderr}")
+    return done.stdout.strip()
+
+
+def base_env():
+    env = {key: value for key, value in os.environ.items() if key not in GIT_REDIRECT_VARIABLES}
+    env.update(GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@x", GIT_COMMITTER_NAME="T", GIT_COMMITTER_EMAIL="t@x")
+    return env
+
+
+class Project:
+    """A throwaway web-shaped repository with a stub battery and a temp folder of its own."""
+
+    def __init__(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = os.path.realpath(os.path.join(self.dir.name, "work"))
+        self.tmp = os.path.join(self.dir.name, "tmp")
+        os.makedirs(self.path)
+        os.makedirs(self.tmp)
+        git(self.path, "init", "-q", "-b", "main")
+        self.write(".coast/platform", "web\n")
+        self.write("src/a.ts", "export const a = 1;\n")
+        self.write("src/b.ts", "export const b = 2;\n")
+        self.write("docs/notes.md", "notes\n")
+        git(self.path, "add", "-A")
+        git(self.path, "commit", "-q", "-m", "start")
+        self.stub = os.path.join(self.dir.name, "stub-battery")
+        with open(self.stub, "w", encoding="utf-8") as handle:
+            handle.write(STUB)
+        os.chmod(self.stub, 0o755)
+        self.calls = os.path.join(self.dir.name, "calls.txt")
+        self.fail_marker = os.path.join(self.dir.name, "fail")
+        self.git_dir = os.path.join(self.path, ".git")
+
+    def write(self, relative, content):
+        full = os.path.join(self.path, relative)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        return full
+
+    def env(self, **extra):
+        env = base_env()
+        env.update(COAST_OWN_COMMAND=self.stub, STUB_CALLS=self.calls, STUB_FAIL=self.fail_marker, TMPDIR=self.tmp)
+        env.update(extra)
+        return env
+
+    def failing(self, on=True):
+        if on:
+            open(self.fail_marker, "w").close()
+        elif os.path.exists(self.fail_marker):
+            os.remove(self.fail_marker)
+
+    def own(self, *args, event=None, **extra):
+        return subprocess.run([sys.executable, OWN_CHECKS, *args], cwd=self.path, capture_output=True, text=True,
+                              input=json.dumps(event) if event is not None else "", env=self.env(**extra))
+
+    def event(self, name, session="s1", agent=None, **fields):
+        event = {"session_id": session, "transcript_path": "/dev/null", "cwd": self.path, "hook_event_name": name}
+        if agent:
+            event.update(agent_id=agent, agent_type="general-purpose")
+        event.update(fields)
+        return event
+
+    def touch(self, relative, session="s1", agent=None):
+        event = self.event("PostToolUse", session, agent, tool_name="Edit",
+                           tool_input={"file_path": os.path.join(self.path, relative)})
+        return self.own("--touched", event=event)
+
+    def stop(self, session="s1", agent=None, active=False, **extra):
+        name = "SubagentStop" if agent else "Stop"
+        return self.own("--stop", event=self.event(name, session, agent, stop_hook_active=active,
+                                                    last_assistant_message="done"), **extra)
+
+    def call_count(self):
+        if not os.path.exists(self.calls):
+            return 0
+        with open(self.calls, encoding="utf-8") as handle:
+            return sum(1 for line in handle if line.startswith("start "))
+
+    def last_files(self):
+        with open(self.calls, encoding="utf-8") as handle:
+            starts = [line.split()[2:] for line in handle if line.startswith("start ")]
+        return starts[-1]
+
+    def log(self):
+        with open(os.path.join(self.git_dir, "coast-gate", "own-checks.jsonl"), encoding="utf-8") as handle:
+            return [json.loads(line) for line in handle if line.strip()]
+
+    def cleanup(self):
+        self.dir.cleanup()
+
+
+class OwnChecksCase(unittest.TestCase):
+    def setUp(self):
+        self.project = Project()
+        self.addCleanup(self.project.cleanup)
+
+
+class Touched(OwnChecksCase):
+    def test_touched_files_are_recorded_per_session_and_per_agent(self):
+        p = self.project
+        self.assertEqual(p.touch("src/a.ts").returncode, 0)
+        p.touch("src/a.ts")   # once only
+        p.touch("src/b.ts", agent="agent-7")
+        p.touch("src/b.ts", session="s2")
+        own = os.path.join(p.git_dir, "coast-gate", "own")
+        with open(os.path.join(own, "s1.touched"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read().splitlines(), ["src/a.ts"])
+        with open(os.path.join(own, "s1.agent-7.touched"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read().splitlines(), ["src/b.ts"])
+        with open(os.path.join(own, "s2.touched"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read().splitlines(), ["src/b.ts"])
+
+    def test_a_path_outside_the_repository_is_not_recorded(self):
+        p = self.project
+        outside = os.path.join(p.dir.name, "elsewhere.ts")
+        event = p.event("PostToolUse", tool_name="Write", tool_input={"file_path": outside})
+        self.assertEqual(p.own("--touched", event=event).returncode, 0)
+        self.assertFalse(os.path.exists(os.path.join(p.git_dir, "coast-gate", "own", "s1.touched")))
+
+
+class Stop(OwnChecksCase):
+    def test_nothing_touched_passes_without_running(self):
+        result = self.project.stop()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.project.call_count(), 0)
+
+    def test_documents_alone_pass_without_running(self):
+        self.project.touch("docs/notes.md")
+        result = self.project.stop()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.project.call_count(), 0)
+
+    def test_a_failing_piece_refuses_with_its_lines_and_an_unchanged_retry_is_not_run_again(self):
+        p = self.project
+        p.touch("src/a.ts")
+        p.touch("docs/notes.md")
+        p.failing()
+        result = p.stop()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("own-checks-at-stop: lint failed (2 s)", result.stderr)
+        self.assertIn("FAIL lint src/a.ts:1:no-unused-vars", result.stderr)
+        self.assertTrue(result.stderr.rstrip().endswith(
+            "own-checks-at-stop: fix these, or say plainly which you could not fix and why, then finish."))
+        self.assertLessEqual(len(result.stderr.strip().splitlines()), 60)
+        self.assertEqual(p.last_files(), ["src/a.ts"], "only code is handed to the checks")
+        # The same content again: refused with the stored lines, the checks not run a second time.
+        again = p.stop()
+        self.assertEqual(again.returncode, 2)
+        self.assertIn("not run again", again.stderr)
+        self.assertIn("FAIL lint src/a.ts:1:no-unused-vars", again.stderr)
+        self.assertEqual(p.call_count(), 1)
+        self.assertEqual([entry["result"] for entry in p.log()], ["fail", "cached-fail"])
+        self.assertEqual(p.log()[0]["failed"], ["lint"])
+        self.assertEqual(p.log()[0]["seconds"], {"format": 0, "lint": 2, "types": 3, "tests": 1})
+
+    def test_a_fix_passes_and_is_then_cached(self):
+        p = self.project
+        p.touch("src/a.ts")
+        p.failing()
+        self.assertEqual(p.stop().returncode, 2)
+        p.write("src/a.ts", "export const a = 11;\n")
+        p.failing(False)
+        result = p.stop()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(p.call_count(), 2)
+        self.assertEqual(p.stop().returncode, 0)
+        self.assertEqual(p.call_count(), 2, "an unchanged pass is not run again")
+        self.assertEqual([entry["result"] for entry in p.log()], ["fail", "pass", "cached-pass"])
+        import hashlib
+        with open(os.path.join(p.path, "src/a.ts"), "rb") as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()
+        with open(os.path.join(p.git_dir, "coast-gate", "own", "passed.json"), encoding="utf-8") as handle:
+            self.assertIn(digest, json.load(handle))
+
+    def test_stop_hook_active_still_refuses(self):
+        p = self.project
+        p.touch("src/a.ts")
+        p.failing()
+        self.assertEqual(p.stop(active=True).returncode, 2)
+
+    def test_a_deleted_file_is_not_checked(self):
+        p = self.project
+        p.touch("src/b.ts")
+        os.remove(os.path.join(p.path, "src/b.ts"))
+        self.assertEqual(p.stop().returncode, 0)
+        self.assertEqual(p.call_count(), 0)
+
+    def test_a_subagent_is_held_to_its_own_files_and_the_session_to_all(self):
+        p = self.project
+        p.touch("src/a.ts")
+        p.touch("src/b.ts", agent="agent-7")
+        self.assertEqual(p.stop(agent="agent-7").returncode, 0)
+        self.assertEqual(p.last_files(), ["src/b.ts"])
+        self.assertEqual(p.stop().returncode, 0)
+        self.assertEqual(sorted(p.last_files()), ["src/a.ts", "src/b.ts"])
+
+    def test_past_the_time_limit_the_run_is_killed_and_not_judged(self):
+        p = self.project
+        p.write(".coast/config.json", json.dumps({"own_checks": {"seconds": 2}}))
+        p.touch("src/a.ts")
+        started = time.time()
+        result = p.stop(STUB_SLEEP="60")
+        self.assertLess(time.time() - started, 20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("own-checks-at-stop: NOT JUDGED — the checks did not finish in 2 s", result.stdout)
+        with open(p.calls + ".pid", encoding="utf-8") as handle:
+            pid = int(handle.read())
+        time.sleep(0.5)
+        with self.assertRaises(ProcessLookupError, msg="the stub's process is gone"):
+            os.kill(pid, 0)
+        self.assertEqual(p.log()[-1]["result"], "not-judged")
+
+
+class MachineLock(OwnChecksCase):
+    def test_two_runs_take_turns(self):
+        p = self.project
+        p.touch("src/a.ts", session="one")
+        p.touch("src/b.ts", session="two")
+        results = {}
+
+        def stop(session):
+            results[session] = p.stop(session=session, STUB_SLEEP="2")
+
+        threads = [threading.Thread(target=stop, args=(name,)) for name in ("one", "two")]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual([results[name].returncode for name in ("one", "two")], [0, 0])
+        with open(p.calls, encoding="utf-8") as handle:
+            events = [line.split()[:2] for line in handle if line.strip()]
+        self.assertEqual([kind for kind, _ in events], ["start", "end", "start", "end"], "never two runs at once")
+        self.assertGreaterEqual(int(events[2][1]), int(events[1][1]))
+
+    def test_a_lock_left_by_a_dead_process_is_broken(self):
+        p = self.project
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        lock = os.path.join(p.tmp, "coast-heavy.lock")
+        os.makedirs(lock)
+        with open(os.path.join(lock, "pid"), "w", encoding="utf-8") as handle:
+            handle.write(str(dead.pid))
+        p.touch("src/a.ts")
+        started = time.time()
+        self.assertEqual(p.stop().returncode, 0)
+        self.assertLess(time.time() - started, 10)
+        self.assertEqual(p.call_count(), 1)
+        self.assertFalse(os.path.exists(lock), "released after the run")
+
+    def test_a_live_lock_is_waited_on_until_the_time_limit(self):
+        p = self.project
+        p.write(".coast/config.json", json.dumps({"own_checks": {"seconds": 2}}))
+        lock = os.path.join(p.tmp, "coast-heavy.lock")
+        os.makedirs(lock)
+        with open(os.path.join(lock, "pid"), "w", encoding="utf-8") as handle:
+            handle.write(str(os.getpid()))   # this test process: alive
+        p.touch("src/a.ts")
+        result = p.stop()
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("NOT JUDGED", result.stdout)
+        self.assertEqual(p.call_count(), 0)
+
+
+class Range(OwnChecksCase):
+    def test_proven_content_passes_at_once_and_unproven_content_runs(self):
+        p = self.project
+        base = git(p.path, "rev-parse", "HEAD")
+        p.write("src/a.ts", "export const a = 3;\n")
+        p.touch("src/a.ts")
+        self.assertEqual(p.stop().returncode, 0)   # proven at finish time
+        git(p.path, "add", "-A")
+        git(p.path, "commit", "-q", "-m", "a")
+        tip = git(p.path, "rev-parse", "HEAD")
+        result = p.own("--range", base, tip)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("own-checks: already proven at finish time (1 file(s))", result.stdout)
+        self.assertEqual(p.call_count(), 1)
+        # A file no finish-time check saw: the seat runs the checks on the range's files.
+        p.write("src/b.ts", "export const b = 4;\n")
+        git(p.path, "add", "-A")
+        git(p.path, "commit", "-q", "-m", "b")
+        later = git(p.path, "rev-parse", "HEAD")
+        result = p.own("--range", base, later)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(p.call_count(), 2)
+        self.assertEqual(sorted(p.last_files()), ["src/a.ts", "src/b.ts"])
+        # Now both are proven.
+        self.assertIn("already proven", p.own("--range", base, later).stdout)
+        # A failure refuses the push in FAIL lines.
+        p.write("src/b.ts", "export const b = 5;\n")
+        git(p.path, "add", "-A")
+        git(p.path, "commit", "-q", "-m", "b again")
+        p.failing()
+        result = p.own("--range", later, git(p.path, "rev-parse", "HEAD"))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(":0:lint: the lint piece failed on what this push changed", result.stderr)
+        self.assertIn("FAIL own-checks", result.stderr)
+
+    def test_a_range_of_documents_runs_nothing(self):
+        p = self.project
+        base = git(p.path, "rev-parse", "HEAD")
+        p.write("docs/notes.md", "more\n")
+        git(p.path, "add", "-A")
+        git(p.path, "commit", "-q", "-m", "notes")
+        result = p.own("--range", base, git(p.path, "rev-parse", "HEAD"))
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("no code file changed", result.stdout)
+        self.assertEqual(p.call_count(), 0)
+
+
+class Status(OwnChecksCase):
+    def test_status_names_the_last_result(self):
+        p = self.project
+        self.assertIn("no finish-time check has run", p.own("--status").stdout)
+        p.touch("src/a.ts")
+        p.failing()
+        p.stop()
+        out = p.own("--status").stdout
+        self.assertIn("own-checks: fail on 1 file(s)", out)
+        self.assertIn("failed: lint", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

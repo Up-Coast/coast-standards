@@ -30,6 +30,7 @@ lives here once.
 from __future__ import annotations
 
 import argparse
+import calendar
 import datetime
 import json
 import os
@@ -342,9 +343,20 @@ def checks_ran(record):
     return bool(record.get("seconds")) or bool(record.get("failed"))
 
 
-def summary(all_records, last=10, kind=None, month=None):
+ALLOWANCE_HOURS = {"xcode-cloud": 25}
+"""The free hours a month of a runner that has a fixed allowance."""
+
+
+def pace(hours_so_far, today):
+    """Hours at the end of the month if the rest of it goes like the days so far."""
+    days = calendar.monthrange(today.year, today.month)[1]
+    return round(hours_so_far * days / today.day, 1)
+
+
+def summary(all_records, last=10, kind=None, month=None, today=None):
     """The numbers the report prints, as a dict."""
-    month = month or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m")
+    today = today or datetime.datetime.now(datetime.timezone.utc).date()
+    month = month or today.strftime("%Y-%m")
     of_kind = [rec for rec in all_records if checks_ran(rec) and (kind is None or rec.get("kind") == kind)]
     chosen = of_kind[:last] if last else of_kind
     first_try = sum(1 for rec in chosen if rec.get("first_try") and passed(rec))
@@ -370,6 +382,8 @@ def summary(all_records, last=10, kind=None, month=None):
         "seconds": {seat: {"median": statistics.median(values), "worst": max(values)} for seat, values in sorted(times.items())},
         "month": month,
         "hours": {runner: round(seconds / 3600, 1) for runner, seconds in sorted(hours.items())},
+        "on_pace": {runner: {"hours": pace(seconds / 3600, today), "allowance": ALLOWANCE_HOURS.get(runner)}
+                    for runner, seconds in sorted(hours.items()) if month == today.strftime("%Y-%m")},
     }
 
 
@@ -396,7 +410,17 @@ def report_text(numbers):
     lines.append(f"Hours per runner in {numbers['month']}:" + ("" if numbers["hours"] else " none"))
     if numbers["hours"]:
         width = max(len(runner) for runner in numbers["hours"])
-        lines += [f"  {runner.ljust(width)}  {hours:.1f}" for runner, hours in numbers["hours"].items()]
+        for runner, hours in numbers["hours"].items():
+            line = f"  {runner.ljust(width)}  {hours:.1f}"
+            ahead = numbers.get("on_pace", {}).get(runner)
+            if ahead:
+                line += f"  (on pace for {ahead['hours']:.1f} by the month's end"
+                if ahead["allowance"]:
+                    line += f", of {ahead['allowance']} free"
+                    if ahead["hours"] > ahead["allowance"]:
+                        line += "; OVER the free hours at this pace"
+                line += ")"
+            lines.append(line)
     return "\n".join(lines)
 
 

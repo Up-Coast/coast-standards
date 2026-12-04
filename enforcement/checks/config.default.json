@@ -40,7 +40,7 @@
     "ask_words": ["deploy", "release", "ship"]
   },
   "fixer": {
-    "command": "claude -p",
+    "command": "claude -p --permission-mode auto",
     "attempts": 2
   },
   "notify": {

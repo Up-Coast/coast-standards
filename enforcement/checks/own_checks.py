@@ -1,0 +1,559 @@
+#!/usr/bin/env python3
+"""The finish-time check: format, lint, types and the related tests on what an agent changed,
+run when the agent ends its turn, and the push seat that trusts what it already proved.
+
+    own_checks.py --stop                 the session hook's entry (Stop, SubagentStop); the event JSON on stdin
+    own_checks.py --touched              record the file an edit tool touched (PostToolUse); the event JSON on stdin
+    own_checks.py --range <base> <tip>   the push's own-checks seat (full_checks.where = after-merge)
+    own_checks.py --status               the last result in this checkout
+
+The checks themselves are the pre-push hook's ``--own`` mode (one home for each platform's
+commands); this file decides WHAT is checked and WHEN, and keeps the results.
+
+``--touched`` appends the edited file's repo-relative path to
+``<git dir>/coast-gate/own/<session_id>[.<agent_id>].touched``. Claude Code gives every hook
+``session_id``, ``transcript_path``, ``cwd`` and ``hook_event_name`` on stdin, and inside a
+subagent also ``agent_id`` and ``agent_type``; the edit tools give ``tool_input.file_path``.
+
+``--stop`` takes the files this session touched (on SubagentStop: the files this agent touched)
+that still exist and that the scanner's path classes call code (``scope.py``'s own test: not
+docs, plans, design bundles, generated files, prose, the checks or a manifest). None: exit 0.
+Their fingerprint (sha256 over the sorted paths and content hashes) is compared with this
+session's last results: the last fingerprint that passed exits 0 without running anything, the
+last one that failed exits 2 with the stored lines without running again. Otherwise the machine
+lock is taken and ``pre-push --own <listing>`` runs under ``own_checks.seconds``:
+
+* pass: exit 0, and each file's content hash joins ``passed.json`` in the git COMMON dir (shared
+  by every worktree of the repository);
+* fail: exit 2 with one line per failing piece, the failure lines and the closing sentence on
+  stderr. On Stop, exit 2 "Prevents Claude from stopping, continues the conversation" and Claude
+  receives stderr; on SubagentStop it "Prevents the subagent from stopping" (Anthropic's hooks
+  reference, https://code.claude.com/docs/en/hooks). ``stop_hook_active`` does not excuse a
+  turn: a turn the hook continued is checked again, and Claude Code ends the turn by itself
+  after 8 consecutive stop-hook blocks;
+* the time limit passed: the run's process group is killed, exit 0, and stdout says NOT JUDGED.
+  The lock wait and the run share the one limit, so the hook ends inside its own timeout (a hook
+  that reaches its timeout is cancelled and does not block).
+
+The machine lock is the directory ``<temp prefix>heavy.lock`` in the system temp folder, holding
+the holder's pid; a lock whose pid is dead is broken. It makes the type checks and test runs of
+several sessions on one machine run one at a time.
+
+``--range`` takes the files the pushed range changed that exist at its tip, filtered the same
+way. When every one's content at the tip is in ``passed.json`` the seat passes at once;
+otherwise it runs ``pre-push --own`` on them (same lock, same limit) and exits 1 on a failure.
+
+Every run appends one JSON line to ``<git common dir>/coast-gate/own-checks.jsonl``:
+``{"date", "session", "files", "result": pass|fail|cached-pass|cached-fail|not-judged, "failed", "seconds"}``.
+
+``<prefix>OWN_COMMAND`` (the layout's env prefix, ``COAST_`` by default) replaces the battery
+command ``sh <hooks dir>/pre-push`` (the tests use it). GOVERNING: agents never edit the files
+that define their own checks. Stdlib only.
+"""
+
+from __future__ import annotations
+
+import datetime
+import hashlib
+import json
+import os
+import re
+import shlex
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import layout as _layout  # noqa: E402 — the one table of the paths the layer names, beside this file
+import config as _config  # noqa: E402 — the one loader of the project's config, beside this file
+
+HOOK_ID = "own-checks-at-stop"
+CLOSING = f"{HOOK_ID}: fix these, or say plainly which you could not fix and why, then finish."
+MOST_LINES = 60
+GATE_TIME = re.compile(r"^gate-time (\S+) (\d+) (ok|failed|skipped)\s*$")
+
+
+# ---------------------------------------------------------------- where things are
+
+
+def git(root, *args):
+    done = subprocess.run(["git", "-c", "core.quotePath=false", *args], cwd=root, capture_output=True)
+    return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
+
+
+def repo_root(cwd):
+    if not cwd or not os.path.isdir(cwd):
+        return None
+    out = git(cwd, "rev-parse", "--show-toplevel")
+    return out.strip() if out and out.strip() else None
+
+
+def git_dirs(root):
+    """(this worktree's git dir, the repository's common git dir), both absolute."""
+    own = (git(root, "rev-parse", "--absolute-git-dir") or "").strip()
+    common = (git(root, "rev-parse", "--git-common-dir") or "").strip()
+    return own, os.path.normpath(os.path.join(root, common)) if common else own
+
+
+class Checkout:
+    """One checkout: its root, layout, platform, state folders and settings."""
+
+    def __init__(self, root):
+        self.root = root
+        self.layout = _layout.load(root)
+        self.git_dir, self.common_dir = git_dirs(root)
+        self.own_dir = os.path.join(self.git_dir, "coast-gate", "own")
+        self.shared_dir = os.path.join(self.common_dir, "coast-gate")
+        try:
+            table = _config.load(root)
+        except _config.ConfigError:
+            table = _config.defaults()
+        self.seconds = int((table.get("own_checks") or {}).get("seconds", 600))
+        self.platform = self._platform()
+
+    def _platform(self):
+        try:
+            with open(os.path.join(self.root, self.layout.state_file("platform")), encoding="utf-8") as handle:
+                words = handle.readline().split()
+            if words:
+                return words[0]
+        except OSError:
+            pass
+        return self.layout.env_value("PLATFORM")
+
+    def pre_push(self):
+        """The hook that holds the commands: the project's installed one, else the one beside these checks."""
+        for candidate in (os.path.join(self.root, self.layout.value("hooks_dir"), "pre-push"),
+                          os.path.join(HERE, "..", "hooks", "pre-push")):
+            if os.path.isfile(candidate):
+                return os.path.normpath(candidate)
+        return None
+
+    def battery(self):
+        override = self.layout.env_value("OWN_COMMAND")
+        if override:
+            return shlex.split(override)
+        hook = self.pre_push()
+        return ["sh", hook] if hook else None
+
+    def code_paths(self, paths):
+        """The paths the scanner's classes call code (scope.py's test), in order, once each."""
+        if not self.platform:
+            return []
+        os.chdir(self.root)
+        import check_rules  # noqa: E402 — imported here: it reads the layout of the working directory
+        import scope  # noqa: E402
+        _signatures, table = check_rules.load_tables(self.platform)
+        lists = scope.scope_lists()
+        seen, kept = set(), []
+        for path in paths:
+            if path not in seen and scope.classify(table, path, *lists) == "code":
+                seen.add(path)
+                kept.append(path)
+        return kept
+
+
+def safe_name(text):
+    return re.sub(r"[^A-Za-z0-9._-]", "_", str(text)) or "session"
+
+
+def session_key(event):
+    key = safe_name(event.get("session_id") or "session")
+    if event.get("agent_id"):
+        key += "." + safe_name(event["agent_id"])
+    return key
+
+
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def file_hash(root, path):
+    with open(os.path.join(root, path), "rb") as handle:
+        return sha256_bytes(handle.read())
+
+
+def fingerprint(hashes):
+    return sha256_bytes(json.dumps(sorted(hashes.items())).encode("utf-8"))
+
+
+def read_json(path, default):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return default
+
+
+def write_json(path, value):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    temporary = f"{path}.{os.getpid()}.tmp"
+    with open(temporary, "w", encoding="utf-8") as handle:
+        json.dump(value, handle, indent=1)
+    os.replace(temporary, path)
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
+
+
+# ---------------------------------------------------------------- the machine lock
+
+
+def lock_path(checkout):
+    return os.path.join(tempfile.gettempdir(), checkout.layout["temp_prefix"] + "heavy.lock")
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def holder(path):
+    try:
+        with open(os.path.join(path, "pid"), encoding="utf-8") as handle:
+            return int(handle.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def break_lock(path):
+    import shutil
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def take_lock(path, deadline):
+    """True once this process holds the lock; False when the deadline passes first."""
+    while True:
+        try:
+            os.mkdir(path)
+        except FileExistsError:
+            pid = holder(path)
+            if pid is not None and not alive(pid):
+                break_lock(path)
+                continue
+            if pid is None:
+                try:
+                    if time.time() - os.stat(path).st_mtime > 30:   # a holder that died before it wrote its pid
+                        break_lock(path)
+                        continue
+                except OSError:
+                    continue
+            if time.time() >= deadline:
+                return False
+            time.sleep(0.5)
+            continue
+        with open(os.path.join(path, "pid"), "w", encoding="utf-8") as handle:
+            handle.write(str(os.getpid()))
+        return True
+
+
+def release_lock(path):
+    if holder(path) == os.getpid():
+        break_lock(path)
+
+
+# ---------------------------------------------------------------- one run of the checks
+
+
+class Result:
+    def __init__(self, kind, failed=(), seconds=None, lines=(), log=None):
+        self.kind, self.failed, self.seconds = kind, list(failed), dict(seconds or {})
+        self.lines, self.log = list(lines), log
+
+
+def kill_group(process):
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            return
+        try:
+            process.wait(timeout=1)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def failure_lines(checkout, log, failed):
+    """The lines a refused push would print for this log; when they name nothing, the output of
+    the failing pieces themselves (a linter's own lines rarely carry a FAIL word)."""
+    hook = checkout.pre_push()
+    found = []
+    if hook:
+        done = subprocess.run(["sh", hook, "--failures", log, str(MOST_LINES)], capture_output=True, text=True)
+        found = [line for line in done.stdout.splitlines() if line.strip() and not line.startswith("gate:")]
+    if found:
+        return found
+    try:
+        with open(log, encoding="utf-8", errors="replace") as handle:
+            text = handle.read().splitlines()
+    except OSError:
+        return []
+    section, keep = [], False
+    for line in text:
+        if line.startswith("gate: "):
+            keep = any(line.startswith(f"gate: {piece}") for piece in failed) and not line.endswith(" failed")
+            continue
+        if keep and line.strip() and not GATE_TIME.match(line):
+            section.append(line)
+    return section[-MOST_LINES:]
+
+
+def run_checks(checkout, key, files):
+    """pre-push --own on the files, under the lock and the time limit."""
+    command = checkout.battery()
+    if command is None:
+        return Result("not-judged", lines=[f"{HOOK_ID}: NOT JUDGED — no pre-push hook was found to run the checks"])
+    os.makedirs(checkout.own_dir, exist_ok=True)
+    listing = os.path.join(checkout.own_dir, f"{key}.listing")
+    log = os.path.join(checkout.own_dir, f"{key}.log")
+    with open(listing, "w", encoding="utf-8") as handle:
+        handle.write("".join(path + "\n" for path in files))
+    deadline = time.time() + checkout.seconds
+    lock = lock_path(checkout)
+    if not take_lock(lock, deadline):
+        return Result("not-judged", lines=[f"{HOOK_ID}: NOT JUDGED — another run held the machine lock ({lock}) "
+                                           f"for the whole {checkout.seconds} s"])
+    try:
+        with open(log, "w", encoding="utf-8") as output:
+            process = subprocess.Popen(command + ["--own", listing], cwd=checkout.root, stdin=subprocess.DEVNULL,
+                                       stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+            try:
+                status = process.wait(timeout=max(1.0, deadline - time.time()))
+            except subprocess.TimeoutExpired:
+                kill_group(process)
+                return Result("not-judged", log=log, lines=[
+                    f"{HOOK_ID}: NOT JUDGED — the checks did not finish in {checkout.seconds} s"])
+    finally:
+        release_lock(lock)
+    seconds, failed = {}, []
+    with open(log, encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            match = GATE_TIME.match(line)
+            if match:
+                seconds[match.group(1)] = int(match.group(2))
+                if match.group(3) == "failed":
+                    failed.append(match.group(1))
+    if status == 0:
+        return Result("pass", seconds=seconds, log=log)
+    return Result("fail", failed=failed or ["checks"], seconds=seconds, lines=failure_lines(checkout, log, failed), log=log)
+
+
+def refusal(result, piece_line, closing):
+    """One line per failing piece, then the failure lines, the log's path and the closing line: at most MOST_LINES."""
+    lines = [piece_line(piece, result.seconds.get(piece, 0)) for piece in result.failed]
+    lines = (lines + result.lines)[:MOST_LINES - 2] + [f"the whole output is in {result.log}"]
+    return lines + ([closing] if closing else [])
+
+
+def record(checkout, session, files, result):
+    entry = {"date": now(), "session": session, "files": len(files), "result": result.kind,
+             "failed": result.failed, "seconds": result.seconds}
+    os.makedirs(checkout.shared_dir, exist_ok=True)
+    with open(os.path.join(checkout.shared_dir, "own-checks.jsonl"), "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry) + "\n")
+    write_json(os.path.join(checkout.own_dir, "last.json"), entry)
+
+
+def passed_file(checkout):
+    return os.path.join(checkout.shared_dir, "own", "passed.json")
+
+
+def remember_passed(checkout, hashes):
+    known = read_json(passed_file(checkout), {})
+    if not isinstance(known, dict):
+        known = {}
+    stamp = now()
+    for digest in hashes.values():
+        known[digest] = stamp
+    write_json(passed_file(checkout), known)
+
+
+# ---------------------------------------------------------------- the entries
+
+
+def read_event():
+    raw = sys.stdin.read()
+    try:
+        event = json.loads(raw) if raw.strip() else {}
+    except ValueError:
+        event = {}
+    return event if isinstance(event, dict) else {}
+
+
+def checkout_of(event):
+    root = repo_root(event.get("cwd") or os.getcwd())
+    return Checkout(root) if root else None
+
+
+def touched(event):
+    checkout = checkout_of(event)
+    tool_input = event.get("tool_input") or {}
+    path = tool_input.get("file_path") or tool_input.get("notebook_path")
+    if not checkout or not path:
+        return 0
+    if not os.path.isabs(path):
+        path = os.path.join(event.get("cwd") or checkout.root, path)
+    relative = os.path.relpath(os.path.realpath(path), os.path.realpath(checkout.root)).replace(os.sep, "/")
+    if relative == ".." or relative.startswith("../"):
+        return 0
+    os.makedirs(checkout.own_dir, exist_ok=True)
+    listing = os.path.join(checkout.own_dir, session_key(event) + ".touched")
+    try:
+        with open(listing, encoding="utf-8") as handle:
+            if relative in handle.read().splitlines():
+                return 0
+    except OSError:
+        pass
+    with open(listing, "a", encoding="utf-8") as handle:
+        handle.write(relative + "\n")
+    return 0
+
+
+def touched_by(checkout, event):
+    """The paths this session touched — on SubagentStop only this agent's, on Stop the session's and its agents'."""
+    session = safe_name(event.get("session_id") or "session")
+    if event.get("hook_event_name") == "SubagentStop" and event.get("agent_id"):
+        names = [session_key(event) + ".touched"]
+    else:
+        try:
+            names = sorted(name for name in os.listdir(checkout.own_dir)
+                           if name == session + ".touched" or (name.startswith(session + ".") and name.endswith(".touched")))
+        except OSError:
+            names = []
+    paths = []
+    for name in names:
+        try:
+            with open(os.path.join(checkout.own_dir, name), encoding="utf-8") as handle:
+                paths += [line.strip() for line in handle if line.strip()]
+        except OSError:
+            continue
+    return paths
+
+
+def stop(event):
+    checkout = checkout_of(event)
+    if not checkout:
+        return 0
+    files = [p for p in checkout.code_paths(touched_by(checkout, event)) if os.path.isfile(os.path.join(checkout.root, p))]
+    if not files:
+        return 0
+    key = session_key(event)
+    hashes = {path: file_hash(checkout.root, path) for path in files}
+    print_now = fingerprint(hashes)
+    state_file = os.path.join(checkout.own_dir, key + ".state.json")
+    state = read_json(state_file, {})
+    if state.get("passed") == print_now:
+        record(checkout, key, files, Result("cached-pass"))
+        return 0
+    if state.get("failed") == print_now:
+        record(checkout, key, files, Result("cached-fail", failed=state.get("failed_pieces", [])))
+        lines = state.get("failed_lines") or [CLOSING]
+        sys.stderr.write(f"{HOOK_ID}: the same files as the last check, unchanged, so it was not run again:\n"
+                         + "\n".join(lines) + "\n")
+        return 2
+    result = run_checks(checkout, key, files)
+    record(checkout, key, files, result)
+    if result.kind == "pass":
+        state["passed"] = print_now
+        write_json(state_file, state)
+        remember_passed(checkout, hashes)
+        print(f"{HOOK_ID}: format, lint, types and the related tests pass on {len(files)} changed file(s)")
+        return 0
+    if result.kind == "not-judged":
+        print("\n".join(result.lines))
+        return 0
+    lines = refusal(result, lambda piece, secs: f"{HOOK_ID}: {piece} failed ({secs} s)", CLOSING)
+    state.update(failed=print_now, failed_lines=lines, failed_pieces=result.failed)
+    write_json(state_file, state)
+    sys.stderr.write("\n".join(lines) + "\n")
+    return 2
+
+
+def blob_hash(root, tip, path):
+    done = subprocess.run(["git", "cat-file", "blob", f"{tip}:{path}"], cwd=root, capture_output=True)
+    return sha256_bytes(done.stdout) if done.returncode == 0 else None
+
+
+def range_seat(base, tip):
+    root = repo_root(os.getcwd())
+    if not root:
+        print("own-checks: not inside a git repository; nothing to check")
+        return 0
+    checkout = Checkout(root)
+    changed = git(root, "diff", "--name-only", "--diff-filter=d", base, tip)
+    if changed is None:
+        print(f"FAIL pre-push {base}..{tip}:0:own-checks: the range could not be read", file=sys.stderr)
+        return 1
+    files = checkout.code_paths([line for line in changed.splitlines() if line])
+    at_tip = {path: blob_hash(root, tip, path) for path in files}
+    files = [path for path in files if at_tip[path]]
+    if not files:
+        print("own-checks: no code file changed in this range")
+        return 0
+    known = read_json(passed_file(checkout), {})
+    if isinstance(known, dict) and all(at_tip[path] in known for path in files):
+        record(checkout, "push", files, Result("cached-pass"))
+        print(f"own-checks: already proven at finish time ({len(files)} file(s))")
+        return 0
+    present = [path for path in files if os.path.isfile(os.path.join(root, path))]
+    result = run_checks(checkout, "push", present)
+    record(checkout, "push", present, result)
+    if result.kind == "pass":
+        remember_passed(checkout, {path: file_hash(root, path) for path in present})
+        print(f"own-checks: format, lint, types and the related tests pass on {len(present)} file(s)")
+        return 0
+    if result.kind == "not-judged":
+        print("\n".join(line.replace(HOOK_ID, "own-checks") for line in result.lines))
+        return 0
+    lines = refusal(result, lambda piece, secs: f"FAIL own-checks {tip}:0:{piece}: the {piece} piece failed on what "
+                    f"this push changed ({secs} s)", "")
+    sys.stderr.write("\n".join(lines) + "\n")
+    return 1
+
+
+def status():
+    root = repo_root(os.getcwd())
+    if not root:
+        print("own-checks: not inside a git repository")
+        return 0
+    last = read_json(os.path.join(Checkout(root).own_dir, "last.json"), None)
+    if not last:
+        print("own-checks: no finish-time check has run in this checkout")
+        return 0
+    print(f"own-checks: {last.get('result')} on {last.get('files')} file(s) at {last.get('date')} (session {last.get('session')})")
+    seconds = ", ".join(f"{piece} {secs} s" for piece, secs in (last.get("seconds") or {}).items()) or "none"
+    print(f"failed: {', '.join(last.get('failed') or []) or 'none'}; seconds: {seconds}")
+    return 0
+
+
+USAGE = "usage: own_checks.py --stop | --touched | --range <base> <tip> | --status"
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv == ["--stop"]:
+        return stop(read_event())
+    if argv == ["--touched"]:
+        return touched(read_event())
+    if len(argv) == 3 and argv[0] == "--range":
+        return range_seat(argv[1], argv[2])
+    if argv == ["--status"]:
+        return status()
+    print(USAGE, file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

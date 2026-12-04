@@ -111,6 +111,23 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(done.stdout.strip(), r"files|^(AppTests|CoreTests)\.|1|4")
 
 
+class DirectTestsTests(unittest.TestCase):
+    TRACKED = ["src/one.ts", "src/core.ts", "src/one.test.ts", "tests/core.spec.tsx", "tests/a.test.ts", "lib/one.ts"]
+
+    def test_a_changed_file_reaches_the_test_named_after_it_wherever_it_lives(self):
+        self.assertEqual(scope.js_direct_tests(["src/core.ts"], self.TRACKED), ["tests/core.spec.tsx"])
+
+    def test_a_changed_test_file_is_itself_a_direct_test(self):
+        self.assertEqual(scope.js_direct_tests(["tests/a.test.ts"], self.TRACKED), ["tests/a.test.ts"])
+
+    def test_tests_that_only_import_a_changed_file_are_not_direct(self):
+        self.assertEqual(scope.js_direct_tests(["src/one.ts"], self.TRACKED), ["src/one.test.ts"],
+                         "tests/a.test.ts imports src/one but is named for nothing that changed")
+
+    def test_a_file_with_no_test_of_its_name_and_a_non_code_file_reach_nothing(self):
+        self.assertEqual(scope.js_direct_tests(["src/two.ts", "README.md"], self.TRACKED), [])
+
+
 class ChangedPathsTests(unittest.TestCase):
     def test_every_pushed_range_contributes_its_paths_deletions_included(self):
         work = tempfile.TemporaryDirectory()
