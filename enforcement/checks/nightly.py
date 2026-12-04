@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""A red default branch, and the nightly deploy.
+
+    nightly.py check  [--runner TEXT]   the job after a merge: full_check run --kind main-check; exit 1 when red
+    nightly.py fix    [--runner TEXT]   the default branch is red on record: hand it to the agent, check again,
+                                        tell the builder when it stays red
+    nightly.py deploy [--runner TEXT]   the nightly run: pull, check, fix when red, deploy when green
+    nightly.py schedule --print launchd|cron|systemd
+                                        what runs ``nightly.py deploy`` at deploy.time; it only prints
+    nightly.py red                      one line when the newest record for the remote's default branch
+                                        is red, nothing when green (the line a session starts with)
+
+The settings come from the project's config: ``deploy.command``, ``deploy.nightly``, ``deploy.time``,
+``fixer.command`` (the agent; its last argument is the prompt), ``fixer.attempts``,
+``notify.command`` (run with one line as its last argument; blank prints the line) and
+``runs.branch``. The agent is told to fix the cause on the default branch, never weaken a test,
+run only the failed tests and the tests related to what it changes, commit and push, and not deploy.
+
+Stdlib only; shipped into the project's checks directory with the other checks.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shlex
+import subprocess
+import sys
+from xml.sax.saxutils import escape
+
+sys.dont_write_bytecode = True
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import full_check  # noqa: E402
+import layout as layout_table  # noqa: E402
+import runs  # noqa: E402
+
+CHECKED_KINDS = ("main-check", "nightly-deploy")
+FIX_LOG = "last-fix.log"
+DEPLOY_LOG = "last-deploy.log"
+NIGHTLY_LOG = "nightly.log"
+FAILURE_LINES = 40
+FIX_RULES = ("Fix the cause on the default branch. Never weaken, skip or delete a test to make it pass. "
+             "Run only the tests that failed and the tests related to what you change, never the whole suite. "
+             "Commit and push to the default branch. Do not deploy.")
+# What `schedule --print launchd` fills; the example template in enforcement/ci carries these names.
+PLACEHOLDERS = {"label": "__LABEL__", "python": "__PYTHON__", "nightly": "__NIGHTLY_PY__", "root": "__PROJECT_FOLDER__",
+                "hour": "__HOUR__", "minute": "__MINUTE__", "log": "__LOG_FILE__", "path": "__PATH__"}
+
+
+# ---------------------------------------------------------------- the pieces
+
+def notify(table, line):
+    """Tell the builder one line through ``notify.command``; a blank command prints it."""
+    command = ((table.get("notify") or {}).get("command") or "").strip()
+    print(line)
+    if not command:
+        return
+    try:
+        subprocess.run(shlex.split(command) + [line], capture_output=True, text=True, timeout=120, env=runs.child_env())
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        print(f"nightly: the notify command did not run ({error})", file=sys.stderr)
+
+
+def not_ready(root, remote):
+    """Why the checkout cannot be checked or deployed, or None: it must be on the default branch and clean."""
+    branch = runs.default_branch(root, remote)
+    current = runs.git_out(root, "symbolic-ref", "-q", "--short", "HEAD")
+    if current != branch:
+        return f"the checkout is on {current or 'a detached HEAD'}, not {branch}"
+    if full_check.tracked_changes(root):
+        return "tracked files have changes"
+    return None
+
+
+def pull(root, remote):
+    """Fast-forward to the remote's default branch; the reason when it could not, else None."""
+    if not remote:
+        return None
+    status, _, err = runs.git(root, "pull", "--ff-only", "--quiet", remote, runs.default_branch(root, remote), timeout=180)
+    return None if status == 0 else f"git pull --ff-only failed ({err.strip().splitlines()[-1] if err.strip() else 'no reason given'})"
+
+
+def newest_for(all_records, sha, kinds=CHECKED_KINDS):
+    for record in all_records:
+        if record.get("sha") == sha and record.get("kind") in kinds:
+            return record
+    return None
+
+
+def fix_prompt(record, root):
+    """The prompt the agent gets: what failed, the failure lines, the rules."""
+    lines = [f"The default branch is red at {full_check.short(record.get('sha'))}. Failed checks: "
+             f"{', '.join(record.get('failed') or [])}."]
+    if record.get("failed_tests"):
+        lines.append("Failed test files: " + " ".join(record["failed_tests"]))
+    try:
+        with open(os.path.join(runs.git_dir(root), runs.GATE_DIR, full_check.LOG_NAME), encoding="utf-8") as handle:
+            failures = full_check.failure_lines(handle.read().splitlines(), FAILURE_LINES)
+    except OSError:
+        failures = []
+    if failures:
+        lines += ["Failure lines:", *failures]
+    lines.append(FIX_RULES)
+    return "\n".join(lines)
+
+
+def fix_loop(root, table, red, runner):
+    """Hand a red record to the agent until it is green or the attempts run out. Every check but the
+    last is recorded here; the last is returned unrecorded (``pending``) for the caller to record."""
+    fixer = table.get("fixer") or {}
+    command = (fixer.get("command") or "").strip()
+    limit = int(fixer.get("attempts", 2))
+    remote = runs.remote_name(root)
+    attempts = int(red.get("fix_attempts") or 0)
+    last, pending = red, None
+    while not runs.passed(last) and attempts < limit and command:
+        if pending:
+            runs.record(root, pending)
+        attempts += 1
+        print(f"nightly: fix attempt {attempts} of {limit}: {command}")
+        full_check.stream(root, shlex.split(command) + [fix_prompt(last, root)], FIX_LOG)
+        reason = pull(root, remote)
+        if reason:
+            print(f"nightly: {reason}")
+        _, checked = full_check.run(root, kind=last.get("kind") or "main-check", runner=runner, record=False,
+                                    extra={"fix_attempts": attempts})
+        if checked is None:   # the commit had passed already on another record
+            checked = dict(last, failed=[], fix_attempts=attempts, note="passed on another record")
+        last = pending = checked
+    return last, pending, attempts
+
+
+def record_pending(root, pending, **fields):
+    if pending is not None:
+        _, note = runs.record(root, dict(pending, **fields))
+        print(note)
+
+
+# ---------------------------------------------------------------- the commands
+
+def check(root, runner):
+    status, _ = full_check.run(root, kind="main-check", runner=runner)
+    return status
+
+
+def fix(root, runner):
+    table = runs.load_config(root)
+    remote = runs.remote_name(root)
+    reason = not_ready(root, remote) or pull(root, remote)
+    if reason:
+        print(f"nightly: cannot fix: {reason}")
+        return 1
+    head = runs.head_sha(root)
+    red = newest_for(runs.records(root, fetch=True, table=table), head)
+    if red is None or runs.passed(red):
+        print(f"nightly: {full_check.short(head)} is not red on record; nothing to fix")
+        return 0
+    last, pending, attempts = fix_loop(root, table, red, runner)
+    record_pending(root, pending)
+    if runs.passed(last):
+        print(f"nightly: green after {attempts} fix attempt(s)")
+        return 0
+    notify(table, f"{runs.project_name(root, table)}: main is red after {attempts} fix attempt(s): "
+                  f"{', '.join(last.get('failed') or [])}")
+    return 1
+
+
+def deploy(root, runner):
+    table = runs.load_config(root)
+    project = runs.project_name(root, table)
+    settings = table.get("deploy") or {}
+    if not settings.get("nightly", True):
+        print("nightly: the nightly deploy is switched off (deploy.nightly)")
+        return 0
+    remote = runs.remote_name(root)
+    reason = not_ready(root, remote) or pull(root, remote)
+    if reason:
+        notify(table, f"{project}: not deployed tonight: {reason}")
+        return 1
+    head = runs.head_sha(root)
+    deployed = next((record for record in runs.records(root, fetch=True, table=table) if record.get("deployed") is True), None)
+    if deployed and (deployed.get("sha") == head or runs.is_ancestor(root, head, deployed["sha"])):
+        print(f"nightly: nothing new since the last deploy ({full_check.short(deployed['sha'])}, {deployed.get('date', '?')})")
+        return 0
+    status, checked = full_check.run(root, kind="nightly-deploy", runner=runner, record=False)
+    if checked is None and status != 0:
+        notify(table, f"{project}: not deployed tonight: the checks could not run")
+        return 1
+    if checked is None:   # the commit had passed already: this record carries only the deploy
+        checked = {"kind": "nightly-deploy", "sha": head, "runner": runner or "local", "note": "the checks had passed on this commit"}
+    pending, attempts = checked, int(checked.get("fix_attempts") or 0)
+    if not runs.passed(checked):
+        record_pending(root, checked, deployed=False)
+        checked, pending, attempts = fix_loop(root, table, checked, runner)
+    if not runs.passed(checked):
+        record_pending(root, pending, deployed=False)
+        notify(table, f"{project}: not deployed tonight: main is red after {attempts} fix attempt(s): "
+                      f"{', '.join(checked.get('failed') or [])}")
+        return 1
+    command = (settings.get("command") or "").strip()
+    if not command:
+        record_pending(root, pending, deployed=False, note="deploy.command is blank")
+        notify(table, f"{project}: not deployed tonight: deploy.command is blank")
+        return 0
+    print(f"nightly: deploying {full_check.short(runs.head_sha(root))}: {command}")
+    status, _ = full_check.stream(root, ["sh", "-c", command], DEPLOY_LOG)
+    record_pending(root, pending, sha=runs.head_sha(root), deployed=status == 0,
+                   note="" if status == 0 else f"the deploy command exited {status}")
+    if status != 0:
+        notify(table, f"{project}: not deployed tonight: the deploy command exited {status} "
+                      f"(the output is in {os.path.join(runs.git_dir(root), runs.GATE_DIR, DEPLOY_LOG)})")
+        return 1
+    print("nightly: deployed")
+    return 0
+
+
+def red(root):
+    """The session-start line: one line when the newest record for the remote's default branch is red."""
+    remote = runs.remote_name(root)
+    tip = None
+    if remote:
+        tip = runs.git_out(root, "rev-parse", "--verify", "-q", f"refs/remotes/{remote}/{runs.default_branch(root, remote)}")
+    tip = tip or runs.head_sha(root)
+    record = runs.covering(root, runs.records(root, fetch=True), tip)
+    if record is None or runs.passed(record):
+        return None
+    tests = record.get("failed_tests") or []
+    return (f"The default branch is RED on record: {full_check.describe(record)}"
+            + (f"; failed test files: {' '.join(tests[:10])}" if tests else "")
+            + ". Fix it before other work, running only the failed tests and the tests related to what you change.")
+
+
+# ---------------------------------------------------------------- schedule
+
+def schedule_values(root, table):
+    layout = layout_table.load(root)
+    hour, minute = ((table.get("deploy") or {}).get("time") or "02:30").split(":")
+    project = re.sub(r"[^A-Za-z0-9.-]+", "-", runs.project_name(root, table)).strip("-") or "project"
+    return {"label": f"coast.nightly.{project}", "python": sys.executable or "python3",
+            "nightly": os.path.join(root, layout.value("checks_dir"), "nightly.py"), "root": root,
+            "hour": str(int(hour)), "minute": str(int(minute)),
+            "log": os.path.join(runs.git_dir(root), runs.GATE_DIR, NIGHTLY_LOG),
+            "path": os.environ.get("PATH", "/usr/bin:/bin")}
+
+
+def launchd(values, raw=False):
+    """The launchd agent (``~/Library/LaunchAgents/<label>.plist``). ``raw`` leaves the values unescaped
+    (the placeholders of the example file)."""
+    v = values if raw else {key: escape(value) for key, value in values.items()}
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The nightly run of the Coast Standards: checks the default branch, fixes it when red, deploys when green.
+     Save as ~/Library/LaunchAgents/{v['label']}.plist, then: launchctl load ~/Library/LaunchAgents/{v['label']}.plist
+     launchd starts a missed run when the Mac wakes. Printed by: nightly.py schedule --print launchd -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>{v['label']}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{v['python']}</string>
+    <string>{v['nightly']}</string>
+    <string>deploy</string>
+    <string>--runner</string>
+    <string>launchd</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>{v['root']}</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>{v['path']}</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>{v['hour']}</integer>
+    <key>Minute</key>
+    <integer>{v['minute']}</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>{v['log']}</string>
+  <key>StandardErrorPath</key>
+  <string>{v['log']}</string>
+</dict>
+</plist>
+"""
+
+
+def cron(values):
+    q = {key: shlex.quote(value) for key, value in values.items()}
+    return (f"# The nightly run of the Coast Standards (add with: crontab -e). Printed by: nightly.py schedule --print cron\n"
+            f"{values['minute']} {values['hour']} * * * cd {q['root']} && PATH={q['path']} {q['python']} {q['nightly']} "
+            f"deploy --runner cron >> {q['log']} 2>&1\n")
+
+
+def systemd(values):
+    name = values["label"].replace(".", "-")
+    q = {key: shlex.quote(value) for key, value in values.items()}
+    return f"""# The nightly run of the Coast Standards, as a systemd user timer. Printed by: nightly.py schedule --print systemd
+# Save the two units below, then: systemctl --user daemon-reload && systemctl --user enable --now {name}.timer
+
+# ~/.config/systemd/user/{name}.service
+[Unit]
+Description=Coast Standards nightly run ({values['label']})
+
+[Service]
+Type=oneshot
+WorkingDirectory={values['root']}
+Environment=PATH={values['path']}
+ExecStart={q['python']} {q['nightly']} deploy --runner systemd
+StandardOutput=append:{values['log']}
+StandardError=append:{values['log']}
+
+# ~/.config/systemd/user/{name}.timer
+[Unit]
+Description=Coast Standards nightly run ({values['label']}) at {int(values['hour']):02d}:{int(values['minute']):02d}
+
+[Timer]
+OnCalendar=*-*-* {int(values['hour']):02d}:{int(values['minute']):02d}:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+"""
+
+
+SCHEDULERS = {"launchd": launchd, "cron": cron, "systemd": systemd}
+
+
+# ---------------------------------------------------------------- the command line
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="nightly.py", description="A red default branch, and the nightly deploy.")
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("check", "fix", "deploy"):
+        sub.add_parser(name).add_argument("--runner")
+    schedule = sub.add_parser("schedule")
+    schedule.add_argument("--print", dest="form", required=True, choices=sorted(SCHEDULERS))
+    sub.add_parser("red")
+    args = parser.parse_args(argv)
+    root = runs.project_root()
+    if not root:
+        print("nightly: not inside a git checkout", file=sys.stderr)
+        return 1
+    if args.command == "check":
+        return check(root, args.runner)
+    if args.command == "fix":
+        return fix(root, args.runner)
+    if args.command == "deploy":
+        return deploy(root, args.runner)
+    if args.command == "schedule":
+        print(SCHEDULERS[args.form](schedule_values(root, runs.load_config(root))), end="")
+        return 0
+    line = red(root)
+    if line:
+        print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

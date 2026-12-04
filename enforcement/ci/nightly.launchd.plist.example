@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The nightly run of the Coast Standards: checks the default branch, fixes it when red, deploys when green.
+     Save as ~/Library/LaunchAgents/__LABEL__.plist, then: launchctl load ~/Library/LaunchAgents/__LABEL__.plist
+     launchd starts a missed run when the Mac wakes. Printed by: nightly.py schedule --print launchd -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>__LABEL__</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__PYTHON__</string>
+    <string>__NIGHTLY_PY__</string>
+    <string>deploy</string>
+    <string>--runner</string>
+    <string>launchd</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__PROJECT_FOLDER__</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__PATH__</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>__HOUR__</integer>
+    <key>Minute</key>
+    <integer>__MINUTE__</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>__LOG_FILE__</string>
+  <key>StandardErrorPath</key>
+  <string>__LOG_FILE__</string>
+</dict>
+</plist>

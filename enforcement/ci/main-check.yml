@@ -1,0 +1,105 @@
+# Coast Standards: the whole battery after every merge to the default branch.
+#
+# Save as .github/workflows/main-check.yml in the project.
+#
+# What it does
+#   check     Runs on every push to the default branch, on a self-hosted runner labelled `coast`
+#             (a machine of the builder's that is usually on). It runs the whole battery once for the
+#             commits the push brought in (nightly.py check), records the run on the records branch
+#             (runs.branch in .coast/config.json, `coast-runs` by default), and when the battery is red
+#             hands the failure to the agent in fixer.command (nightly.py fix).
+#   fallback  Runs once a day on a GitHub-hosted runner. When the self-hosted machine was off and the
+#             default branch's newest commit has no run record, it cancels the queued `check` runs and
+#             runs the check itself. When the commit is already on record it stops at its first step.
+#
+# What it costs
+#   - Self-hosted runners are free: the minutes they run are not billed.
+#   - GitHub-hosted minutes come out of the plan's included amount of minutes.
+#   - Each job is rounded up to a whole minute, so the fallback's first step costs one minute a day
+#     even when it stops at once.
+#   - With no payment method on the account, GitHub blocks usage when the included amount is used up.
+#   The fallback is the only job here that uses GitHub-hosted minutes. Its timeout keeps one run
+#   at 20 minutes or less.
+#
+# Before it works
+#   1. Register a self-hosted runner for the repository with the extra label `coast`
+#      (Settings > Actions > Runners > New self-hosted runner).
+#   2. Replace the install step's placeholder line in both jobs with the project's own install command.
+#   3. If the default branch is not `main`, change it under `on.push.branches`.
+#   4. The fixer runs on the self-hosted machine and pushes to the default branch with this workflow's
+#      token; the agent program named in fixer.command must be installed and signed in there.
+
+name: main-check
+
+on:
+  push:
+    branches: [main]          # the default branch
+  workflow_dispatch:
+  schedule:
+    - cron: "30 9 * * *"      # EDIT: when the daily fallback looks for an unchecked commit (UTC)
+
+permissions:
+  contents: write             # the run records are pushed to the records branch
+
+jobs:
+  check:
+    if: github.event_name != 'schedule'
+    runs-on: [self-hosted, coast]
+    concurrency:
+      group: main-check-${{ github.ref }}
+      cancel-in-progress: true   # a newer push supersedes a check still running
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0         # the run records find earlier runs by ancestry
+      - name: Install the project's dependencies
+        run: echo "PLACEHOLDER — replace this line with the project's install command (for example npm ci)"
+      - name: The whole battery, once
+        run: python3 .coast/checks/nightly.py check --runner self-hosted
+      - name: Hand a red default branch to the fixer
+        if: failure()
+        run: python3 .coast/checks/nightly.py fix --runner self-hosted
+
+  fallback:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write          # the run record
+      actions: write           # cancelling the queued check runs
+    steps:
+      - name: Is the default branch's newest commit already on record?
+        id: record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS_BRANCH: coast-runs   # runs.branch in .coast/config.json
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEFAULT_BRANCH" --jq .sha)
+          if gh api -H "Accept: application/vnd.github.raw" \
+               "repos/$GITHUB_REPOSITORY/contents/runs.jsonl?ref=$RUNS_BRANCH" 2>/dev/null \
+             | grep -q "\"sha\":\"$tip\""; then
+            echo "The newest commit $tip is on record; nothing to do."
+            echo "on_record=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The newest commit $tip has no run record: the self-hosted machine was off."
+            echo "on_record=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Cancel the queued check runs
+        if: steps.record.outputs.on_record == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list --repo "$GITHUB_REPOSITORY" --workflow main-check.yml --status queued \
+            --json databaseId --jq '.[].databaseId' \
+          | while read -r id; do gh run cancel "$id" --repo "$GITHUB_REPOSITORY" || true; done
+      - uses: actions/checkout@v4
+        if: steps.record.outputs.on_record == 'false'
+        with:
+          fetch-depth: 0
+      - name: Install the project's dependencies
+        if: steps.record.outputs.on_record == 'false'
+        run: echo "PLACEHOLDER — replace this line with the project's install command (for example npm ci)"
+      - name: The whole battery, once
+        if: steps.record.outputs.on_record == 'false'
+        run: python3 .coast/checks/nightly.py check --runner github-hosted
