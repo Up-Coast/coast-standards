@@ -9,7 +9,7 @@ This page says which checks run at each moment, on which machine, and how long t
 | Moment | What runs | Which machine | How long |
 |---|---|---|---|
 | An AI agent ends its turn | Format, lint, types and the direct tests of the files the agent changed ([the finish-time check](options.md#the-finish-time-check)) | The machine the agent runs on | Seconds for format and lint. A type check loads every file the changed files import. Stopped after `own_checks.seconds` (600 by default). |
-| You commit | The scanner on the lines you added, and the commit-message check | Yours | Seconds |
+| You commit | The scanner on the lines you added, the commit-message check, and the finish-time check on the staged code files | Yours | Seconds when the session's finish-time check already passed those files. Otherwise the same as the finish-time check. |
 | You push to the default branch | With `full_checks.where: push`: every check on what the push changed, build and tests included. With `after-merge`: the quick checks only (below). | The machine that pushes | `push`: the affected build and tests. `after-merge`: no build or tests; the finish-time check runs only on content it has not already passed. |
 | After the merge | The whole set of checks, once per commit ([Checks after the merge](options.md#checks-after-the-merge)) | A self-hosted runner, a GitHub-hosted runner, or Xcode Cloud | The project's full build and test suite. `runs.py report` prints the median and worst seconds per check. |
 | Each night | Pull the default branch, check it, hand a failure to the fixer agent, deploy when green ([The nightly deploy](options.md#the-nightly-deploy)) | The machine that holds the nightly schedule | Nothing, when the commit already passed after the merge. Otherwise the whole set, then the deploy. |
@@ -157,6 +157,7 @@ A second whole test run or whole type check is refused by the `full-run-once` se
 **What still holds:**
 
 - The git hooks (`pre-commit`, `pre-push`) run wherever the session was opened, when `core.hooksPath` is set in that clone. Check it with `git config core.hooksPath`. The installer sets it.
+- The `pre-commit` hook runs the finish-time check on the staged code files, so a commit with failing format, lint, types or direct tests is refused even when the session hooks did not load. A file with changes that are not staged is refused too: stage them or set them aside.
 - Under `after-merge`, the push's `own-checks` step runs the finish-time check on what the push changed, unless a finish-time check already passed that exact content.
 - Under `push`, the push runs every check on what it changed.
 

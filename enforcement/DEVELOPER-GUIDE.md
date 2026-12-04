@@ -550,6 +550,7 @@ Where each runs, and the setups, are in [Where the checks run](../docs/where-the
 own_checks.py --stop                 the Stop and SubagentStop hook; the event JSON on stdin
 own_checks.py --touched              records the file an edit tool touched (PostToolUse); the event JSON on stdin
 own_checks.py --range <base> <tip>   the push's own-checks seat
+own_checks.py --staged               the pre-commit hook's run on the staged code files
 own_checks.py --status               the last result in this checkout
 ```
 

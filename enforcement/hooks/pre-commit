@@ -1,12 +1,14 @@
 #!/bin/sh
 # Coast Standards — the project's pre-commit hook (enforcement task E2.2).
 #
-# Seconds, not minutes: the rules scanner on the STAGED diff — every added
+# The rules scanner on the STAGED diff — every added
 # line, the doc-comment check among them (the scanner's `doc-comments`
 # built-in holds DOC-1 on added declarations; a legacy file's old debt is
 # the whole-tree advisory at push, never a refusal here — decision 2). The
 # full battery runs at push (the pre-push hook beside this one). Refusals are the checks'
 # own FAIL lines, so a human and an agent meet the same wall (README §4.4).
+# Then the finish-time check (own_checks.py --staged) on the staged code files: seconds when
+# the session already passed them, otherwise the format, lint, type and direct-test run.
 #
 # Installed by enforcement/adopt.py, which also points git's core.hooksPath
 # at the hooks dir the layout names.
@@ -58,6 +60,17 @@ run() {
 }
 
 run "rules-scan (staged)" python3 "$checks/check_rules.py" --staged --platform "$platform"
+
+# The finish-time check on the staged code files: format, lint, types and their direct tests.
+# Claude Code loads a project's session hooks only when it is opened in the project's folder;
+# git runs this wherever the session was opened. Content the session's own finish-time check
+# already passed is not checked again. `own-checks` in seats.off switches it off.
+case " ${config_seats_off:-} " in
+  *" own-checks "*) printf 'gate: own-checks OFF (config)\n' ;;
+  *) if [ -f "$checks/own_checks.py" ]; then
+       run "own-checks (staged)" python3 "$checks/own_checks.py" --staged
+     fi ;;
+esac
 
 # A project that had its own hooks keeps them: ours ran, now its own does. An executable
 # hook runs as itself (its shebang may say python or bash); only one that is not

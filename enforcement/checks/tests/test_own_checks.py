@@ -387,6 +387,48 @@ class Range(OwnChecksCase):
         self.assertEqual(p.call_count(), 0)
 
 
+class Staged(OwnChecksCase):
+    def test_staged_code_runs_once_then_is_proven_and_documents_run_nothing(self):
+        p = self.project
+        p.write("src/a.ts", "export const a = 5;\n")
+        p.write("docs/notes.md", "changed\n")
+        git(p.path, "add", "-A")
+        result = p.own("--staged")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(p.last_files(), ["src/a.ts"])
+        again = p.own("--staged")
+        self.assertIn("already proven", again.stdout)
+        self.assertEqual(p.call_count(), 1)
+
+    def test_content_the_session_passed_is_not_checked_at_commit(self):
+        p = self.project
+        p.write("src/a.ts", "export const a = 6;\n")
+        p.touch("src/a.ts")
+        self.assertEqual(p.stop().returncode, 0)
+        git(p.path, "add", "-A")
+        self.assertIn("already proven", p.own("--staged").stdout)
+        self.assertEqual(p.call_count(), 1)
+
+    def test_a_failure_refuses_the_commit(self):
+        p = self.project
+        p.write("src/b.ts", "export const b = 7;\n")
+        git(p.path, "add", "-A")
+        p.failing()
+        result = p.own("--staged")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL pre-commit own-checks:0:lint", result.stderr)
+
+    def test_a_partly_staged_file_refuses_and_runs_nothing(self):
+        p = self.project
+        p.write("src/b.ts", "export const b = 8;\n")
+        git(p.path, "add", "-A")
+        p.write("src/b.ts", "export const b = 9;\n")
+        result = p.own("--staged")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL pre-commit src/b.ts:0:own-checks: this file has changes that are not staged", result.stderr)
+        self.assertEqual(p.call_count(), 0)
+
+
 class Status(OwnChecksCase):
     def test_status_names_the_last_result(self):
         p = self.project

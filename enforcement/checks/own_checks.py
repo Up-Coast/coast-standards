@@ -5,6 +5,7 @@ run when the agent ends its turn, and the push seat that trusts what it already 
     own_checks.py --stop                 the session hook's entry (Stop, SubagentStop); the event JSON on stdin
     own_checks.py --touched              record the file an edit tool touched (PostToolUse); the event JSON on stdin
     own_checks.py --range <base> <tip>   the push's own-checks seat (full_checks.where = after-merge)
+    own_checks.py --staged               the pre-commit hook's run on the staged code files
     own_checks.py --status               the last result in this checkout
 
 The checks themselves are the pre-push hook's ``--own`` mode (one home for each platform's
@@ -20,7 +21,8 @@ that still exist and that the scanner's path classes call code (``scope.py``'s o
 docs, plans, design bundles, generated files, prose, the checks or a manifest). None: exit 0.
 Their fingerprint (sha256 over the sorted paths and content hashes) is compared with this
 session's last results: the last fingerprint that passed exits 0 without running anything, the
-last one that failed exits 2 with the stored lines without running again. Otherwise the machine
+last one that failed exits 2 with the stored lines without running again, while nothing else in
+the tree has changed either. Otherwise the machine
 lock is taken and ``pre-push --own <listing>`` runs under ``own_checks.seconds``:
 
 * pass: exit 0, and each file's content hash joins ``passed.json`` in the git COMMON dir (shared
@@ -563,6 +565,54 @@ def range_seat(base, tip):
     return 1
 
 
+def staged():
+    """The finish-time check at commit: the staged code files, in the working tree. Runs wherever
+    the session was opened, because git runs it, not Claude Code. Content a finish-time check
+    already passed is not checked again."""
+    root = repo_root(os.getcwd())
+    if not root:
+        return 0
+    checkout = Checkout(root)
+    listed = git(root, "diff", "--cached", "--name-only", "--diff-filter=d")
+    if listed is None:
+        print("FAIL pre-commit index:0:own-checks: the staged files could not be read", file=sys.stderr)
+        return 1
+    files = checkout.code_paths([line for line in listed.splitlines() if line])
+    if not files:
+        print("own-checks: no code file staged")
+        return 0
+    staged_hash = {}
+    for path in files:
+        done = subprocess.run(["git", "cat-file", "blob", f":{path}"], cwd=root, capture_output=True)
+        staged_hash[path] = sha256_bytes(done.stdout) if done.returncode == 0 else None
+    known = read_json(passed_file(checkout), {})
+    if isinstance(known, dict) and all(staged_hash[path] in known for path in files):
+        record(checkout, "commit", files, Result("cached-pass"))
+        print(f"own-checks: already proven at finish time ({len(files)} file(s))")
+        return 0
+    differ = [path for path in files if not os.path.isfile(os.path.join(root, path))
+              or file_hash(root, path) != staged_hash[path]]
+    if differ:
+        # The checks read the working tree; a partly staged file would judge what is not committed.
+        for path in differ:
+            print(f"FAIL pre-commit {path}:0:own-checks: this file has changes that are not staged; stage them "
+                  f"or set them aside, then commit again", file=sys.stderr)
+        return 1
+    result = run_checks(checkout, "commit", files)
+    record(checkout, "commit", files, result)
+    if result.kind == "pass":
+        remember_passed(checkout, staged_hash)
+        print(f"own-checks: format, lint, types and the related tests pass on {len(files)} staged file(s)")
+        return 0
+    if result.kind == "not-judged":
+        print("\n".join(line.replace(HOOK_ID, "own-checks") for line in result.lines))
+        return 0
+    lines = refusal(result, lambda piece, secs: f"FAIL pre-commit own-checks:0:{piece}: the {piece} piece failed on "
+                    f"the staged files ({secs} s)", "")
+    sys.stderr.write("\n".join(lines) + "\n")
+    return 1
+
+
 def status():
     root = repo_root(os.getcwd())
     if not root:
@@ -578,7 +628,7 @@ def status():
     return 0
 
 
-USAGE = "usage: own_checks.py --stop | --touched | --range <base> <tip> | --status"
+USAGE = "usage: own_checks.py --stop | --touched | --range <base> <tip> | --staged | --status"
 
 
 def main(argv=None):
@@ -589,6 +639,8 @@ def main(argv=None):
         return touched(read_event())
     if len(argv) == 3 and argv[0] == "--range":
         return range_seat(argv[1], argv[2])
+    if argv == ["--staged"]:
+        return staged()
     if argv == ["--status"]:
         return status()
     print(USAGE, file=sys.stderr)

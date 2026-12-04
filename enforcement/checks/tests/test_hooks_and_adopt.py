@@ -126,7 +126,7 @@ class Project:
         out = io.StringIO()
         with redirect_stdout(out):
             # --yes: a first adoption at a terminal asks the on/off questions, and a developer runs these tests at one
-            code = adopt.main([self.path, "--platform", "ios", "--by", "Tester", "--today", "2026-09-04", "--yes", *extra])
+            code = adopt.main([self.path, "--platform", "ios", "--by", "Tester", "--today", "2099-09-04", "--yes", *extra])
         return code, out.getvalue()
 
     def snapshot(self):
@@ -145,7 +145,7 @@ class Project:
     def scan(self, *args):
         """The project's own installed scanner, as the push runs it."""
         done = subprocess.run([sys.executable, os.path.join(self.path, ".coast/checks/check_rules.py"), *args,
-                               "--platform", "ios", "--today", "2026-09-04"], cwd=self.path, capture_output=True, text=True, env=clean_env())
+                               "--platform", "ios", "--today", "2099-09-04"], cwd=self.path, capture_output=True, text=True, env=clean_env())
         return done.returncode, done.stdout + done.stderr
 
     def hook(self, name, *args, stdin="", env=None):
@@ -210,8 +210,8 @@ class AdoptTests(unittest.TestCase):
         baseline = json.loads(self.project.read(".coast/ratchet-baseline.json"))
         ids = {entry["id"]: entry for entry in baseline["baselines"]}
         self.assertIn("spacing-literal", ids)
-        self.assertEqual(ids["spacing-literal"]["deadline"], "2026-12-03")
-        self.assertEqual(ids["spacing-literal"]["written"], "2026-09-04")
+        self.assertEqual(ids["spacing-literal"]["deadline"], "2099-12-03")
+        self.assertEqual(ids["spacing-literal"]["written"], "2099-09-04")
         self.assertEqual(ids["spacing-literal"]["by"], "Tester")
         claude_md = self.project.read("CLAUDE.md")
         self.assertIn("Rules enforced by a check", claude_md)
@@ -447,7 +447,7 @@ class AdoptTests(unittest.TestCase):
         self.project.write("Sources/Other/Two.swift", "import Foundation\nlet two = 2\n")
         self.project.adopt()
         baseline = json.loads(self.project.read(".coast/ratchet-baseline.json"))
-        baseline["baselines"].append({"id": "build-warnings", "count": 3, "deadline": "2026-12-03", "written": "2026-09-04",
+        baseline["baselines"].append({"id": "build-warnings", "count": 3, "deadline": "2099-12-03", "written": "2099-09-04",
                                       "by": "Tester", "moves": [], "files": {"Sources/App/One.swift": 2, "Sources/Other/Two.swift": 1}})
         self.project.write(".coast/ratchet-baseline.json", json.dumps(baseline))
         self.project.commit("adopt")
@@ -493,7 +493,7 @@ class AdoptTests(unittest.TestCase):
         overrides, record = self._stub_tools()
         self.project.adopt()
         baseline = json.loads(self.project.read(".coast/ratchet-baseline.json"))
-        baseline["baselines"].append({"id": "lint-findings", "count": 9, "deadline": "2026-12-03", "written": "2026-09-04",
+        baseline["baselines"].append({"id": "lint-findings", "count": 9, "deadline": "2099-12-03", "written": "2099-09-04",
                                       "by": "Tester", "moves": [], "files": {"Sources/App/One.swift": 4, "Sources/App/Views/HomeView.swift": 5}})
         self.project.write(".coast/ratchet-baseline.json", json.dumps(baseline))
         self.project.commit("adopt")
@@ -526,7 +526,7 @@ class AdoptTests(unittest.TestCase):
         self.project.commit("shape")
         out = io.StringIO()
         with redirect_stdout(out):
-            code = adopt.main([self.project.path, "--platform", platform, "--by", "Tester", "--today", "2026-09-04", "--yes"])
+            code = adopt.main([self.project.path, "--platform", platform, "--by", "Tester", "--today", "2099-09-04", "--yes"])
         self.assertEqual(code, 0, out.getvalue())
         self.project.commit("adopt")
         base = sh(self.project.path, "git", "rev-parse", "HEAD")
@@ -923,8 +923,8 @@ class AdoptTests(unittest.TestCase):
             self.assertIn("-warnings-as-errors", handle.read())
         # Under an entry of 2 the same build is a ratchet: 2 passes, 3 refuses in the ratchet's own line.
         baseline = json.loads(self.project.read(".coast/ratchet-baseline.json"))
-        baseline["baselines"].append({"id": "build-warnings", "count": 2, "deadline": "2026-12-03",
-                                      "written": "2026-09-04", "by": "Tester", "moves": []})
+        baseline["baselines"].append({"id": "build-warnings", "count": 2, "deadline": "2099-12-03",
+                                      "written": "2099-09-04", "by": "Tester", "moves": []})
         self.project.write(".coast/ratchet-baseline.json", json.dumps(baseline))
         os.remove(record)
         code, out = self.project.hook("pre-push", "--seat", "build", env=clean_env(STUB_WARNINGS="2", **overrides))
@@ -953,7 +953,7 @@ class AdoptTests(unittest.TestCase):
             code, out = self.project.adopt("--measure-tools")
         self.assertEqual(code, 0, out)
         entries = self._baseline_entries()
-        self.assertEqual((entries["build-warnings"]["count"], entries["build-warnings"]["deadline"]), (2, "2026-12-03"))
+        self.assertEqual((entries["build-warnings"]["count"], entries["build-warnings"]["deadline"]), (2, "2099-12-03"))
         self.assertEqual(entries["format-findings"]["count"], 3)
         self.assertEqual(entries["lint-findings"]["count"], 4)
         self.assertIn("build-warnings measured 2", out)
@@ -1333,13 +1333,13 @@ class AdoptTests(unittest.TestCase):
         before = self.project.snapshot()
         code, out = self.project.adopt("--lower-baselines")
         self.assertEqual(code, 0, out)
-        self.assertIn("inline-comment fell 2 → 1; lowered (its deadline 2026-12-03 stays)", out)
+        self.assertIn("inline-comment fell 2 → 1; lowered (its deadline 2099-12-03 stays)", out)
         self.assertIn("Only the baselines were written", out)
         after = self.project.snapshot()
         changed = {path for path in set(before) | set(after) if before.get(path) != after.get(path)}
         self.assertEqual(changed, {".coast/ratchet-baseline.json"}, "nothing but the fallen baseline moved")
         entry = self._baseline_entries()["inline-comment"]
-        self.assertEqual((entry["count"], entry["deadline"]), (1, "2026-12-03"))
+        self.assertEqual((entry["count"], entry["deadline"]), (1, "2099-12-03"))
         code, out = self.project.scan("--tree")
         self.assertEqual(code, 0, out)
         # A rise is reported and left where it was: the switch can only tighten.
@@ -1667,7 +1667,7 @@ class ReleaseTests(unittest.TestCase):
         self.addCleanup(project.cleanup)
         env = clean_env(COAST_STANDARDS_RELEASES="file://" + releases + "/", COAST_STANDARDS_CACHE=cache)
         done = subprocess.run([sys.executable, os.path.join(REPO_ROOT, "enforcement", "adopt.py"), project.path,
-                               "--release", number, "--platform", "ios", "--by", "Tester", "--today", "2026-09-04"],
+                               "--release", number, "--platform", "ios", "--by", "Tester", "--today", "2099-09-04"],
                               capture_output=True, text=True, env=env)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn(f"installing Coast Standards {number} from {os.path.join(cache, number)}", done.stdout)
@@ -1677,7 +1677,7 @@ class ReleaseTests(unittest.TestCase):
         # Fetched once: a second run with the tarball gone still installs from the cache.
         os.remove(os.path.join(releases, f"v{number}.tar.gz"))
         again = subprocess.run([sys.executable, os.path.join(REPO_ROOT, "enforcement", "adopt.py"), project.path,
-                                "--release", number, "--today", "2026-09-04"], capture_output=True, text=True, env=env)
+                                "--release", number, "--today", "2099-09-04"], capture_output=True, text=True, env=env)
         self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
 
     def test_a_mislabelled_release_is_refused(self):

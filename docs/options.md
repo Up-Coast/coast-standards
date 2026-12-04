@@ -339,6 +339,8 @@ To stay on one release, set `"auto_update": false` in `.coast/config.json`. Only
 
 When an AI agent ends its turn, the `own-checks-at-stop` session hook checks the files that agent changed in this session. It runs the formatter, the linter, the type checker and the changed files' own tests. While any of them fails, the agent cannot end its turn, and it is shown the failures.
 
+The `pre-commit` hook runs the same check on the staged code files, because Claude Code loads the session hooks only when it is opened in the project's folder and git runs its hooks wherever the session was opened. Files the session's check already passed, unchanged, are not checked again. A staged file with changes that are not staged is refused. `own-checks` in `seats.off` switches off the commit run and the push step.
+
 | Platform | Format | Lint | Types | Tests |
 |---|---|---|---|---|
 | Web, React Native | `prettier --check` on the files | `eslint --max-warnings 0` on the files | `tsc --noEmit --incremental` on the project, with its own build-info file | the test files the agent changed, and the test file named after each changed file |

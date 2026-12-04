@@ -29,7 +29,7 @@ The files below define the checks. They are GOVERNING: you may not edit them.
 
 | File | What it does |
 |---|---|
-| `{{HOOKS_DIR}}/pre-commit` | Runs the scanner on the staged changes (every added line, including the doc-comment check). Takes seconds. |
+| `{{HOOKS_DIR}}/pre-commit` | Runs the scanner on the staged changes (every added line, including the doc-comment check), then the finish-time check (format, lint, types, direct tests) on the staged code files. Seconds when this session's finish-time check already passed them. |
 | `{{HOOKS_DIR}}/commit-msg` | Requires a subject line under 100 characters. |
 | `{{HOOKS_DIR}}/pre-push` | Runs the checks on what the push changed (see below). |
 | `{{SESSION_HOOK}}` with `{{SETTINGS_FILE}}` | The Claude Code session hooks. They refuse edits to governing files, chained `cd` commands, infrastructure commands, `--no-verify`, force pushes, a commit while the scan is failing, ending a turn while your changed files fail their checks, a second whole test run or type check, and a deploy the builder did not ask for. |
@@ -61,7 +61,7 @@ What runs depends on what the push changed:
 - **The whole suite runs once per set of commits.** Never start a second whole test run or whole type check on commits that already had one; `full-run-once` refuses it. Run the failed tests and the tests related to what changed.
 - **Deploy only when the builder's latest message asks for it.** Otherwise merge to the default branch, stop, and say in one line that the work is merged and not deployed. `deploy-needs-ask` refuses the rest.
 - **A red default branch comes first.** When the session starts with `The default branch is RED on record`, fix that before other work.
-- **The session hooks load only when Claude Code is opened in this project's folder.** If this session did not start with `Coast Standards — what this session is held to:`, none of them run. Tell the builder in one line to reopen Claude Code in the project's folder. The git hooks still run on commit and push.
+- **The session hooks load only when Claude Code is opened in this project's folder.** If this session did not start with `Coast Standards — what this session is held to:`, none of them run. Tell the builder in one line to reopen Claude Code in the project's folder. The git hooks still run on commit and push, and the commit runs the finish-time check on the staged code files.
 - **When checks are slow,** do not work around them. Tell the builder the options, which are theirs to choose: `full_checks.where: after-merge`, `own_checks.off`, `own_checks.seconds`, `tests_deadline_seconds`, or a dated entry in the exceptions file.
 
 The full page: `{{STANDARDS_PATH}}/docs/where-the-checks-run.md`.
