@@ -1075,6 +1075,41 @@ def build_config(project, args, first_adoption):
     return config
 
 
+CI_DIR = os.path.join(HERE, "ci")
+
+
+def install_ci(project, platform, dry_run):
+    """Copy the after-merge template for the platform into the project; the lines to report.
+    A file already there with other contents is kept: it is the project's now."""
+    if platform in ("ios", "macos"):
+        source, target, mode = "ci_post_clone.sh", os.path.join("ci_scripts", "ci_post_clone.sh"), 0o755
+        then = ("Xcode Cloud runs it after it clones: add a workflow in Xcode (Product > Xcode Cloud > Create Workflow) "
+                "with a Branch Changes start condition on the default branch and Build and Test actions")
+    else:
+        source, target, mode = "main-check.yml", os.path.join(".github", "workflows", "coast-main-check.yml"), 0o644
+        then = ("register a self-hosted runner with the label `coast` (Settings > Actions > Runners); "
+                "the file's header lists the rest")
+    with open(os.path.join(CI_DIR, source), "rb") as handle:
+        wanted = handle.read()
+    path = os.path.join(project, target)
+    lines = []
+    if os.path.exists(path):
+        with open(path, "rb") as handle:
+            if handle.read() != wanted:
+                return [f"ci: kept {target} (it differs from the shipped template; compare with enforcement/ci/{source})"]
+        lines.append(f"ci: {target} is current")
+    else:
+        if not dry_run:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as handle:
+                handle.write(wanted)
+            os.chmod(path, mode)
+        lines.append(f"ci: {'would install' if dry_run else 'installed'} {target}; next, {then}")
+    lines.append("ci: the nightly deploy is a scheduled job on a machine that stays on: "
+                 "see enforcement/ci/nightly.launchd.plist.example and `nightly.py schedule --print`")
+    return lines
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Install the Coast Standards enforcement layer into a project, idempotently.")
     parser.add_argument("project", help="the project's root (a git repository)")
@@ -1106,6 +1141,10 @@ def main(argv=None):
                         help="re-measure the tool baselines (build-warnings, format-findings, lint-findings, tests-missing). "
                              "A FIRST adoption measures them anyway; this forces it on a later run. SEATS narrows the work, "
                              "e.g. --measure-tools format,lint to re-measure without building")
+    parser.add_argument("--ci", action="store_true",
+                        help="also install the template that runs the whole battery after each merge: "
+                             ".github/workflows/coast-main-check.yml (web, react-native, android, python) or "
+                             "ci_scripts/ci_post_clone.sh (ios, macos). Never overwrites a file the project changed")
     args = parser.parse_args(argv)
 
     if args.release:
@@ -1170,6 +1209,8 @@ def main(argv=None):
         adoption.lower_baselines()
     else:
         secrets = adoption.run()
+        if args.ci:
+            adoption.lines += install_ci(project, platform, args.dry_run)
 
     print(f"adopt.py — {project} ({platform}){' — DRY RUN, nothing written' if args.dry_run else ''}")
     for line in adoption.lines:

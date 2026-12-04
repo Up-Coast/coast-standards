@@ -502,6 +502,24 @@ class RulesAtStart(HookCase):
         self.assertIn("session hooks that will refuse", result.stdout)
         self.assertEqual(result.stderr, "")
 
+    def test_a_red_default_branch_on_record_is_the_last_line_and_green_says_nothing(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("claude_hook_module", HOOK)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        checks = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, checks, True)
+        nightly = os.path.join(checks, "nightly.py")
+        with open(nightly, "w", encoding="utf-8") as handle:
+            handle.write("import sys\nprint('The default branch is RED on record: abc failed: tests')\n")
+        self.assertEqual(module.red_main_line(self.repo.path, checks),
+                         ["The default branch is RED on record: abc failed: tests"])
+        with open(nightly, "w", encoding="utf-8") as handle:
+            handle.write("pass\n")
+        self.assertEqual(module.red_main_line(self.repo.path, checks), [])
+        os.remove(nightly)
+        self.assertEqual(module.red_main_line(self.repo.path, checks), [], "an older release has no nightly.py")
+
     def test_without_a_rules_document_it_falls_back_to_the_corpus_total(self):
         result = self.start()
         self.assertPassed(result)

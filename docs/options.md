@@ -32,6 +32,7 @@ Run the installer as `python3 <release>/enforcement/adopt.py <project> [flags]`.
 | `--release VERSION` | Downloads that version (for example `1.9.1`, or `latest` for the newest) and installs from it instead of from the copy you ran. Use it to update. |
 | `--measure-tools [STEPS]` | Measures the tool baselines again: build warnings, formatter findings, linter findings and a missing test target. A first install does this anyway. Add a list to skip work, for example `--measure-tools format,lint` to measure without building. |
 | `--lower-baselines` | Writes only the two baseline files, measured from the code as it is now. A count that fell is lowered. A count that rose is left and reported. Nothing is installed. Use it when a push is refused because a count went down. An AI agent may run it, because it can only lower counts. It cannot be combined with `--init`, `--measure-tools` or `--secret-scan`, and the project must already be installed. |
+| `--ci` | Also installs the template that runs the whole set of checks after each merge: `.github/workflows/coast-main-check.yml` on web, React Native, Android and Python, or `ci_scripts/ci_post_clone.sh` on iOS and macOS. A copy the project changed is kept. See [Checks after the merge](#checks-after-the-merge). |
 | `--secret-scan` | Scans every tracked file for secrets again. A first install always does this. |
 | `--by NAME` | The name recorded on new baselines. Default: your git `user.name`. |
 | `--checks-dir PATH` | Installs the checks somewhere other than `.coast/checks/`. Use it when that path clashes with an existing folder, for example `--checks-dir scripts/checks` in a project that has `Scripts/`. Saved under `layout` in the config and used on every later run. |
@@ -107,6 +108,9 @@ An example with some changes:
 | `fixer.attempts` | whole number, 0 or more | `2` | How many times the agent may try before the builder is told. |
 | `notify.command` | text | `""` | A command run with one line of text as its last argument when the default branch stays red or a nightly deploy did not happen. Blank means nobody is told. |
 | `runs.branch` | branch name | `"coast-runs"` | The branch the run records are kept on. See [Run records](#run-records). |
+| `xcode_cloud.issuer_id` | text | `""` | The issuer id of the App Store Connect API key that `xcode_cloud.py hours` reads the team's Xcode Cloud hours with. `ASC_ISSUER_ID` overrides it. |
+| `xcode_cloud.key_id` | text | `""` | That key's id. `ASC_KEY_ID` overrides it. |
+| `xcode_cloud.key_file` | path | `""` | The path of the key's `.p8` file, kept outside every repository. `~` is expanded. `ASC_KEY_FILE` overrides it. |
 | `layout` | object | `{}` | Moves the installed files (see [Layout keys](#layout-keys)). |
 
 A rule whose every check is switched off is counted as **switched off**, never as enforced. The count in the `CLAUDE.md` block reads, for example, "24 of 74 (3 switched off)". Use a switch for something that does not apply to your project. Use the [exceptions file](#exceptions-file) to set something aside for a while.

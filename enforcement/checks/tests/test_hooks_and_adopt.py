@@ -867,6 +867,24 @@ class AdoptTests(unittest.TestCase):
         self.assertEqual(calls[-2:], ["npx --no-install eslint . --max-warnings 0",
                                       "npx --no-install vitest related --run --passWithNoTests tests/a.test.ts"])
 
+    def test_adopt_ci_installs_the_after_merge_template_once_and_keeps_a_changed_one(self):
+        code, out = self.project.adopt("--ci")
+        self.assertEqual(code, 0, out)
+        script = os.path.join(self.project.path, "ci_scripts", "ci_post_clone.sh")
+        self.assertIn("installed ci_scripts/ci_post_clone.sh", out)
+        self.assertTrue(os.access(script, os.X_OK), "Xcode Cloud runs it only when it is executable")
+        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".github", "workflows", "coast-main-check.yml")))
+        with open(script, "a", encoding="utf-8") as handle:
+            handle.write("# the project's own line\n")
+        code, out = self.project.adopt("--ci")
+        self.assertIn("kept ci_scripts/ci_post_clone.sh", out)
+        with open(script, encoding="utf-8") as handle:
+            self.assertIn("the project's own line", handle.read())
+
+    def test_adopt_without_ci_installs_no_workflow(self):
+        self.project.adopt()
+        self.assertFalse(os.path.exists(os.path.join(self.project.path, "ci_scripts")))
+
     def test_failures_mode_prints_a_logs_failure_lines(self):
         self.project.adopt()
         log = self._listing("gate: tests", " FAIL  tests/a.test.ts > a name", "ok line", "src/a.ts(1,1): error TS2304: x")

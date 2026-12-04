@@ -1208,8 +1208,23 @@ def rules_at_start(event):
     off = ((table or {}).get("session_hooks") or {}).get("off") or []
     if off:
         lines.append("session hooks switched off in the config (a person's decision, recorded there): " + ", ".join(off))
+    lines += red_main_line(root, checks)
     print("\n".join(lines))
     return PASS
+
+
+def red_main_line(root, checks):
+    """One line when the run records say the default branch is red; nothing when it is green,
+    has no record, or the records cannot be read within a few seconds."""
+    nightly = os.path.join(checks, "nightly.py") if checks else ""
+    if not nightly or not os.path.isfile(nightly):
+        return []
+    try:
+        done = subprocess.run([sys.executable, nightly, "red"], cwd=root, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    line = done.stdout.strip()
+    return [line] if done.returncode == 0 and line else []
 
 
 HOOKS = {
