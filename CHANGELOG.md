@@ -4,10 +4,6 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
-## Unreleased
-
-The standards' own test suite passes on machines without the Swift tools.
-
 ### Fixed
 
 - **The standards' own tests pass on a machine without swift-format and swiftlint.** One commit test ran the new finish-time check on a Swift fixture, and another loaded a module in a way Python 3.12 refuses. Nothing changes for adopters.
