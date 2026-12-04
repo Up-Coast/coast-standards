@@ -4,6 +4,18 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## Unreleased
+
+The standards' own test suite passes on machines without the Swift tools.
+
+### Fixed
+
+- **The standards' own tests pass on a machine without swift-format and swiftlint.** One commit test ran the new finish-time check on a Swift fixture, and another loaded a module in a way Python 3.12 refuses. Nothing changes for adopters.
+
+### Upgrading
+
+No action needed.
+
 ## 2.2.0 — 2026-12-04
 
 Agents' work is checked when they finish and at commit, the full checks can run after the merge on another machine, and deploys happen only on request or nightly after the checks pass.
