@@ -4,6 +4,10 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.2.3 — 2026-12-04
+
+A new commit gets its own fix attempts
+
 ### Fixed
 
 - **A new commit gets its own fix attempts.** A commit pushed after the fixer had used up its attempts on an earlier commit inherited that count, so the fixer never ran on it. Fix attempts now count per commit.
