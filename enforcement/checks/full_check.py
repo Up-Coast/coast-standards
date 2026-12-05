@@ -246,7 +246,9 @@ def run(root, kind="local", runner=None, record=True, extra=None):
     result = {"kind": kind, "sha": head, "since": since, "runner": runner or "local",
               "first_try": not failed and not retry, "failed": failed, "seconds": seconds,
               "failed_tests": failed_tests, "deployed": None,
-              "fix_attempts": int((prior or {}).get("fix_attempts") or 0) if prior and not runs.passed(prior) else 0,
+              # Fix attempts belong to one commit: a new commit from the builder gets a fresh set.
+              "fix_attempts": int(prior.get("fix_attempts") or 0)
+              if prior and prior.get("sha") == head and not runs.passed(prior) else 0,
               "note": ""}
     result.update(extra or {})
     if record:

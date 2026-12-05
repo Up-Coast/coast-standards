@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+### Fixed
+
+- **A new commit gets its own fix attempts.** A commit pushed after the fixer had used up its attempts on an earlier commit inherited that count, so the fixer never ran on it. Fix attempts now count per commit.
+
+### Upgrading
+
+Re-run the installer. No other changes are needed.
+
 ## 2.2.2 — 2026-12-04
 
 A Fly deploy token is not a deploy; the CI template passes Prettier; runner notes
