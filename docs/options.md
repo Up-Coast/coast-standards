@@ -401,7 +401,7 @@ Prices from GitHub's [Actions billing](https://docs.github.com/en/billing/concep
 
 Print a schedule for it with `nightly.py schedule --print launchd`, `cron` or `systemd`. Switch the nightly deploy off with `"nightly": false` under `deploy`.
 
-A session runs a deploy command only when the builder's latest message asks for one (`deploy.ask_words`). The `deploy-needs-ask` session hook refuses it otherwise.
+A session runs a deploy command only when the builder's latest message asks for one (`deploy.ask_words`). The `deploy-needs-ask` session hook refuses it otherwise. The one exception is a command listed in `deploy.test_commands`, described next.
 
 ### Deploying for device testing
 

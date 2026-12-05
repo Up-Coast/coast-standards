@@ -4,6 +4,8 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.3.0 — 2026-12-05
+
 An owner can let sessions deploy the server side straight from their work while the product has no test server.
 
 ### Added
