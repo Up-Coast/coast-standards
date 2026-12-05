@@ -856,6 +856,42 @@ class DeployNeedsAsk(HookCase):
         self.assertRefused(self.bash("make deploy-prod"), self.REFUSAL)
         self.assertPassed(self.bash("make test"))
 
+    def listed(self, *commands, **more):
+        self.repo.write(".coast/config.json", json.dumps({"deploy": {"test_commands": list(commands), **more}}))
+
+    def test_a_listed_test_deploy_passes_with_no_ask_and_no_stored_message(self):
+        self.listed("firebase deploy --only functions")
+        self.assertPassed(self.bash("firebase deploy --only functions"))
+        self.prompt("fix the typo in the footer")
+        self.assertPassed(self.bash("firebase deploy --only functions"))
+
+    def test_a_listed_test_deploy_with_trailing_arguments_passes(self):
+        self.listed("firebase deploy --only functions")
+        self.assertPassed(self.bash("firebase deploy --only functions --project demo"))
+        self.assertPassed(self.bash("npm test && firebase deploy --only functions"))
+
+    def test_the_same_program_with_other_arguments_is_still_refused(self):
+        self.listed("firebase deploy --only functions")
+        for command in ("firebase deploy --only hosting", "firebase deploy", "firebase deploy --project demo --only functions"):
+            with self.subTest(command=command):
+                self.assertRefused(self.bash(command), self.REFUSAL)
+
+    def test_an_unlisted_deploy_is_still_refused_without_an_ask(self):
+        self.listed("firebase deploy --only functions", command="make deploy-prod")
+        self.assertRefused(self.bash("make deploy-prod"), self.REFUSAL)
+        self.assertRefused(self.bash("fly deploy"), self.REFUSAL)
+        self.assertRefused(self.bash("firebase deploy --only functions && fly deploy"), self.REFUSAL)
+
+    def test_a_listed_command_that_is_no_known_deploy_passes(self):
+        self.listed("make device-server")
+        self.assertPassed(self.bash("make device-server"))
+
+    def test_an_empty_or_missing_list_changes_nothing(self):
+        for config in ({"deploy": {"test_commands": []}}, {"deploy": {}}, {}):
+            with self.subTest(config=config):
+                self.repo.write(".coast/config.json", json.dumps(config))
+                self.assertRefused(self.bash("firebase deploy --only functions"), self.REFUSAL)
+
     def test_the_message_belongs_to_its_session(self):
         self.prompt("deploy please", session="one")
         self.assertPassed(self.bash("npm run deploy", session="one"))

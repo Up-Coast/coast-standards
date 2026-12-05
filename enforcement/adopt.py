@@ -154,7 +154,7 @@ SESSION_HOOKS = (
     ("unpushed-at-stop", "refuse to end a turn with unpushed commits"),
     ("own-checks-at-stop", "refuse to end a turn while format, lint, types or the related tests fail on what the agent changed"),
     ("full-run-once", "refuse a second whole test run or whole type check on commits that already had one"),
-    ("deploy-needs-ask", "refuse a deploy command the builder's own message did not ask for"),
+    ("deploy-needs-ask", "refuse a deploy command the builder's own message did not ask for, except a listed test deploy"),
     ("rules-at-start", "update to the newest release (auto_update), then print the rules and the number"),
 )
 # The writing guides: Claude Code skills an agent follows when it writes documentation. They are

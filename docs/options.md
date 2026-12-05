@@ -61,7 +61,7 @@ Everything is on by default. The defaults look like this:
   "tests_deadline_seconds": 900,
   "full_checks": {"where": "push"},
   "own_checks": {"off": [], "seconds": 600},
-  "deploy": {"command": "", "nightly": true, "time": "02:30", "ask_words": ["deploy", "release", "ship"]},
+  "deploy": {"command": "", "nightly": true, "time": "02:30", "ask_words": ["deploy", "release", "ship"], "test_commands": []},
   "fixer": {"command": "claude -p --permission-mode auto", "attempts": 2},
   "notify": {"command": ""},
   "runs": {"branch": "coast-runs"},
@@ -111,6 +111,7 @@ An example with some changes:
 | `deploy.nightly` | `true` or `false` | `true` | Whether the nightly run deploys after its checks pass. `false` switches the nightly deploy off. |
 | `deploy.time` | 24-hour time | `"02:30"` | When the nightly run starts, in the time zone of the machine that runs it. |
 | `deploy.ask_words` | list of words | `["deploy", "release", "ship"]` | The words that count as the builder asking for a deploy. One of them must be in the builder's latest message for a session to run a deploy command. |
+| `deploy.test_commands` | list of commands | `[]` | Deploy commands a session may run without being asked, for example `["firebase deploy --only functions"]`. A command matches when it has the same program and its arguments start with the listed ones. For a product that is not live, has no test server and cannot show new work on the builder's device until the server has it. The session runs it straight from its work, before the push checks. Empty the list when the product is live or a test server exists. See [Deploying for device testing](#deploying-for-device-testing). |
 | `fixer.command` | text | `"claude -p --permission-mode auto"` | The agent command a failing default branch is handed to. The failures are appended as its last argument. Blank means no agent is started. |
 | `fixer.attempts` | whole number, 0 or more | `2` | How many times the agent may try before the builder is told. |
 | `notify.command` | text | `""` | A command run with one line of text as its last argument when the default branch stays red or a nightly deploy did not happen. Blank means nobody is told. |
@@ -150,7 +151,7 @@ A rule whose every check is switched off is counted as **switched off**, never a
 | `unpushed-at-stop` | Refuses to end an agent's turn with unpushed commits. |
 | `own-checks-at-stop` | Refuses to end an agent's turn while format, lint, types or the related tests fail on the files the agent changed. |
 | `full-run-once` | Refuses a second whole test run or whole type check on commits that already had one. |
-| `deploy-needs-ask` | Refuses a deploy command unless the builder's latest message asks for a deploy. |
+| `deploy-needs-ask` | Refuses a deploy command unless the builder's latest message asks for a deploy. A command that starts with one in `deploy.test_commands` passes. |
 | `rules-at-start` | Updates the project to the newest release when `auto_update` is on, then prints the rules and the enforced count when a session starts. Switching it off also stops automatic updates. |
 
 ### Linters (`linters.off`)
@@ -401,6 +402,18 @@ Prices from GitHub's [Actions billing](https://docs.github.com/en/billing/concep
 Print a schedule for it with `nightly.py schedule --print launchd`, `cron` or `systemd`. Switch the nightly deploy off with `"nightly": false` under `deploy`.
 
 A session runs a deploy command only when the builder's latest message asks for one (`deploy.ask_words`). The `deploy-needs-ask` session hook refuses it otherwise.
+
+### Deploying for device testing
+
+Some products cannot show new work on the builder's device until the server side is deployed. While the product is not live and has no test server, list that deploy command in `deploy.test_commands`:
+
+```json
+"deploy": {"test_commands": ["firebase deploy --only functions"]}
+```
+
+A session runs a listed command at once, from its own work. It does not wait for the push checks or the whole set of checks, and it does not wait to be asked. The whole set runs in the nightly run or before a release build. A command matches when it has the same program and its arguments start with the listed ones, so a run with `--project app` added at the end matches, and the same program with `--only hosting` does not. Every other deploy command still needs the builder's ask.
+
+When the product goes live or a test server exists, set `test_commands` to `[]`. Deploys then go to the test server first, then to production.
 
 ## Run records
 

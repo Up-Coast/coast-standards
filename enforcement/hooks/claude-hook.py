@@ -90,7 +90,9 @@ name; ``verify_rules.py`` resolves it by finding the id in this file and in
   --prod|deploy``, ``netlify deploy``, ``firebase deploy``, ``gcloud … deploy``, ``eas
   submit|update``, a fastlane release, deploy or beta lane, ``xcrun altool --upload-app``) unless
   the stored message holds one of ``deploy.ask_words`` as a whole word in any of its forms; no
-  stored message is a refusal.
+  stored message is a refusal. A command that starts with one of the config's
+  ``deploy.test_commands`` (the same program, the listed arguments first, more after them) passes
+  without an ask: a server deploy that device testing needs, while the product has no test server.
 
 A hook the project's config switches off (``session_hooks.off`` in the state
 dir's ``config.json``, task E5.3) exits 0 with a one-line note on stderr and
@@ -998,8 +1000,9 @@ def full_run_once(event):
 
 
 DEPLOY_SENTENCE = ("deploy-needs-ask: nothing is deployed unless the builder asks for it in their own message, or the "
-                   "nightly run does it. Merge to the default branch and stop there; say in one line that the work is "
-                   "merged and not deployed.")
+                   "nightly run does it, or the command is one of the project's listed test deploys "
+                   "(deploy.test_commands). Merge to the default branch and stop there; say in one line that the work "
+                   "is merged and not deployed.")
 DEPLOY_SCRIPT = re.compile(r"^(deploy|release|publish)")
 FASTLANE_DEPLOY_LANES = {"release", "deploy", "beta"}
 
@@ -1082,6 +1085,19 @@ def is_deploy(program, args, configured):
     return False
 
 
+def test_deploy_commands(deploy):
+    """The commands the owner lists in deploy.test_commands, each as (program, args); none when the key is
+    missing, empty or holds no command."""
+    parsed = [program_and_args(words(text)) for text in deploy.get("test_commands") or [] if str(text).strip()]
+    return [command for command in parsed if command[0]]
+
+
+def is_listed_test_deploy(program, args, listed):
+    """Whether one command is a listed test deploy: the same program, and its arguments start with every
+    argument of the listed command (extra arguments after them are fine)."""
+    return any(program == own_program and args[:len(own_args)] == own_args for own_program, own_args in listed)
+
+
 def asks_folder(root):
     git_dir = run(["git", "rev-parse", "--absolute-git-dir"], cwd=root).stdout.strip()
     return os.path.join(git_dir, "coast-gate", "asks") if git_dir else None
@@ -1104,8 +1120,9 @@ def deploy_needs_ask(event):
     deploy = table.get("deploy") or {}
     own = (deploy.get("command") or "").strip()
     configured = program_and_args(words(own)) if own else None
+    listed = test_deploy_commands(deploy)
     for segment, program, args in commands(command_of(event)):
-        if not is_deploy(program, args, configured):
+        if is_listed_test_deploy(program, args, listed) or not is_deploy(program, args, configured):
             continue
         try:
             with open(ask_file, encoding="utf-8") as handle:

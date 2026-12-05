@@ -137,6 +137,20 @@ class ConfigTests(unittest.TestCase):
                     cfg.load(path=path)
                 self.assertIn("whole number of seconds", str(caught.exception))
 
+    def test_the_test_deploy_list_defaults_to_none_and_must_be_a_list_of_commands(self):
+        self.assertEqual(cfg.defaults()["deploy"]["test_commands"], [])
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "config.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({"deploy": {"command": "make deploy"}}, handle)
+            self.assertEqual(cfg.load(path=path)["deploy"]["test_commands"], [])
+            for wrong in ("firebase deploy", [""], [1]):
+                with open(path, "w", encoding="utf-8") as handle:
+                    json.dump({"deploy": {"test_commands": wrong}}, handle)
+                with self.assertRaises(cfg.ConfigError) as caught:
+                    cfg.load(path=path)
+                self.assertIn("deploy.test_commands", str(caught.exception))
+
     def test_yes_writes_the_default_config_byte_for_byte(self):
         written = self.project.read(".coast/config.json")
         self.assertEqual(written, cfg.dump(cfg.defaults()))

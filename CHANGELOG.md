@@ -4,6 +4,16 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+An owner can let sessions deploy the server side straight from their work while the product has no test server.
+
+### Added
+
+- **A session may run the project's listed test deploy commands without being asked.** List them in `deploy.test_commands` (for example `["firebase deploy --only functions"]`), for a product that is not live, has no test server and cannot show new work on the builder's device until its server has it. The `deploy-needs-ask` session hook lets a command through when it starts with a listed command; every other deploy still needs the builder's ask. The default is an empty list, which changes nothing. Empty the list when the product is live or a test server exists.
+
+### Upgrading
+
+Re-run the installer. No other changes are needed.
+
 ## 2.2.3 — 2026-12-04
 
 A new commit gets its own fix attempts

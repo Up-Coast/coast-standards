@@ -149,6 +149,9 @@ def _validate_team_model(table, source):
     words = deploy.get("ask_words", [])
     if not isinstance(words, list) or not all(isinstance(word, str) and word.strip() for word in words):
         raise ConfigError(f"{source}: 'deploy.ask_words' must be a list of words")
+    test_commands = deploy.get("test_commands", [])
+    if not isinstance(test_commands, list) or not all(isinstance(text, str) and text.strip() for text in test_commands):
+        raise ConfigError(f"{source}: 'deploy.test_commands' must be a list of commands (the default is none)")
     fixer = table.get("fixer") or {}
     if not isinstance(fixer.get("command", ""), str):
         raise ConfigError(f"{source}: 'fixer.command' must be text (blank means no agent is started)")

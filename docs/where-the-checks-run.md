@@ -199,6 +199,7 @@ Read the nightly log, `.git/coast-gate/nightly.log` in the nightly clone. The `n
 ### How do I deploy now?
 
 - **Through an agent:** say so in your own message, using one of `deploy.ask_words` (`deploy`, `release`, `ship`, in any form). The `deploy-needs-ask` session hook refuses a deploy command when your latest message has none of them.
+- **For testing on your device:** list the server deploy command in `deploy.test_commands`. A session then runs it straight from its work, with no ask and no wait for the checks. See [Deploying for device testing](options.md#deploying-for-device-testing).
 - **Yourself:** run the deploy command. The session hooks do not apply to you.
 - **Checked first:** in the nightly clone, run `python3 .coast/checks/nightly.py deploy`. It checks the default branch, hands a failure to the fixer, and deploys only when green.
 

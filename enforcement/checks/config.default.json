@@ -37,7 +37,8 @@
     "command": "",
     "nightly": true,
     "time": "02:30",
-    "ask_words": ["deploy", "release", "ship"]
+    "ask_words": ["deploy", "release", "ship"],
+    "test_commands": []
   },
   "fixer": {
     "command": "claude -p --permission-mode auto",

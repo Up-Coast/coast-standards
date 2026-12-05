@@ -307,7 +307,7 @@ The committed `.claude/settings.json` wires every hook to one script, `claude-ho
 | `rules-at-start` | `SessionStart` | When `auto_update` is on, first moves the project to the newest release and commits it (`checks/self_update.py`; see docs/options.md, Automatic updates). Then prints as context: platform and project type, the enforced/total number (read from the CLAUDE.md block `adopt.py` wrote), the review-only rules, the ratchet counts, and one line when the run records say the default branch is red. Always exits 0. | 01 |
 | `own-checks-at-stop` | `PostToolUse` (edit tools), `Stop`, `SubagentStop` | PostToolUse records the edited file for the session. Stop and SubagentStop refuse to end the turn while format, lint, types or the direct tests fail on the files this session (or this agent) changed (`checks/own_checks.py`). Does not pass on `stop_hook_active`. | 06 |
 | `full-run-once` | `PreToolUse`, `Bash` | Refuses a whole test run or whole type check when one is already on record for the commit or an ancestor, or when `full_checks.where` is `after-merge` and the records branch exists (`checks/full_check.py may-run`). | 06 |
-| `deploy-needs-ask` | `UserPromptSubmit`, `PreToolUse`, `Bash` | Stores the builder's latest message, and refuses a deploy command unless that message holds one of `deploy.ask_words`. | 00, 07 |
+| `deploy-needs-ask` | `UserPromptSubmit`, `PreToolUse`, `Bash` | Stores the builder's latest message, and refuses a deploy command unless that message holds one of `deploy.ask_words` or the command starts with one in `deploy.test_commands`. | 00, 07 |
 
 How the hook finds its inputs:
 
