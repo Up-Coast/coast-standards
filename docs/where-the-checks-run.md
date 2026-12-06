@@ -194,7 +194,7 @@ Read the nightly log, `.git/coast-gate/nightly.log` in the nightly clone. The `n
 | The checks could not run | `not deployed tonight: the checks could not run` |
 | Still red after the fixer's attempts | `not deployed tonight: main is red after N fix attempt(s): …` |
 | `deploy.command` is blank | `not deployed tonight: deploy.command is blank` |
-| The deploy command failed | `not deployed tonight: the deploy command exited N`, with the path of `last-deploy.log` |
+| The deploy command failed, and still failed after the fixer's attempts | `not deployed tonight: the deploy command exited N after K fix attempt(s)`, with the path of `last-deploy.log` |
 
 ### How do I deploy now?
 

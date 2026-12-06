@@ -6,6 +6,7 @@ The battery, the fixer, the notify command and the deploy command are stubs (tea
 Run from the repo root:  python3 tools/run_tests.py test_nightly
 """
 
+import json
 import os
 import unittest
 
@@ -91,6 +92,68 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(repo.lines("deploy"), [])
         self.assertFalse(any(r["deployed"] for r in repo.branch_records()))
         self.assertTrue(all(r["failed"] for r in repo.branch_records()), "nothing was recorded green")
+
+    def with_config(self, change, **kwargs):
+        """A repo whose pushed config was changed by `change(table, repo)`: for a deploy command that
+        needs the repo's own log paths."""
+        repo = TeamRepo(**kwargs)
+        self.addCleanup(repo.cleanup)
+        path = os.path.join(repo.path, ".coast", "config.json")
+        with open(path, encoding="utf-8") as handle:
+            table = json.load(handle)
+        change(table, repo)
+        repo.write(".coast/config.json", json.dumps(table, indent=2))
+        repo.commit("the deploy command", push=True)
+        return repo
+
+    @staticmethod
+    def fails_until_the_fixer_ran(table, repo):
+        """The deploy exits 3 until the fixer has been called once."""
+        table["deploy"]["command"] = (
+            f"if test -s {repo.logs['fixer']}; then echo deployed >> {repo.logs['deploy']}; "
+            f"else echo tried >> {repo.logs['deploy']}; echo 'lock timeout'; exit 3; fi")
+
+    @staticmethod
+    def always_fails(table, repo):
+        """The deploy exits 4 every time."""
+        table["deploy"]["command"] = f"echo tried >> {repo.logs['deploy']}; exit 4"
+
+    def test_a_failed_deploy_goes_to_the_agent_and_is_run_again(self):
+        repo = self.with_config(self.fails_until_the_fixer_ran, fixer_args="--noop")
+        status, out, err = repo.run("nightly", "deploy")
+        self.assertEqual(status, 0, out + err)
+        (prompt,) = repo.lines("fixer")
+        self.assertIn("the deploy command failed", prompt)
+        self.assertIn("exited 3.", prompt)
+        self.assertIn("lock timeout", prompt)
+        self.assertIn("wherever it is", prompt)
+        self.assertIn("Do not run the deploy command yourself", prompt)
+        self.assertIn("nightly: deploy fix attempt 1 of 2", out)
+        self.assertEqual(repo.lines("deploy"), ["tried", "deployed"])
+        self.assertEqual([r["deployed"] for r in repo.branch_records()], [False, True])
+        self.assertEqual(repo.lines("notify"), [])
+        self.assertEqual(len(repo.battery_calls()), 1, "the commit did not change, so it is not checked twice")
+
+    def test_a_deploy_that_keeps_failing_tells_the_builder_after_the_attempts(self):
+        repo = self.with_config(self.always_fails, fixer_args="--noop")
+        status, _, _ = repo.run("nightly", "deploy")
+        self.assertEqual(status, 1)
+        self.assertEqual(len(repo.lines("fixer")), 2)
+        self.assertEqual(repo.lines("deploy"), ["tried", "tried", "tried"])
+        (line,) = repo.lines("notify")
+        self.assertTrue(line.startswith("project: not deployed tonight: the deploy command exited 4 after 2 fix attempt(s)"), line)
+        self.assertFalse(repo.branch_records()[-1]["deployed"])
+
+    def test_a_failed_deploy_with_no_agent_tells_the_builder_at_once(self):
+        def no_agent(table, repo):
+            self.always_fails(table, repo)
+            table["fixer"]["command"] = ""
+        repo = self.with_config(no_agent)
+        status, _, _ = repo.run("nightly", "deploy")
+        self.assertEqual(status, 1)
+        self.assertEqual(repo.lines("deploy"), ["tried"])
+        (line,) = repo.lines("notify")
+        self.assertIn("the deploy command exited 4 after 0 fix attempt(s)", line)
 
     def test_nothing_new_since_the_last_deploy_checks_and_deploys_nothing(self):
         repo = self.make()

@@ -597,7 +597,7 @@ nightly.py red
 |---|---|
 | `check` | `full_check.py run --kind main-check`. Exits 1 when red. |
 | `fix` | Needs a clean checkout on the default branch. Pulls, then hands the newest red record for HEAD to `fixer.command`, with the failure lines and the fixing rules as its last argument. Checks again after each attempt, up to `fixer.attempts`. Sends `notify.command` one line when it stays red. |
-| `deploy` | Stops when `deploy.nightly` is false. Needs a clean checkout on the default branch. Pulls; stops when a deployed record already covers HEAD. Runs the whole set once, fixes when red, then runs `deploy.command` through `sh -c`, with its output in `<git dir>/coast-gate/last-deploy.log`. Every way it does not deploy sends `notify.command` one line. |
+| `deploy` | Stops when `deploy.nightly` is false. Needs a clean checkout on the default branch. Pulls; stops when a deployed record already covers HEAD. Runs the whole set once, fixes when red, then runs `deploy.command` through `sh -c`, with its output in `<git dir>/coast-gate/last-deploy.log`. When the command fails, hands `fixer.command` the command, its exit status, the last lines of that log and the deploy fixing rules, then starts the run again, up to `fixer.attempts` times. Every way it does not deploy sends `notify.command` one line. |
 | `schedule --print` | Prints a launchd agent, a crontab line or systemd units that run `nightly.py deploy` at `deploy.time`. It installs nothing. |
 | `red` | One line when the newest record for the remote's default branch is red; nothing when green. The `rules-at-start` hook prints it. |
 

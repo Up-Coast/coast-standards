@@ -4,6 +4,18 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.4.0 — 2026-12-06
+
+A nightly deploy that fails goes to the fixer agent and is run again.
+
+### Changed
+
+- **A nightly deploy that fails is handed to the fixer agent and run again.** Before, a failing `deploy.command` only sent one line to `notify.command`, so a deploy that a retry or a small fix would have finished waited for a person. The agent now gets the command, its exit status and the end of its output, finds the cause and fixes it, and the run starts again, up to `fixer.attempts` times. The builder is told only when the deploy still fails after that. The notify line now ends `exited N after K fix attempt(s)`.
+
+### Upgrading
+
+Re-run the installer. A `notify.command` that matches on the old line `the deploy command exited N (` needs the new wording. To keep the old behaviour, set `fixer.command` to `""`.
+
 ## 2.3.0 — 2026-12-05
 
 An owner can let sessions deploy the server side straight from their work while the product has no test server.

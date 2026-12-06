@@ -4,7 +4,8 @@
     nightly.py check  [--runner TEXT]   the job after a merge: full_check run --kind main-check; exit 1 when red
     nightly.py fix    [--runner TEXT]   the default branch is red on record: hand it to the agent, check again,
                                         tell the builder when it stays red
-    nightly.py deploy [--runner TEXT]   the nightly run: pull, check, fix when red, deploy when green
+    nightly.py deploy [--runner TEXT]   the nightly run: pull, check, fix when red, deploy when green; a deploy
+                                        that fails goes to the agent and is run again
     nightly.py schedule --print launchd|cron|systemd
                                         what runs ``nightly.py deploy`` at deploy.time; it only prints
     nightly.py red                      one line when the newest record for the remote's default branch
@@ -15,6 +16,8 @@ The settings come from the project's config: ``deploy.command``, ``deploy.nightl
 ``notify.command`` (run with one line as its last argument; blank prints the line) and
 ``runs.branch``. The agent is told to fix the cause on the default branch, never weaken a test,
 run only the failed tests and the tests related to what it changes, commit and push, and not deploy.
+When the deploy command itself fails, the agent is told to find the cause and fix it, wherever it is, and
+the nightly run then runs the deploy again, up to ``fixer.attempts`` times.
 
 Stdlib only; shipped into the project's checks directory with the other checks.
 """
@@ -44,11 +47,18 @@ FIX_LOG = "last-fix.log"
 DEPLOY_LOG = "last-deploy.log"
 NIGHTLY_LOG = "nightly.log"
 FAILURE_LINES = 40
+LANDING_RULES = ("Land the fix on the default branch the way this project lands work: push it, or, when the branch "
+                 "is protected and refuses the push, open a pull request and merge it yourself once its checks pass.")
 FIX_RULES = ("Fix the cause on the default branch. Never weaken, skip or delete a test to make it pass. "
              "Run only the tests that failed and the tests related to what you change, never the whole suite. "
-             "Land the fix on the default branch the way this project lands work: push it, or, when the branch "
-             "is protected and refuses the push, open a pull request and merge it yourself once its checks pass. "
-             "Do not deploy.")
+             f"{LANDING_RULES} Do not deploy.")
+DEPLOY_FIX_RULES = ("Find out why the deploy failed and fix the cause, wherever it is, so the deploy can finish: in the "
+                    "project's code, or in what the deploy depends on (a tool missing on this machine, a lock that is "
+                    "still held, a service that was briefly down). Never weaken, skip or delete a test, never delete "
+                    "data and never skip a database change to get past it. When the fix is a change to the project, "
+                    "run only the tests related to what you change. "
+                    f"{LANDING_RULES} When the cause has already passed and nothing needs changing, change nothing "
+                    "and say so. Do not run the deploy command yourself: the nightly run runs it again when you finish.")
 # What `schedule --print launchd` fills; the example template in enforcement/ci carries these names.
 PLACEHOLDERS = {"label": "__LABEL__", "python": "__PYTHON__", "nightly": "__NIGHTLY_PY__", "root": "__PROJECT_FOLDER__",
                 "hour": "__HOUR__", "minute": "__MINUTE__", "log": "__LOG_FILE__", "path": "__PATH__"}
@@ -108,6 +118,22 @@ def fix_prompt(record, root):
     if failures:
         lines += ["Failure lines:", *failures]
     lines.append(FIX_RULES)
+    return "\n".join(lines)
+
+
+def deploy_fix_prompt(root, command, status):
+    """The prompt the agent gets when the deploy command failed: the command, how it ended, the end of its
+    output, the rules."""
+    lines = [f"The checks passed at {full_check.short(runs.head_sha(root))}, and then the deploy command failed: "
+             f"`{command}` exited {status}."]
+    try:
+        with open(os.path.join(runs.git_dir(root), runs.GATE_DIR, DEPLOY_LOG), encoding="utf-8") as handle:
+            output = [line for line in handle.read().splitlines() if line.strip()][-FAILURE_LINES:]
+    except OSError:
+        output = []
+    if output:
+        lines += ["The end of its output:", *output]
+    lines.append(DEPLOY_FIX_RULES)
     return "\n".join(lines)
 
 
@@ -179,7 +205,10 @@ def fix(root, runner):
     return 1
 
 
-def deploy(root, runner):
+def deploy(root, runner, deploy_fixes=0):
+    """The nightly run. ``deploy_fixes`` counts the times the agent has already been handed a failed deploy
+    in this run; after each, the whole run starts again, so a fix that changed the default branch is checked
+    before it is deployed."""
     table = runs.load_config(root)
     project = runs.project_name(root, table)
     settings = table.get("deploy") or {}
@@ -218,11 +247,19 @@ def deploy(root, runner):
         return 0
     print(f"nightly: deploying {full_check.short(runs.head_sha(root))}: {command}")
     status, _ = full_check.stream(root, ["sh", "-c", command], DEPLOY_LOG)
+    fixer = table.get("fixer") or {}
+    agent, limit = (fixer.get("command") or "").strip(), int(fixer.get("attempts", 2))
+    if status != 0 and agent and deploy_fixes < limit:
+        record_pending(root, pending, sha=runs.head_sha(root), deployed=False,
+                       note=f"the deploy command exited {status}; handed to the agent")
+        print(f"nightly: deploy fix attempt {deploy_fixes + 1} of {limit}: {agent}")
+        full_check.stream(root, shlex.split(agent) + [deploy_fix_prompt(root, command, status)], FIX_LOG)
+        return deploy(root, runner, deploy_fixes + 1)
     record_pending(root, pending, sha=runs.head_sha(root), deployed=status == 0,
                    note="" if status == 0 else f"the deploy command exited {status}")
     if status != 0:
-        notify(table, f"{project}: not deployed tonight: the deploy command exited {status} "
-                      f"(the output is in {os.path.join(runs.git_dir(root), runs.GATE_DIR, DEPLOY_LOG)})")
+        notify(table, f"{project}: not deployed tonight: the deploy command exited {status} after {deploy_fixes} "
+                      f"fix attempt(s) (the output is in {os.path.join(runs.git_dir(root), runs.GATE_DIR, DEPLOY_LOG)})")
         return 1
     print("nightly: deployed")
     return 0

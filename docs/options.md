@@ -112,8 +112,8 @@ An example with some changes:
 | `deploy.time` | 24-hour time | `"02:30"` | When the nightly run starts, in the time zone of the machine that runs it. |
 | `deploy.ask_words` | list of words | `["deploy", "release", "ship"]` | The words that count as the builder asking for a deploy. One of them must be in the builder's latest message for a session to run a deploy command. |
 | `deploy.test_commands` | list of commands | `[]` | Deploy commands a session may run without being asked, for example `["firebase deploy --only functions"]`. A command matches when it has the same program and its arguments start with the listed ones. For a product that is not live, has no test server and cannot show new work on the builder's device until the server has it. The session runs it straight from its work, before the push checks. Empty the list when the product is live or a test server exists. See [Deploying for device testing](#deploying-for-device-testing). |
-| `fixer.command` | text | `"claude -p --permission-mode auto"` | The agent command a failing default branch is handed to. The failures are appended as its last argument. Blank means no agent is started. |
-| `fixer.attempts` | whole number, 0 or more | `2` | How many times the agent may try before the builder is told. |
+| `fixer.command` | text | `"claude -p --permission-mode auto"` | The agent command a failing default branch, or a nightly deploy that failed, is handed to. The failures are appended as its last argument. Blank means no agent is started. |
+| `fixer.attempts` | whole number, 0 or more | `2` | How many times the agent may try before the builder is told. A failed nightly deploy gets the same number of attempts, counted separately. |
 | `notify.command` | text | `""` | A command run with one line of text as its last argument when the default branch stays red or a nightly deploy did not happen. Blank means nobody is told. |
 | `runs.branch` | branch name | `"coast-runs"` | The branch the run records are kept on. See [Run records](#run-records). |
 | `xcode_cloud.issuer_id` | text | `""` | The issuer id of the App Store Connect API key that `xcode_cloud.py hours` reads the team's Xcode Cloud hours with. `ASC_ISSUER_ID` overrides it. |
@@ -397,7 +397,8 @@ Prices from GitHub's [Actions billing](https://docs.github.com/en/billing/concep
 2. Run the whole set of checks, once.
 3. If anything fails, hand it to the fixer, as in [When the default branch is red](#when-the-default-branch-is-red).
 4. When everything passes, run `deploy.command`.
-5. When it cannot reach green, do not deploy, and send one line to `notify.command`.
+5. If the deploy command fails, hand the failure to the fixer with the end of the command's output. The agent finds the cause and fixes it, in the project or in what the deploy depends on. Then the run starts again from step 1, so a fix that changed the default branch is checked before it is deployed. This happens up to `fixer.attempts` times.
+6. When it cannot reach green, or the deploy still fails after the fixer's attempts, do not deploy, and send one line to `notify.command`.
 
 Print a schedule for it with `nightly.py schedule --print launchd`, `cron` or `systemd`. Switch the nightly deploy off with `"nightly": false` under `deploy`.
 

@@ -97,5 +97,5 @@ In your project. The installer copies the checks, hooks and rules into it. It re
 ## What it never does
 
 - The checks never send your code anywhere. The CI templates run only where you install them.
-- The checks never call an AI model. The one exception is the fixer: when the default branch is red, `nightly.py fix` starts the agent in `fixer.command`. Set it to `""` to start none.
-- The checks never edit your code. They only refuse. The fixer agent edits code only to make a red default branch pass.
+- The checks never call an AI model. The one exception is the fixer: when the default branch is red, or the nightly deploy command fails, `nightly.py` starts the agent in `fixer.command`. Set it to `""` to start none.
+- The checks never edit your code. They only refuse. The fixer agent edits code only to make a red default branch pass or a failed nightly deploy finish.
