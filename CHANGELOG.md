@@ -4,6 +4,18 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.6.0 — 2026-12-06
+
+The server decides what an account may do, and the owner's own account is never blocked from testing in any build.
+
+### Added
+
+- **The server decides what an account may do, and the owner's own account is never blocked from testing.** Two rules in `rules/10-development-environment.md`. A developer or tester setting must reach the server, which obeys it for the owner's account alone. The owner's account, marked once on the server, gets the Developer menu in every build, with an access choice for the owner, the free experience and each paid experience.
+
+### Upgrading
+
+Nothing to run. In an app with a server, check that the Developer menu's access choice is sent to the server and that the owner's account carries its mark.
+
 ## 2.5.0 — 2026-12-06
 
 The pre-push test run has no time limit: the tests-deadline check and tests_deadline_seconds are removed.
