@@ -61,6 +61,7 @@ Everything is on by default. The defaults look like this:
   "full_checks": {"where": "push"},
   "own_checks": {"off": [], "seconds": 600},
   "deploy": {"command": "", "nightly": true, "time": "02:30", "ask_words": ["deploy", "release", "ship"], "test_commands": []},
+  "versioning": {"scheme": "semver", "custom": ""},
   "fixer": {"command": "claude -p --permission-mode auto", "attempts": 2},
   "notify": {"command": ""},
   "runs": {"branch": "coast-runs"},
@@ -110,6 +111,8 @@ An example with some changes:
 | `deploy.time` | 24-hour time | `"02:30"` | When the nightly run starts, in the time zone of the machine that runs it. |
 | `deploy.ask_words` | list of words | `["deploy", "release", "ship"]` | The words that count as the builder asking for a deploy. One of them must be in the builder's latest message for a session to run a deploy command. |
 | `deploy.test_commands` | list of commands | `[]` | Deploy commands a session may run without being asked, for example `["firebase deploy --only functions"]`. A command matches when it has the same program and its arguments start with the listed ones. For a product that is not live, has no test server and cannot show new work on the builder's device until the server has it. The session runs it straight from its work, before the push checks. Empty the list when the product is live or a test server exists. See [Deploying for device testing](#deploying-for-device-testing). |
+| `versioning.scheme` | `semver`, `calver` or `custom` | `"semver"` | How an agent decides a release's version from what changed since the last one. `semver` is the convention in `rules/07-documentation-git-process.md`: 0.x for betas, 1.0 for the first public launch, minor for new functionality, patch for bug fixes only, major for something significant. `calver` builds the version from the release date. `custom` uses the text in `versioning.custom`. |
+| `versioning.custom` | text | `""` | Your own version scheme, in a sentence or two, for example `major.week.build, as in 1.26.2 for week 2 of 2026`. Required when `versioning.scheme` is `custom`, and an agent follows it instead of the default. With `calver` it may describe the form of the date. |
 | `fixer.command` | text | `"claude -p --permission-mode auto"` | The agent command a failing default branch, or a nightly deploy that failed, is handed to. The failures are appended as its last argument. Blank means no agent is started. |
 | `fixer.attempts` | whole number, 0 or more | `2` | How many times the agent may try before the builder is told. A failed nightly deploy gets the same number of attempts, counted separately. |
 | `notify.command` | text | `""` | A command run with one line of text as its last argument when the default branch stays red or a nightly deploy did not happen. Blank means nobody is told. |

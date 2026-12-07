@@ -43,6 +43,7 @@ GROUPS = ("rules", "seats", "session_hooks", "linters", "writing_guides")
 SEVERITY_RANK = {"block": 2, "ratchet": 1, "advisory": 0}
 SEATS = ("build", "tests", "lint", "format", "rules-scan", "doc-comments", "jscpd", "own-checks", "gh-ruleset")
 FULL_CHECKS_WHERE = ("push", "after-merge")
+VERSION_SCHEMES = ("semver", "calver", "custom")
 OWN_CHECKS = ("format", "lint", "types", "tests")
 RETIRED_WORDING_ID = "retired-wording"
 
@@ -148,6 +149,14 @@ def _validate_team_model(table, source):
     test_commands = deploy.get("test_commands", [])
     if not isinstance(test_commands, list) or not all(isinstance(text, str) and text.strip() for text in test_commands):
         raise ConfigError(f"{source}: 'deploy.test_commands' must be a list of commands (the default is none)")
+    versioning = table.get("versioning") or {}
+    if versioning.get("scheme", "semver") not in VERSION_SCHEMES:
+        raise ConfigError(f"{source}: 'versioning.scheme' is one of {', '.join(VERSION_SCHEMES)} (the default is semver)")
+    custom = versioning.get("custom", "")
+    if not isinstance(custom, str):
+        raise ConfigError(f"{source}: 'versioning.custom' must be text describing the scheme (blank unless the scheme is custom)")
+    if versioning.get("scheme") == "custom" and not custom.strip():
+        raise ConfigError(f"{source}: 'versioning.scheme' is custom, so 'versioning.custom' must describe the scheme")
     fixer = table.get("fixer") or {}
     if not isinstance(fixer.get("command", ""), str):
         raise ConfigError(f"{source}: 'fixer.command' must be text (blank means no agent is started)")

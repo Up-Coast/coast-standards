@@ -4,6 +4,18 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.7.0 — 2026-12-07
+
+The default versioning convention is a rule, and each project can choose its scheme in the config.
+
+### Added
+
+- **A version rule, and a `versioning` setting for the scheme.** `rules/07-documentation-git-process.md` now says how an agent decides a release's version before it cuts any build: from what changed since the last release, never from the build number alone. The default scheme is semantic versioning: 0.x for beta releases, 1.0 for the first public launch, a minor version for new functionality, a patch version for bug fixes and very small changes only, a major version for something significant. The build number is a separate counter, never part of the version and never the patch number, and a product that has not launched publicly is never 1.0 or higher. A project on another scheme sets `versioning.scheme` in `.coast/config.json` to `calver` or `custom`; for `custom` the builder describes the scheme in `versioning.custom` and the agent follows that text. The installer writes the scheme into the project's agent context file. The rule is held by review; no check enforces it.
+
+### Upgrading
+
+Re-run the installer. It adds `"versioning": {"scheme": "semver", "custom": ""}` to `.coast/config.json` and keeps every value you set. Change `scheme` only if the project does not use semantic versioning.
+
 ## 2.6.0 — 2026-12-06
 
 The server decides what an account may do, and the owner's own account is never blocked from testing in any build.

@@ -146,6 +146,44 @@ class ConfigTests(unittest.TestCase):
                     cfg.load(path=path)
                 self.assertIn("deploy.test_commands", str(caught.exception))
 
+    def test_versioning_defaults_to_semver_keeps_a_builders_values_and_refuses_a_bad_scheme(self):
+        self.assertEqual(cfg.defaults()["versioning"], {"scheme": "semver", "custom": ""})
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "config.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({"deploy": {"command": "make deploy"}}, handle)
+            self.assertEqual(cfg.load(path=path)["versioning"]["scheme"], "semver")
+            text = "major.week.build, as in 1.26.2 for week 2 of 2026"
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({"versioning": {"scheme": "custom", "custom": text}}, handle)
+            self.assertEqual(cfg.load(path=path)["versioning"], {"scheme": "custom", "custom": text})
+            for wrong in ({"scheme": "lunar"}, {"scheme": "custom"}, {"scheme": "calver", "custom": 3}):
+                with open(path, "w", encoding="utf-8") as handle:
+                    json.dump({"versioning": wrong}, handle)
+                with self.assertRaises(cfg.ConfigError) as caught:
+                    cfg.load(path=path)
+                self.assertIn("versioning.", str(caught.exception))
+
+    def test_an_existing_config_gains_the_versioning_block_on_re_adoption_and_the_agent_is_told_the_scheme(self):
+        table = json.loads(self.project.read(".coast/config.json"))
+        del table["versioning"]
+        table["deploy"]["command"] = "make deploy"
+        self.project.write(".coast/config.json", json.dumps(table, indent=2))
+        code, out = self.project.adopt("--yes")
+        self.assertEqual(code, 0, out)
+        table = json.loads(self.project.read(".coast/config.json"))
+        self.assertEqual(table["versioning"], {"scheme": "semver", "custom": ""})
+        self.assertEqual(table["deploy"]["command"], "make deploy")
+        self.assertIn("semantic versioning", self.project.read("CLAUDE.md"))
+        text = "year.week, as in 26.2"
+        self.write_config(versioning__scheme="custom")
+        self.write_config(versioning__custom=text)
+        code, out = self.project.adopt("--yes")
+        self.assertEqual(code, 0, out)
+        block = self.project.read("CLAUDE.md")
+        self.assertIn(f"follow instead of the default: {text}", block)
+        self.assertNotIn("semantic versioning", block)
+
     def test_yes_writes_the_default_config_byte_for_byte(self):
         written = self.project.read(".coast/config.json")
         self.assertEqual(written, cfg.dump(cfg.defaults()))

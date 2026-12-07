@@ -698,6 +698,7 @@ class Adoption:
                            "SETTINGS_FILE": self.layout["settings_file"], "CONFIG_FILE": self.state(config_table.FILE_NAME),
                            "EXCEPTIONS_FILE": self.state("rules-exceptions.json"),
                            "WRITING_GUIDES": self.writing_guides_sentence(),
+                           "VERSIONING": self.versioning_sentence(),
                            "TODAY": self.today.isoformat(), "UNTIL": (self.today + _dt.timedelta(days=14)).isoformat()}.items():
             filled = filled.replace("{{" + key + "}}", str(value))
         block = filled.strip("\n")
@@ -715,6 +716,19 @@ class Adoption:
             new = f"# {os.path.basename(self.project)} — Agent Context\n\n{block}\n"
         self.put(context, new.encode("utf-8"), governed=False)
         self.say("note", context, f"rules {number_label()} {counts['machine']} of {counts['total']}")
+
+    def versioning_sentence(self):
+        """What the project's CLAUDE.md tells an agent about how its versions are chosen (rules/07)."""
+        versioning = self.config.get("versioning") or {}
+        scheme, custom = versioning.get("scheme", "semver"), (versioning.get("custom") or "").strip()
+        if scheme == "custom":
+            return f"This project's own version scheme, which you follow instead of the default: {custom}"
+        if scheme == "calver":
+            suffix = f" The builder describes the form: {custom}" if custom else ""
+            return f"This project's versions are built from the release date (calendar versioning).{suffix}"
+        return ("This project uses semantic versioning as rules/07 describes it: 0.x for beta releases, 1.0 for the first "
+                "public launch, a minor version for new functionality, a patch version for bug fixes and very small changes only, "
+                "a major version for something significant.")
 
     def writing_guides_sentence(self):
         on = self.writing_guides_on()
