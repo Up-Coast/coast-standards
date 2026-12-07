@@ -16,7 +16,7 @@ Each rule is in one of these groups:
 
 | Group | What holds the rule |
 |---|---|
-| **machine** | A check refuses the change: the rules scanner (`{{CHECKS_DIR}}/check_rules.py`), the platform's linter with the shipped config, a tool the pre-push hook runs (jscpd, warnings-as-errors, the test time limit, gh-ruleset), or a git or Claude Code hook. |
+| **machine** | A check refuses the change: the rules scanner (`{{CHECKS_DIR}}/check_rules.py`), the platform's linter with the shipped config, a tool the pre-push hook runs (jscpd, warnings-as-errors, gh-ruleset), or a git or Claude Code hook. |
 | **partly** | A check and a reviewer share the rule, or one of the rule's checks is switched off in the config. |
 | **advisory** | The scanner reports it, but nothing fails. |
 | **reviewer** | Only a reviewer can judge it. Every review returns one row per rule, with evidence. |
@@ -62,7 +62,7 @@ What runs depends on what the push changed:
 - **Deploy only when the builder's latest message asks for it.** Otherwise merge to the default branch, stop, and say in one line that the work is merged and not deployed. `deploy-needs-ask` refuses the rest. The one exception is a command the owner listed in `deploy.test_commands` for device testing: run it straight from your work, then say in one line what you deployed.
 - **A red default branch comes first.** When the session starts with `The default branch is RED on record`, fix that before other work.
 - **The session hooks load only when Claude Code is opened in this project's folder.** If this session did not start with `Coast Standards — what this session is held to:`, none of them run. Tell the builder in one line to reopen Claude Code in the project's folder. The git hooks still run on commit and push, and the commit runs the finish-time check on the staged code files.
-- **When checks are slow,** do not work around them. Tell the builder the options, which are theirs to choose: `full_checks.where: after-merge`, `own_checks.off`, `own_checks.seconds`, `tests_deadline_seconds`, or a dated entry in the exceptions file.
+- **When checks are slow,** do not work around them. Tell the builder the options, which are theirs to choose: `full_checks.where: after-merge`, `own_checks.off`, `own_checks.seconds`, or a dated entry in the exceptions file.
 
 The full page: `{{STANDARDS_PATH}}/docs/where-the-checks-run.md`.
 

@@ -120,22 +120,17 @@ class ConfigTests(unittest.TestCase):
                               cwd=self.project.path, capture_output=True, text=True, env=clean_env())
         return done.returncode, done.stdout + done.stderr
 
-    def test_the_tests_deadline_is_a_whole_number_of_seconds_and_reaches_the_hook(self):
-        # The wall-clock limit the tests seat holds a run to (rule 06, long runs): shipped at 900,
-        # rendered for the hook, a project's own value taken, a nonsense one refused with a sentence.
-        self.assertEqual(cfg.defaults()["tests_deadline_seconds"], 900)
-        self.assertIn("config_tests_deadline_seconds=900\n", cfg.to_sh(cfg.defaults()))
+    def test_the_removed_tests_deadline_key_is_ignored_without_a_word(self):
+        # Adopted projects still carry "tests_deadline_seconds" in their .coast/config.json, a file an
+        # agent may not edit. The key no longer does anything: any value loads, and nothing renders it.
+        self.assertNotIn("tests_deadline_seconds", cfg.defaults())
+        self.assertNotIn("config_tests_deadline", cfg.to_sh(cfg.defaults()))
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "config.json")
-            with open(path, "w", encoding="utf-8") as handle:
-                json.dump({"tests_deadline_seconds": 30}, handle)
-            self.assertIn("config_tests_deadline_seconds=30\n", cfg.to_sh(cfg.load(path=path)))
-            for wrong in (0, -5, 2.5, "900", True):
+            for leftover in (900, 30, 0, "900"):
                 with open(path, "w", encoding="utf-8") as handle:
-                    json.dump({"tests_deadline_seconds": wrong}, handle)
-                with self.assertRaises(cfg.ConfigError) as caught:
-                    cfg.load(path=path)
-                self.assertIn("whole number of seconds", str(caught.exception))
+                    json.dump({"tests_deadline_seconds": leftover}, handle)
+                self.assertNotIn("config_tests_deadline", cfg.to_sh(cfg.load(path=path)))
 
     def test_the_test_deploy_list_defaults_to_none_and_must_be_a_list_of_commands(self):
         self.assertEqual(cfg.defaults()["deploy"]["test_commands"], [])

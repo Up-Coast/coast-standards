@@ -54,7 +54,6 @@ The finish-time check and the commit checks are the same in every setup.
 4. In the workflow, replace the placeholder install step in both jobs with the project's install command, for example `npm ci`.
    - The runner reads its `PATH` from the `.path` file in its folder and other variables from `.env` there. Put the folders of the project's tools (Node, the package manager, the deploy tool) in `.path`. A type check that needs more memory than Node's default gets `NODE_OPTIONS=--max-old-space-size=8192` in `.env`.
    - On macOS, `./svc.sh install` starts the runner in its own security session, which cannot read the login keychain. An agent program that keeps its sign-in there then reports that it is not signed in. Remove the `SessionCreate` key from the runner's file in `~/Library/LaunchAgents`, then unload and load it.
-   - A slower machine may need more than `tests_deadline_seconds` for the whole suite. Time one run there before raising the limit.
 5. Install and sign in the agent program named in `fixer.command` on that machine. The fixer runs there when the default branch is red.
 6. Clone the project on that machine into a folder used only for the nightly run. The nightly run refuses a checkout that is not on the default branch, or has changed tracked files.
 7. In that clone, print the schedule, then save and load it as the printed comment says:
@@ -141,7 +140,7 @@ Try these, in this order:
 
 1. **Move the whole set out of the push.** Set `full_checks.where` to `after-merge`. The push then runs the quick checks only. This needs somewhere for the whole set to run: see [Choose a setup](#choose-a-setup).
 2. **Switch off a piece of the finish-time check.** List it in `own_checks.off`: `format`, `lint`, `types` or `tests`. Switch the whole check off with `own-checks-at-stop` in `session_hooks.off`.
-3. **Change the time limits.** `own_checks.seconds` limits one finish-time check (600 by default). A check that passes it is reported as not judged, and the turn ends. `tests_deadline_seconds` limits the push's test run (900 by default). A run that long usually means a test hangs: find it before you raise the limit.
+3. **Change the time limit.** `own_checks.seconds` limits one finish-time check (600 by default). A check that passes it is reported as not judged, and the turn ends. The push's test run has no time limit.
 4. **Excuse one step until a date.** A person adds an entry to `.coast/rules-exceptions.json` ([Exceptions file](options.md#exceptions-file)). An entry for `format`, `lint`, `tests` or `build` also excuses that piece of the finish-time check (`build` excuses `types`).
 
 Two waits are normal:

@@ -60,16 +60,6 @@ Build warnings, linter findings, formatter findings and duplicate code do not re
 2. Fix what failed.
 3. Push again. If tests failed, the retry runs only those test files and the tests your new changes reach, as long as nobody pushed to the default branch in between.
 
-## "The test run passed … s with no verdict" (`tests-deadline`)
-
-**Means:** the tests did not finish within `tests_deadline_seconds` (default 900 seconds). The pre-push hook stopped the run and refused the push. This is usually a hanging test, not a slow suite.
-
-1. Find the test that hangs. Run the test suites one at a time under the same time limit.
-2. Fix it so it finishes or fails.
-3. Push again.
-
-If the suite genuinely takes longer, a person can raise `tests_deadline_seconds` in `.coast/config.json`. An agent cannot. See [Options](options.md).
-
 ## "own-checks-at-stop: … failed" when an agent ends its turn
 
 **Means:** the agent changed files in this session, and the formatter, linter, type checker or those files' own tests fail on them. The agent cannot end its turn until they pass. The refusal lists the failing pieces, the failure lines and the path of the whole output.

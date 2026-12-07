@@ -47,7 +47,7 @@ The rest of this skill explains each point and how to apply it to each kind of p
 - **One idea per sentence.** Split any sentence that joins two ideas with "and", a semicolon or a dash.
 - **About 20 words or fewer.** A long sentence is almost always two sentences.
 - **Present tense, current behaviour.** Describe what the software does now.
-- **Imperative for instructions.** "Set `tests_deadline_seconds`." Use "you" only when the sentence reads badly without it.
+- **Imperative for instructions.** "Set `ratchet_days`." Use "you" only when the sentence reads badly without it.
 - **Be specific.** "The hook stops a test run that has not finished after 900 seconds", not "long runs may be interrupted".
 - **Cut filler.** No "simply", "just", "easily", "note that", "it's worth mentioning", "in plain words", "powerful", "seamless". No warm-up paragraph and no closing summary. End on the last useful fact.
 - **Apply the deletion test.** If removing a sentence loses nothing the reader needs, remove it.
@@ -212,14 +212,14 @@ What an adopting project must do, or "Re-run `<install command>`. No other chang
 Good bullet:
 
 ```markdown
-- **The pre-push hook now stops test runs that take longer than 15 minutes.** A hanging test used to block the push forever with no message. Set `tests_deadline_seconds` in `.coast/config.json` to allow longer runs.
+- **A new baseline's deadline is now 90 days out.** A baseline used to have no end date, so a count could stay for ever. Set `ratchet_days` in `.coast/config.json` to change the number of days.
 ```
 
 Bad bullet, for contrast:
 
 ```markdown
-- **The tests seat runs under a wall-clock deadline** (`tests_deadline_seconds` in the
-  config, default 900; `tool:tests-deadline` on rule 06's long-runs line). Born of a real
+- **The ratchet seat runs under a wall-clock horizon** (`ratchet_days` in the
+  config, default 90; `tool:ratchet-horizon` on rule 04's baseline line). Born of a real
   run on 2026-09-16: a new guard slid a word stamp pixel by pixel over a bitmap…
 ```
 

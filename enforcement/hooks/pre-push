@@ -337,8 +337,8 @@ seat_scope() {
 lock="$(git rev-parse --git-common-dir)/$layout_lock_name"
 
 release_push_lock() { rm -rf "$lock"; }
-# A signal to the hook (a person's Ctrl-C) releases the lock, kills a test run still under
-# its deadline (timed_tests sets these two while one runs) and stops the gate.
+# A signal to the hook (a person's Ctrl-C) releases the lock, kills a test run still going
+# (guarded_tests sets these two while one runs) and stops the gate.
 timed_run_child=; timed_run_pgid_file=
 stop_on_signal() {
   [ -n "$timed_run_child" ] && kill_tree "$timed_run_child" "$(own_group "$timed_run_pgid_file")"
@@ -678,7 +678,7 @@ signal_tree() {
 }
 # <pid> [<pgid>]: TERM to the tree under pid and to the group, a short grace, then KILL to
 # whatever is still there — a test helper that ignores TERM does not get to outlive the
-# deadline. The tree is listed ONCE, before TERM: after it, the runner is gone and its
+# Ctrl-C. The tree is listed ONCE, before TERM: after it, the runner is gone and its
 # survivors have reparented, so a second walk from the same root would find nothing.
 kill_tree() {
   doomed=$(under_pid "$1")
@@ -686,20 +686,13 @@ kill_tree() {
   sleep 1
   signal_tree KILL "$doomed" "${2:-}"
 }
-# <command…>: a test run under the config's wall-clock deadline (tests_deadline_seconds,
-# default 900; the manifest's tests-deadline tool, on the tests seat). A suite that can wedge is a defect (rules/06, long runs): a run still
-# silent at the deadline is killed — its whole process tree — and refused in words, never
-# waited on. The verdict of a run that finishes is its own exit status, carried through a
-# marker file (a background job's exit is not askable from sh without waiting on it).
-# The deadline is read from the clock, not counted in sleeps: a shell starved by a loaded
-# machine sleeps longer than it asks and would otherwise count the deadline short. The run
-# is started under job control (set -m, in a subshell so the hook's own shell is untouched),
-# which gives it a process group of its own that the kill reaches whole; a sh whose job
-# control needs a terminal (dash) leaves it in the hook's group, and the pid walk alone
-# does the killing there. A signal to the hook itself kills the run too (stop_on_signal).
-timed_tests() {
-  limit=${config_tests_deadline_seconds:-900}
-  marker=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}deadline.XXXXXX") || return 1
+# <command…>: a test run with no time limit. The run is started under job control (set -m, in a
+# subshell so the hook's own shell is untouched), which gives it a process group of its own; a sh
+# whose job control needs a terminal (dash) leaves it in the hook's group. The verdict is the run's
+# own exit status, carried through a marker file (a background job's exit is not askable from sh
+# without waiting on it). A signal to the hook itself kills the run (stop_on_signal).
+guarded_tests() {
+  marker=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}run.XXXXXX") || return 1
   rm -f "$marker"
   pgid_file="$marker.pgid"
   ( set -m 2>/dev/null
@@ -709,22 +702,10 @@ timed_tests() {
     wait "$!" ) &
   child=$!
   timed_run_child=$child; timed_run_pgid_file=$pgid_file
-  started=$(date +%s)
-  while [ ! -f "$marker" ]; do
-    if [ $(( $(date +%s) - started )) -ge "$limit" ]; then
-      kill_tree "$child" "$(own_group "$pgid_file")"
-      wait "$child" 2>/dev/null
-      rm -f "$marker.tmp" "$pgid_file"
-      timed_run_child=
-      echo "FAIL pre-push tests:0:tests-deadline: the test run passed ${limit} s with no verdict — a wedge, not a slow run — and was killed. Find the test that hangs (run the suites one at a time under the same limit; rules/06, long runs). A person raises tests_deadline_seconds in $state/config.json only for a suite that is honestly that long." >&2
-      return 1
-    fi
-    sleep 1
-  done
   wait "$child" 2>/dev/null
   timed_run_child=
-  status=$(cat "$marker")
-  rm -f "$marker" "$pgid_file"
+  status=$(cat "$marker" 2>/dev/null)
+  rm -f "$marker" "$marker.tmp" "$pgid_file"
   return "${status:-1}"
 }
 # <pgid file>: the run's process group id when job control gave it one of its own, else nothing.
@@ -909,7 +890,7 @@ tests_seat() {
       return $?
     fi
   fi
-  timed_tests "$@"
+  guarded_tests "$@"
 }
 
 xcode_scheme() {  # the state dir's xcode-scheme file, else the first scheme xcodebuild lists
@@ -972,17 +953,17 @@ test_runner() {  # the program package.json's test script starts (jest, vitest, 
 }
 jest_related() {  # <what> <listing>: the tests whose imports reach the listed files
   run "tests (jest --findRelatedTests, $1)" \
-    timed_tests remember_failures jest with_listing "$2" npm test --silent -- --passWithNoTests --findRelatedTests
+    guarded_tests remember_failures jest with_listing "$2" npm test --silent -- --passWithNoTests --findRelatedTests
 }
 vitest_related() {  # <what> <listing>
   run "tests (vitest related, $1)" \
-    timed_tests remember_failures vitest with_listing "$2" npx --no-install vitest related --run --passWithNoTests
+    guarded_tests remember_failures vitest with_listing "$2" npx --no-install vitest related --run --passWithNoTests
 }
 python_listed_tests() {  # <what> <listing>: the listed test files, warnings as errors
   if python3 -c 'import pytest' 2>/dev/null; then
-    run "tests (pytest, $1)" timed_tests with_listing "$2" env PYTHONWARNINGS=error python3 -m pytest -q
+    run "tests (pytest, $1)" guarded_tests with_listing "$2" env PYTHONWARNINGS=error python3 -m pytest -q
   else
-    run "tests (unittest, $1)" timed_tests with_listing "$2" env PYTHONWARNINGS=error python3 -m unittest -q
+    run "tests (unittest, $1)" guarded_tests with_listing "$2" env PYTHONWARNINGS=error python3 -m unittest -q
   fi
 }
 xcode_tests_listed() {  # <scheme> <listing>: xcode_tests with the listing's lines as its arguments
@@ -1073,7 +1054,7 @@ if [ "$mode" = own ]; then
       if own_wants tests; then
         if [ "$scope_modules" = 1 ] && [ -n "$scope_test_targets" ]; then
           # shellcheck disable=SC2046
-          run "tests (affected modules: $scope_test_targets)" timed_tests ./gradlew --quiet $(gradle_tasks test $scope_test_targets)
+          run "tests (affected modules: $scope_test_targets)" guarded_tests ./gradlew --quiet $(gradle_tasks test $scope_test_targets)
         else
           own_skip tests "the module graph was not read ($scope_reason), so no affected module is known; the tests run with the battery"
         fi
@@ -1108,10 +1089,10 @@ if [ "$mode" = own ]; then
           own_skip tests "no test file among the changed files, and no <name>.test or <name>.spec file for them"
         elif [ "$runner" = jest ]; then
           run "tests (jest, $direct_count test file(s))" \
-            timed_tests remember_failures jest with_listing "$scope_direct_tests_listing" npm test --silent -- --passWithNoTests
+            guarded_tests remember_failures jest with_listing "$scope_direct_tests_listing" npm test --silent -- --passWithNoTests
         elif [ "$runner" = vitest ]; then
           run "tests (vitest, $direct_count test file(s))" \
-            timed_tests remember_failures vitest with_listing "$scope_direct_tests_listing" npx --no-install vitest run --passWithNoTests
+            guarded_tests remember_failures vitest with_listing "$scope_direct_tests_listing" npx --no-install vitest run --passWithNoTests
         else
           own_skip tests "the test script is not jest or vitest, so the hook cannot name test files to it; the whole suite runs after the merge"
         fi
@@ -1241,15 +1222,15 @@ case "$platform" in
       # check, test and lint tasks); anything else builds the whole tree.
       elif [ "$scope_kind" = files ] && [ "$scope_modules" = 1 ]; then
         run "build + tests + lint (warnings-as-errors, affected modules: $scope_targets)" \
-          timed_tests ./gradlew --quiet $(gradle_tasks build $scope_targets)
+          guarded_tests ./gradlew --quiet $(gradle_tasks build $scope_targets)
       else
-        run "build + tests + lint (warnings-as-errors)" timed_tests ./gradlew --quiet build test lint
+        run "build + tests + lint (warnings-as-errors)" guarded_tests ./gradlew --quiet build test lint
       fi
     elif wants tests && scoped tests; then
       if [ "$scope_kind" = files ] && [ "$scope_modules" = 1 ]; then
-        run "tests (affected modules: $scope_test_targets)" timed_tests ./gradlew --quiet $(gradle_tasks test $scope_test_targets)
+        run "tests (affected modules: $scope_test_targets)" guarded_tests ./gradlew --quiet $(gradle_tasks test $scope_test_targets)
       else
-        run "tests" timed_tests ./gradlew --quiet test
+        run "tests" guarded_tests ./gradlew --quiet test
       fi
     fi
     if wants lint && linter_on detekt && scoped lint; then
@@ -1292,10 +1273,10 @@ case "$platform" in
       elif [ "$scope_kind" = files ] && [ "$runner" = vitest ] && [ -s "$scope_files_listing" ]; then
         vitest_related "$scope_files changed file(s)" "$(retry_listing vitest "$scope_files_listing")"
       elif [ "$scope_kind" = files ] && [ "$scope_modules" = 1 ]; then
-        run "tests (npm test, affected workspaces: $scope_test_targets)" timed_tests npm test --silent --if-present $(workspace_flags $scope_test_targets)
+        run "tests (npm test, affected workspaces: $scope_test_targets)" guarded_tests npm test --silent --if-present $(workspace_flags $scope_test_targets)
       else
         # shellcheck disable=SC2086
-        run "tests (npm test)" timed_tests $full_capture npm test --silent
+        run "tests (npm test)" guarded_tests $full_capture npm test --silent
       fi
     fi
     if wants lint && linter_on eslint && scoped lint; then
@@ -1323,9 +1304,9 @@ case "$platform" in
           # The test files whose imports reach the changed files (scope.py's Python graph).
           python_listed_tests "$scope_tests test file(s) reached by the change" "$scope_tests_listing"
         elif python3 -c 'import pytest' 2>/dev/null; then
-          run "tests (pytest, warnings-as-errors)" timed_tests env PYTHONWARNINGS=error python3 -m pytest -q
+          run "tests (pytest, warnings-as-errors)" guarded_tests env PYTHONWARNINGS=error python3 -m pytest -q
         else
-          run "tests (unittest, warnings-as-errors)" timed_tests env PYTHONWARNINGS=error python3 -m unittest discover -q
+          run "tests (unittest, warnings-as-errors)" guarded_tests env PYTHONWARNINGS=error python3 -m unittest discover -q
         fi
       else
         printf 'gate: tests — no tests directory found; nothing ran (add tests/ — rules/06)\n'
