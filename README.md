@@ -183,7 +183,6 @@ The same file also sets:
 - `rules.retired_words`: extra words the scanner refuses.
 - `auto_update`: install each new release at the start of a session (default `true`).
 - `ratchet_days`: how far out a new baseline's deadline is (default 90).
-- `tests_deadline_seconds`: the time limit on the push's test run (default 900).
 - `full_checks.where`: run the whole set of checks inside the push (`push`, the default) or after the merge on another machine (`after-merge`).
 - `own_checks`: the pieces and time limit of the check that runs when an AI agent ends its turn.
 - `deploy`, `fixer`, `notify`: the nightly deploy, the agent that fixes a red default branch, and who is told.

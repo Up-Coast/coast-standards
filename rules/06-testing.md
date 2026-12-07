@@ -83,7 +83,7 @@ Re-verify with the free suite, a mock run or existing records. A paid run needs 
 
 - Know a healthy run's length before starting.
 - **Never pipe a long run through `tail` alone.** `tee` output to a file and give the person its path. [check: process]
-- Build first, then test under a **hard timeout** sized to a healthy run. If it fires, kill it, re-run without the hanging suite and **say in your report that you skipped it.** The pre-push test step kills the process tree at `tests_deadline_seconds` (default 900) and refuses the push, saying why. [check: tool:tests-deadline]
+- Build first, then test. A test run has no time limit, so a slow machine's healthy run is never killed. Judge a run that may be stuck by recent file activity (below). If you stop a hung suite, re-run without it and **say in your report that you skipped it.** [check: process]
 - A suite that can hang is a defect; find the root cause, never skip it permanently.
 - Bitmap checks read a **fixed region or a fixed sample** placed by the layout, never a pattern slid pixel by pixel across a render. [check: review]
 

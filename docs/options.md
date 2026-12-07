@@ -58,7 +58,6 @@ Everything is on by default. The defaults look like this:
   "writing_guides": {"off": []},
   "auto_update": true,
   "ratchet_days": 90,
-  "tests_deadline_seconds": 900,
   "full_checks": {"where": "push"},
   "own_checks": {"off": [], "seconds": 600},
   "deploy": {"command": "", "nightly": true, "time": "02:30", "ask_words": ["deploy", "release", "ship"], "test_commands": []},
@@ -82,7 +81,7 @@ An example with some changes:
     "retired_words": ["synergy"]
   },
   "seats": {"off": ["gh-ruleset"]},
-  "tests_deadline_seconds": 1200
+  "ratchet_days": 120
 }
 ```
 
@@ -103,7 +102,6 @@ An example with some changes:
 | `writing_guides.off` | list of names | `[]` | Writing guides the installer does not add to `.claude/skills/`. Names are in the table below. Switch them off if your project already has its own documentation instructions. |
 | `auto_update` | `true` or `false` | `true` | Keeps the project on the newest release. At the start of every Claude Code session, the project installs the newest release and commits it on its own. Set `false` to stay on the installed release until a person runs the installer. See [Automatic updates](#automatic-updates). |
 | `ratchet_days` | whole number, 1 or more | `90` | Days from today to the deadline the installer writes on a new baseline. |
-| `tests_deadline_seconds` | whole number, 1 or more | `900` | The time limit on the pre-push test run. If the tests have not finished in that time, the hook stops the run and refuses the push. A run that long usually means a test hangs. Raise the limit only for a suite that really takes that long. |
 | `full_checks.where` | `"push"` or `"after-merge"` | `"push"` | Where the whole set of checks runs. `push`: inside the push to the default branch, on the machine that pushes. `after-merge`: somewhere else, after the merge (see [Checks after the merge](#checks-after-the-merge)); the push then runs only the quick checks. |
 | `own_checks.off` | list of names | `[]` | Pieces of the finish-time check that do not run: `format`, `lint`, `types`, `tests`. See [The finish-time check](#the-finish-time-check). |
 | `own_checks.seconds` | whole number, 1 or more | `600` | The time limit on one finish-time check. A run that passes it is stopped and reported as not judged. |

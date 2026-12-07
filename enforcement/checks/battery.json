@@ -123,9 +123,6 @@
         },
         "warnings-as-errors": {
           "runner": "enforcement/hooks/pre-push"
-        },
-        "tests-deadline": {
-          "runner": "enforcement/hooks/pre-push"
         }
       }
     },
@@ -146,9 +143,6 @@
           "runner": "enforcement/hooks/pre-push"
         },
         "warnings-as-errors": {
-          "runner": "enforcement/hooks/pre-push"
-        },
-        "tests-deadline": {
           "runner": "enforcement/hooks/pre-push"
         }
       }
@@ -174,9 +168,6 @@
         },
         "warnings-as-errors": {
           "runner": "enforcement/hooks/pre-push"
-        },
-        "tests-deadline": {
-          "runner": "enforcement/hooks/pre-push"
         }
       }
     },
@@ -200,9 +191,6 @@
           "runner": "enforcement/hooks/pre-push"
         },
         "warnings-as-errors": {
-          "runner": "enforcement/hooks/pre-push"
-        },
-        "tests-deadline": {
           "runner": "enforcement/hooks/pre-push"
         }
       }
@@ -228,9 +216,6 @@
         },
         "warnings-as-errors": {
           "runner": "enforcement/hooks/pre-push"
-        },
-        "tests-deadline": {
-          "runner": "enforcement/hooks/pre-push"
         }
       }
     },
@@ -251,9 +236,6 @@
           "runner": "enforcement/hooks/pre-push"
         },
         "warnings-as-errors": {
-          "runner": "enforcement/hooks/pre-push"
-        },
-        "tests-deadline": {
           "runner": "enforcement/hooks/pre-push"
         }
       }

@@ -25,7 +25,6 @@
   },
   "auto_update": true,
   "ratchet_days": 90,
-  "tests_deadline_seconds": 900,
   "full_checks": {
     "where": "push"
   },

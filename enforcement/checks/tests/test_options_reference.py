@@ -69,7 +69,7 @@ class OptionsReferenceTests(unittest.TestCase):
 
     def test_every_config_default_is_stated(self):
         defaults = config_table.defaults()
-        for key in ("ratchet_days", "tests_deadline_seconds"):
+        for key in ("ratchet_days",):
             row = next((line for line in OPTIONS.splitlines() if line.startswith(f"| `{key}`")), "")
             self.assertIn(f"`{defaults[key]}`", row, f"the {key} row in docs/options.md states a different default")
         self.assertIn(json.dumps(defaults["version"]), OPTIONS)

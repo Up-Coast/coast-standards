@@ -49,7 +49,6 @@ A summary of what the checks look for. The exact rules for your platform are in 
 - A test that does not name the acceptance criterion it proves.
 - Tests that reach the real network.
 - Tests weakened in a change: skipped, disabled, or assertions removed.
-- A test run that does not finish within the time limit (see [When a check stops you](when-a-check-stops-you.md)).
 
 ## Environment
 

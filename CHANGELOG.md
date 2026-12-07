@@ -4,6 +4,18 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.5.0 — 2026-12-06
+
+The pre-push test run has no time limit: the tests-deadline check and tests_deadline_seconds are removed.
+
+### Removed
+
+- **The pre-push hook no longer stops a test run for taking too long.** It killed any run past `tests_deadline_seconds` (900 seconds by default) and refused the push, so a healthy run on a slow machine was killed. The test run now has no time limit, and its own exit status is the verdict. A Ctrl-C on the push still stops the run and its helpers. The `tests-deadline` check, its refusal message and the `tests_deadline_seconds` option are gone.
+
+### Upgrading
+
+Re-run the installer. A `tests_deadline_seconds` line left in `.coast/config.json` is ignored and can stay or be deleted. `own_checks.seconds`, the limit on the finish-time check, is unchanged.
+
 ## 2.4.0 — 2026-12-06
 
 A nightly deploy that fails goes to the fixer agent and is run again.

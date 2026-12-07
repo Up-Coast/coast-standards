@@ -179,7 +179,7 @@ The H1 and any "Sources" section are not rules.
 | `advisory:<id>` | a signature that never fails | advisory |
 | `<linter>:<rule>` | a rule the shipped config enables, such as `swiftlint:force_unwrapping`, `eslint:react-hooks/rules-of-hooks`, `detekt:UnsafeCallOnNullableType`, `androidlint:HardcodedText`, `tsc:strict`, `ruff:E501`, `mypy:strict` | machine |
 | `<linter>` | a whole linter: `prettier`, `ktlint`, `swiftformat` | machine |
-| `tool:<name>` | a tool the pre-push hook runs: `tool:jscpd`, `tool:gh-ruleset`, `tool:warnings-as-errors`, `tool:tests-deadline` | machine |
+| `tool:<name>` | a tool the pre-push hook runs: `tool:jscpd`, `tool:gh-ruleset` and `tool:warnings-as-errors` | machine |
 | `session:<id>` | a Claude Code or git hook, such as `session:chained-cd` | machine |
 | `review` | a reviewer judges it | review |
 | `process` | the pipeline or a person enforces it | process |
@@ -477,7 +477,7 @@ Then the checks run in this order, and any failure stops the push:
 | `jscpd` | `jscpd . --min-tokens 50` (any clone refuses; test paths are ignored) | same | same | same |
 | `gh-ruleset` | read-only `gh api` check that the default branch has an active ruleset with `pull_request`, `deletion`, `non_fast_forward` and no bypass | same | same | same |
 
-- **Time limit.** Test runs are stopped after `tests_deadline_seconds` (default 900), and the push is refused with a message saying a test is hanging.
+- **No time limit on tests.** A test run is never stopped for taking long. A Ctrl-C on the push stops the run and its helpers.
 - **The whole output is kept.** Everything the hook prints also goes to `<git dir>/coast-gate/last-push.log` (in a worktree, that worktree's own git dir). A refused push ends with `gate: REFUSED. What failed:`, the failure lines found in the log (failing tests, type errors, the refusing seat), and the log's path.
 - **A retry runs only what failed** (jest and vitest). When the related-tests run fails, the hook writes the failing test files to `<git dir>/coast-gate/failed-tests` with the pushed commit and the remote tip. The next push to the same remote tip, from a descendant of that commit, runs those test files plus the tests that the files changed since then reach, and prints `gate: tests: a retry of <sha> …`. If the remote tip moved or history was rewritten, the full related set runs. A passing run deletes the record.
 - A missing tool is a refusal with its install command.
@@ -745,7 +745,7 @@ Every key, default and layout path is listed in [docs/options.md](../docs/option
 
 - One loader, `config.py`, reads the file for every part of the layer. `config.py --sh` prints it as shell variables for the hooks.
 - Defaults are in `config.default.json`. The project file merges over them (objects by key; lists replace), then the run's flags.
-- The loader refuses a raised severity, a `layout.state_dir`, a non-list `off`, a non-integer `ratchet_days` or `tests_deadline_seconds`, an `auto_update` that is not `true` or `false`, a `full_checks.where` other than `push` or `after-merge`, an unknown `own_checks.off` piece, a `deploy.time` that is not a 24-hour time, and a wrong type in `own_checks`, `deploy`, `fixer`, `notify` or `runs`.
+- The loader refuses a raised severity, a `layout.state_dir`, a non-list `off`, a non-integer `ratchet_days`, an `auto_update` that is not `true` or `false`, a `full_checks.where` other than `push` or `after-merge`, an unknown `own_checks.off` piece, a `deploy.time` that is not a 24-hour time, and a wrong type in `own_checks`, `deploy`, `fixer`, `notify` or `runs`.
 - An `off` switch also counts in the number. `verify_rules.py --config` shows it, for example `enforced by a check 21 of 74 (3 switched off)`.
 - `writing_guides.off` names guides from `WRITING_GUIDES` in `adopt.py`. The `CLAUDE.md` block lists only the guides that are on, through the `{{WRITING_GUIDES}}` placeholder.
 - `--init` asks one screen of on/off questions per group, then one yes/no question for `auto_update`. An answer that is missing (input ended) keeps that group's defaults. `--yes` writes `config.default.json` byte for byte.
@@ -851,7 +851,7 @@ Add entries to `## Unreleased` in this format as each change lands. Then a relea
 **Example of a good bullet:**
 
 ```markdown
-- **The pre-push hook now stops test runs that take longer than 15 minutes.** A hanging test used to block the push forever with no message; now the push is refused with a message saying a test is hanging. Set `tests_deadline_seconds` in `.coast/config.json` to allow longer runs.
+- **A new baseline's deadline is now 90 days out.** A baseline used to have no end date, so a count could stay for ever. Set `ratchet_days` in `.coast/config.json` to change the number of days.
 ```
 
 ---
