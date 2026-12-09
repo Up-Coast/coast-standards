@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.7.1 — 2026-12-09
+
+A rule against waiting on a process with pgrep -f
+
+### Added
+
+- **A rule against waiting on a process with `pgrep -f`.** `rules/10-development-environment.md` now says not to loop until `pgrep -f "<name>"` finds nothing: the loop's own shell matches the pattern, so it never ends. Wait on a process id instead, with a time limit. Held by review.
+
 ## 2.7.0 — 2026-12-07
 
 The default versioning convention is a rule, and each project can choose its scheme in the config.

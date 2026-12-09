@@ -6,6 +6,11 @@ Read this when running commands, freeing disk, switching branches, installing a 
 
 Run one command at a time, with little piping. Never chain `cd X && …`: it never matches a saved permission. Keep the local settings allowlist current. [check: session:chained-cd]
 
+## Never wait on a process by matching its name with `pgrep -f`
+
+- **Do not write a loop such as `until ! pgrep -f "<name>"; do sleep 5; done`.** `pgrep -f` matches whole command lines, and the loop's own shell has that name in its command line. The loop finds itself and never ends. [check: review]
+- Wait on a process you started by its process id (`wait <pid>`, or the tool's own completion notice). To wait on a process someone else started, take its id once (`pgrep -x <program>`, which matches the program name only) and poll that id with a time limit.
+
 ## Disk space is a real constraint, and it breaks the tools
 
 - **Check free space before booting an unfamiliar simulator runtime or emulator image.** [check: process]
