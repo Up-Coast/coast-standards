@@ -151,7 +151,7 @@ SESSION_HOOKS = (
     ("force-push", "refuse a force push"),
     ("scan-at-commit", "scan the staged diff before an agent's commit"),
     ("scan-on-edit", "scan a file after an agent edits it"),
-    ("unpushed-at-stop", "refuse to end a turn with unpushed commits"),
+    ("unpushed-at-stop", "refuse to end a turn with commits that are not merged into the default branch and pushed"),
     ("own-checks-at-stop", "refuse to end a turn while format, lint, types or the related tests fail on what the agent changed"),
     ("full-run-once", "refuse a second whole test run or whole type check on commits that already had one"),
     ("deploy-needs-ask", "refuse a deploy command the builder's own message did not ask for, except a listed test deploy"),

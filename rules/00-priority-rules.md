@@ -57,7 +57,7 @@ Write the failing test first. Never weaken a test or mark a failing task done.
 
 ## 7. Every commit gets pushed — same session, no exceptions
 
-Push every commit in its session; if refused, fetch, reconcile, push. Commit once per task. [check: session:unpushed-at-stop]
+A session's work ends merged into the default branch and pushed there, in the same session; a pushed work branch is not done. If refused, fetch, reconcile, push. Commit once per task. [check: session:unpushed-at-stop]
 
 ## 8. Native/platform-standard first
 

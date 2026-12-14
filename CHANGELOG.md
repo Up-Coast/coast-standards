@@ -4,6 +4,19 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.8.0 — 2026-12-14
+
+A session's work ends merged into the default branch, and a pushed work branch no longer lets it stop.
+
+### Changed
+
+- **`unpushed-at-stop` compares with the remote's default branch, not the branch's own upstream.** A commit that is not on `origin/HEAD` (else `origin/main`, else `origin/master`) refuses the stop with "merge it into <default> and push <default>"; a pushed work branch does not count, and a branch with no upstream is no longer passed. The once-per-set-of-commits leniency stays, so an integration session can hold its commits until its single push. Uncommitted product source behaves as before. A repository with no remote default branch passes with a note.
+- **The rules say the same.** `rules/07-documentation-git-process.md` and `rules/00-priority-rules.md` now say every session's work ends merged into the default branch and pushed in the same session; work may wait off it only while an integration session that will merge it is running; a branch whose work is on the default branch is deleted, locally and on the remote, at once; a branch is never the only copy of finished work. The project template's line on work branches says a pushed work branch is a backup only.
+
+### Upgrading
+
+Re-run the installer. No setting changes. A session that used to stop after pushing a work branch is now refused until it merges into the default branch and pushes it.
+
 ## 2.7.1 — 2026-12-09
 
 A rule against waiting on a process with pgrep -f

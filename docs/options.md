@@ -149,7 +149,7 @@ A rule whose every check is switched off is counted as **switched off**, never a
 | `force-push` | Refuses a force push. |
 | `scan-at-commit` | Scans the staged changes before an agent commits. |
 | `scan-on-edit` | Scans a file after an agent edits it. |
-| `unpushed-at-stop` | Refuses to end an agent's turn with unpushed commits. |
+| `unpushed-at-stop` | Refuses to end an agent's turn with commits that are not on the remote's default branch (a pushed work branch does not count). |
 | `own-checks-at-stop` | Refuses to end an agent's turn while format, lint, types or the related tests fail on the files the agent changed. |
 | `full-run-once` | Refuses a second whole test run or whole type check on commits that already had one. |
 | `deploy-needs-ask` | Refuses a deploy command unless the builder's latest message asks for a deploy. A command that starts with one in `deploy.test_commands` passes. |

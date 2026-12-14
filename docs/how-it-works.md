@@ -88,7 +88,7 @@ The installer counts the enforced rules (for example "rules enforced by a check:
 
 ## Guard-rails for AI agents
 
-If you use Claude Code, session hooks stop an agent from editing the check files, changing cloud infrastructure, skipping hooks, force-pushing, ending its turn with unpushed commits or with failing checks on what it changed, running the whole suite twice on the same commits, and deploying when you did not ask. See [Working with AI coding agents](ai-agents.md).
+If you use Claude Code, session hooks stop an agent from editing the check files, changing cloud infrastructure, skipping hooks, force-pushing, ending its turn with commits that are not on the default branch or with failing checks on what it changed, running the whole suite twice on the same commits, and deploying when you did not ask. See [Working with AI coding agents](ai-agents.md).
 
 ## Where the checks live
 

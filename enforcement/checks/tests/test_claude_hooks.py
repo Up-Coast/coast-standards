@@ -437,21 +437,21 @@ class UnpushedAtStop(HookCase):
     def test_an_unpushed_commit_blocks_until_it_is_pushed(self):
         self.repo.write("Sources/App/HomeView.swift", CLEAN_VIEW)
         self.repo.commit("home")
-        self.assertRefused(self.stop(), "push before finishing", "1 commit(s) are not on origin/main")
+        self.assertRefused(self.stop(), "merge into main and push main", "1 commit(s) are not on origin/main")
         self.repo.push()
         self.assertPassed(self.stop())
 
     def test_the_same_unpushed_commits_are_refused_once_then_noted(self):
         self.repo.write("Sources/App/HomeView.swift", CLEAN_VIEW)
         self.repo.commit("home")
-        self.assertRefused(self.stop(), "push before finishing")
+        self.assertRefused(self.stop(), "merge into main and push main")
         second = self.stop()
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertIn("still not on origin/main", second.stdout)
         self.assertIn("said once", second.stdout)
         self.repo.write("Sources/App/AboutView.swift", CLEAN_VIEW)
         self.repo.commit("about")
-        self.assertRefused(self.stop(), "push before finishing", "2 commit(s) are not on origin/main")
+        self.assertRefused(self.stop(), "merge into main and push main", "2 commit(s) are not on origin/main")
         self.repo.push()
         self.assertPassed(self.stop())
 
@@ -472,14 +472,48 @@ class UnpushedAtStop(HookCase):
         self.repo.write("docs/notes.md", "notes\n")
         self.assertPassed(self.stop())
         self.repo.write("Sources/App/HomeView.swift", CLEAN_VIEW)
-        self.assertRefused(self.stop(), "push before finishing", "uncommitted changes to product source: Sources/App/HomeView.swift")
+        self.assertRefused(self.stop(), "merge into main and push main", "uncommitted changes to product source: Sources/App/HomeView.swift")
 
-    def test_no_upstream_passes_with_a_note(self):
+    def test_no_remote_default_branch_passes_with_a_note(self):
         repo = Repo(with_origin=False)
         self.addCleanup(repo.cleanup)
         result = repo.hook("unpushed-at-stop", {"hook_event_name": "Stop", "stop_hook_active": False})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("no upstream", result.stdout)
+        self.assertIn("no remote default branch", result.stdout)
+
+    def test_commits_pushed_to_a_work_branch_but_not_on_main_are_refused(self):
+        sh(self.repo.path, "git", "checkout", "-q", "-b", "work/home")
+        self.repo.write("Sources/App/HomeView.swift", CLEAN_VIEW)
+        self.repo.commit("home")
+        sh(self.repo.path, "git", "push", "-q", "-u", "origin", "work/home")
+        self.assertRefused(self.stop(), "merge into main and push main", "1 commit(s) are not on origin/main",
+                           "pushed does not count")
+
+    def test_a_branch_with_no_upstream_is_refused_when_its_commits_are_not_on_main(self):
+        sh(self.repo.path, "git", "checkout", "-q", "-b", "work/about")
+        self.repo.write("Sources/App/AboutView.swift", CLEAN_VIEW)
+        self.repo.commit("about")
+        self.assertRefused(self.stop(), "merge into main and push main", "1 commit(s) are not on origin/main")
+
+    def test_commits_merged_into_main_and_pushed_pass_from_a_work_branch(self):
+        sh(self.repo.path, "git", "checkout", "-q", "-b", "work/home")
+        self.repo.write("Sources/App/HomeView.swift", CLEAN_VIEW)
+        self.repo.commit("home")
+        sh(self.repo.path, "git", "push", "-q", "-u", "origin", "work/home")
+        sh(self.repo.path, "git", "checkout", "-q", "main")
+        sh(self.repo.path, "git", "merge", "-q", "--ff-only", "work/home")
+        self.repo.push()
+        sh(self.repo.path, "git", "checkout", "-q", "work/home")
+        self.assertPassed(self.stop())
+
+    def test_the_once_only_leniency_holds_for_a_work_branch_too(self):
+        sh(self.repo.path, "git", "checkout", "-q", "-b", "work/home")
+        self.repo.write("Sources/App/HomeView.swift", CLEAN_VIEW)
+        self.repo.commit("home")
+        self.assertRefused(self.stop(), "merge into main and push main")
+        second = self.stop()
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertIn("said once", second.stdout)
 
 
 # ---------------------------------------------------------------- rules-at-start

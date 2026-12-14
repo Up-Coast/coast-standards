@@ -54,10 +54,16 @@ name; ``verify_rules.py`` resolves it by finding the id in this file and in
   (the edit already happened); it exits 2 with the findings on stderr
   because that is the only way the model sees them (see the doc quotes).
 * ``unpushed-at-stop`` — Stop. Refuses to end the turn while
-  ``git log @{upstream}..HEAD`` is non-empty or the working tree holds
-  changes to product source, with "push before finishing".
-  ``stop_hook_active: true`` → exit 0 (no loop); no upstream → exit 0 with a
-  note.
+  ``git log <remote default branch>..HEAD`` is non-empty (a commit that is
+  not on the remote's default branch, whatever its own branch or upstream
+  says: a pushed work branch is a backup, not done) or the working tree
+  holds changes to product source, with "merge it into <default> and push
+  <default>". The default branch is ``refs/remotes/origin/HEAD``, else
+  ``origin/main``, else ``origin/master``. A branch with no upstream is
+  compared the same way. The refusal is said once per set of commits, so an
+  integration session can hold commits until its single push.
+  ``stop_hook_active: true`` → exit 0 (no loop); no remote default branch
+  to compare with → exit 0 with a note.
 * ``rules-at-start`` — SessionStart. First, when the config's ``auto_update`` is
   true (the default), self_update.py moves the project to the newest release of
   the standards and commits it, and its lines (what changed, what the new
@@ -792,18 +798,30 @@ def status_paths(root):
     return paths
 
 
+def remote_default_ref(root):
+    """The remote default branch as a ref name such as ``origin/main``, or None when there is none."""
+    head = run(["git", "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"], cwd=root)
+    candidates = ([head.stdout.strip()] if head.returncode == 0 and head.stdout.strip() else []) + [
+        "origin/main", "origin/master"]
+    for ref in candidates:
+        if run(["git", "rev-parse", "--verify", "-q", f"refs/remotes/{ref}"], cwd=root).returncode == 0:
+            return ref
+    return None
+
+
 def unpushed_at_stop(event):
     if event.get("stop_hook_active"):
         return PASS
     root = repo_root(event)
     if not root:
         return PASS
-    upstream = run(["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], cwd=root)
-    if upstream.returncode != 0:
-        print("unpushed-at-stop: this branch has no upstream, so nothing can be compared — set one with "
-              "`git push -u origin <branch>` when the work is ready to leave this machine.")
+    default_ref = remote_default_ref(root)
+    if not default_ref:
+        print("unpushed-at-stop: there is no remote default branch to compare with (no origin/main), so nothing "
+              "can be checked — add the remote and push the default branch when the work is ready to leave this machine.")
         return PASS
-    ahead = run(["git", "log", "--oneline", "@{upstream}..HEAD"], cwd=root)
+    default = default_ref.split("/", 1)[1]
+    ahead = run(["git", "log", "--oneline", f"{default_ref}..HEAD"], cwd=root)
     ahead_lines = [line for line in ahead.stdout.splitlines() if line.strip()] if ahead.returncode == 0 else []
     changed = status_paths(root)
     checks = checks_dir(root)
@@ -814,19 +832,21 @@ def unpushed_at_stop(event):
         changed = [p for p in changed if any(classes.classify(p) not in NOT_PRODUCT_SOURCE for classes in tables)]
     if not ahead_lines and not changed:
         return PASS
-    if ahead_lines and not changed and unpushed_already_said(event, root, upstream.stdout.strip()):
+    if ahead_lines and not changed and unpushed_already_said(event, root, default_ref):
         # Said once per set of commits: an integration session holds its commits for
         # hours and pushes once at the end, and a refusal at every turn in between
         # only makes it push early and queue behind every other session's gate.
-        print(f"unpushed-at-stop: {len(ahead_lines)} commit(s) are still not on {upstream.stdout.strip()} "
-              "(said once; push before the session ends).")
+        print(f"unpushed-at-stop: {len(ahead_lines)} commit(s) are still not on {default_ref} "
+              f"(said once; merge into {default} and push {default} before the session ends).")
         return PASS
-    lines = ["unpushed-at-stop: push before finishing."]
+    lines = [f"unpushed-at-stop: merge into {default} and push {default} before finishing."]
     if ahead_lines:
-        lines.append(f"{len(ahead_lines)} commit(s) are not on {upstream.stdout.strip()}: " + "; ".join(ahead_lines[:5]))
+        lines.append(f"{len(ahead_lines)} commit(s) are not on {default_ref}: " + "; ".join(ahead_lines[:5]))
+        lines.append(f"A work branch that is pushed does not count: the work is finished only when it is on {default}.")
     if changed:
         lines.append("uncommitted changes to product source: " + ", ".join(changed[:10]))
-    lines.append("Commit what is finished, push it (every commit gets pushed in the same session), then finish.")
+    lines.append(f"Commit what is finished, merge it into {default}, push {default} (every session's work ends "
+                 "merged and pushed in the same session), then finish.")
     return refuse(*lines)
 
 

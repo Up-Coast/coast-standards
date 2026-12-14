@@ -24,7 +24,7 @@ These are refused in every permission mode:
 | Running `cd somewhere && …` chains | A chained `cd` hides where a command ran; use absolute paths |
 | Changing cloud infrastructure (Fly, Cloudflare, Terraform, AWS, GitHub secrets and rulesets) | It must ask you first. Read-only commands still work. |
 | Skipping hooks (`--no-verify`) or force-pushing | That turns the checks off or rewrites history |
-| Ending its turn with unpushed commits | Every commit is pushed in the same session |
+| Ending its turn with commits that are not on the default branch | A session's work ends merged into the default branch and pushed there; a pushed work branch is a backup, not done |
 | Ending its turn while format, lint, types or the direct tests fail on the files it changed | Its own work is checked while it is still in front of it |
 | A second whole test run or whole type check on commits that already had one | The whole suite runs once per set of commits; after that, only what failed and what changed |
 | Running a deploy command when your latest message did not ask for a deploy | Work is merged and stops there; deploys happen when you ask, or nightly |

@@ -651,7 +651,7 @@ Behaviour follows Anthropic's hooks reference (https://code.claude.com/docs/en/h
 | `force-push` | PreToolUse (Bash) | `git push` with `--force`, `-f`, `--force-with-lease`, `--force-if-includes`, or `+refspec` |
 | `scan-at-commit` | PreToolUse (Bash) | a commit whose staged scan fails |
 | `scan-on-edit` | PostToolUse (edit tools) | nothing; shows the scanner's findings to the model |
-| `unpushed-at-stop` | Stop | ending a turn with uncommitted source changes, or the first turn after a commit that is not on the remote (later turns get a note until the next commit) |
+| `unpushed-at-stop` | Stop | ending a turn with uncommitted source changes, or the first turn after a commit that is not on the remote's default branch (a pushed work branch does not count; later turns get a note until the next commit) |
 | `own-checks-at-stop` | PostToolUse (edit tools), Stop, SubagentStop | ending a turn while format, lint, types or the direct tests fail on the files this session (or this agent) changed. PostToolUse only records the file. Runs `own_checks.py` (§8.8). It does not pass on `stop_hook_active`. |
 | `full-run-once` | PreToolUse (Bash) | a whole test run or whole type check that `full_check.py may-run` refuses (§8.8). Without `full_check.py` it passes. |
 | `deploy-needs-ask` | UserPromptSubmit, PreToolUse (Bash) | a deploy command when the builder's latest message holds none of `deploy.ask_words`, unless the command starts with one in `deploy.test_commands`. UserPromptSubmit stores the message in `<git dir>/coast-gate/asks/<session_id>`. |

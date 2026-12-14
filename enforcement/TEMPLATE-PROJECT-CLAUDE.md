@@ -52,7 +52,7 @@ What runs depends on what the push changed:
 - **Documents only:** none of the code checks.
 - **Code:** the linter and formatter on the changed files, and the tests of the modules that depend on the change.
 - **The checks themselves:** everything.
-- **Work branches only** (the push names no default branch and no tag): no check runs. A work branch is a backup of work in progress; push it every time you commit, compiling or not. The push to the default branch checks every commit it brings in.
+- **Work branches only** (the push names no default branch and no tag): no check runs. Pushing a work branch is a backup of work in progress and nothing more: push it every time you commit, compiling or not, but the work is finished only when it is merged into the default branch and pushed there, in the same session. The push to the default branch checks every commit it brings in.
 
 ### Where the checks run
 
