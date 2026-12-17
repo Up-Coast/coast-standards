@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.8.1 — 2026-12-16
+
+The writing skills put a plain-writing section first and cut repeated wording.
+
+### Changed
+
+- **The writing skills put the plain-writing rules first.** A new Plain writing section at the top of the guide skill lists the sentence patterns to cut, and the developer documentation skill points to it. This keeps filler and stock phrases out of documents agents write.
+
 ## 2.8.0 — 2026-12-14
 
 A session's work ends merged into the default branch, and a pushed work branch no longer lets it stop.

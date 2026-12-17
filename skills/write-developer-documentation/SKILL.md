@@ -1,6 +1,6 @@
 ---
 name: write-developer-documentation
-description: How to write developer documentation that a developer can read once and act on. Load it BEFORE writing or rewriting any documentation for people who install, configure, integrate, maintain or contribute to software, and for AI coding agents that follow written rules. Covers READMEs, quickstarts, installation and upgrade guides, settings and CLI references, troubleshooting pages, architecture and design documents, contributor guides, rule documents that agents follow, changelogs and release notes, and large rewrites of an existing doc set. Trigger phrases: "developer documentation", "dev docs", "write the README", "document the config", "document the flags", "write the release notes", "changelog entry", "cut a release", "the docs are too wordy", "make the docs readable", "rewrite the docs", "explain how to install", "explain how to configure", "troubleshooting page", "CONTRIBUTING". When another writing guide also applies (for example write-a-guide), follow both; where they differ, this skill wins for developer documentation.
+description: How to write developer documentation that a developer can read once and act on. Load it BEFORE writing or rewriting any documentation for people who install, configure, integrate, maintain or contribute to software, and for AI coding agents that follow written rules. Covers READMEs, quickstarts, installation and upgrade guides, settings and CLI references, troubleshooting pages, architecture and design documents, contributor guides, rule documents that agents follow, changelogs and release notes, and large rewrites of an existing doc set. Trigger phrases: "developer documentation", "dev docs", "write the README", "document the config", "document the flags", "write the release notes", "changelog entry", "cut a release", "the docs are too wordy", "make the docs readable", "rewrite the docs", "explain how to install", "explain how to configure", "troubleshooting page", "CONTRIBUTING". Prevents pages a developer cannot act on: internal jargon, history, filler and hard-wrapped lines. Companion: write-a-guide, whose Plain writing section applies here too; where they differ, this skill wins for developer documentation.
 ---
 
 # Write developer documentation
@@ -8,18 +8,6 @@ description: How to write developer documentation that a developer can read once
 Developer documentation tells a developer what something is, how to install it, how to configure it, what to do when it stops them, and how to change it. A developer should be able to read a page once and then do the thing.
 
 The same pages are often read by AI coding agents. Write so that both can act on every sentence.
-
-## The model this skill is tuned for
-
-This skill is tuned for Opus 5 at medium effort. On another model or effort level it may be followed less closely.
-
-Each time you load this skill, tell the person you are working for, in one line, before you start writing:
-
-- the model you are running on, as your system prompt names it
-- the effort level, if your context states it; if it does not, say the effort level is not visible to you
-- whether that matches Opus 5 at medium effort
-
-Example: "Loaded write-developer-documentation, which is tuned for Opus 5 at medium effort. This session runs Opus 5; the effort level is not visible to me."
 
 ## The standard, in one list
 
@@ -32,6 +20,18 @@ Example: "Loaded write-developer-documentation, which is tuned for Opus 5 at med
 7. Every fact checked against the code. Nothing the reader needs is left out.
 
 The rest of this skill explains each point and how to apply it to each kind of page.
+
+## The model this skill is tuned for
+
+This skill is tuned for Opus 5 at medium effort. On another model or effort level it may be followed less closely.
+
+Each time you load this skill, tell the person you are working for, in one line, before you start writing:
+
+- the model you are running on, as your system prompt names it
+- the effort level, if your context states it; if it does not, say the effort level is not visible to you
+- whether that matches Opus 5 at medium effort
+
+Example: "Loaded write-developer-documentation, which is tuned for Opus 5 at medium effort. This session runs Opus 5; the effort level is not visible to me."
 
 ## Before you write
 
@@ -49,7 +49,7 @@ The rest of this skill explains each point and how to apply it to each kind of p
 - **Present tense, current behaviour.** Describe what the software does now.
 - **Imperative for instructions.** "Set `ratchet_days`." Use "you" only when the sentence reads badly without it.
 - **Be specific.** "The hook stops a test run that has not finished after 900 seconds", not "long runs may be interrupted".
-- **Cut filler.** No "simply", "just", "easily", "note that", "it's worth mentioning", "in plain words", "powerful", "seamless". No warm-up paragraph and no closing summary. End on the last useful fact.
+- **Cut filler and AI-speak.** Follow the Plain writing section of `write-a-guide`: no "simply", "just", "easily", "note that", "in plain words", no kickers, drama contrasts, metaphors or stock words. No warm-up paragraph and no closing summary. End on the last useful fact.
 - **Apply the deletion test.** If removing a sentence loses nothing the reader needs, remove it.
 - **No em dashes** in prose. Use a full stop or a comma.
 
@@ -283,7 +283,7 @@ Check each item:
 3. Every setting, flag and file is in a table on the reference page, checked against the code.
 4. No internal jargon is left undefined. Literal names match the code exactly.
 5. No history, incident stories, task ids, tickets or plans.
-6. No sentence fails the deletion test. No warm-up and no closing summary.
+6. No sentence fails the deletion test or the Plain writing list. No warm-up and no closing summary.
 7. No prose line is hard-wrapped. No em dashes.
 8. Every link resolves. Release notes use absolute URLs.
 9. Everything code reads (ids, tags, headings, placeholders) is unchanged, and the tests pass.
