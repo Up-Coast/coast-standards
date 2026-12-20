@@ -4,6 +4,16 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.8.2 — 2026-12-20
+
+README names the social venture as the Tech Access Initiative
+
+The README names the owner's social venture as the Tech Access Initiative and links to its page.
+
+### Changed
+
+- `README.md`: the old venture name and its dead link are replaced.
+
 ## 2.8.1 — 2026-12-16
 
 The writing skills put a plain-writing section first and cut repeated wording.

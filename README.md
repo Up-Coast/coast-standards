@@ -10,7 +10,7 @@ Supported platforms: iOS, macOS, Android, React Native, web (TypeScript) and Pyt
 
 [Scroll past this section for installation info...]
 
-Hi there, I'm Abbey. I am an iOS engineer (Intel/Mastercard) turned psuedo-short-lived system architect (Rivian) turned product manager (Rivian). I'm now teaching product strategy to both technical and non-technical folks, for FREE through my social venture [Up Coast Leaders](https://www.upcoastleaders.ca).
+Hi there, I'm Abbey. I am an iOS engineer (Intel/Mastercard) turned psuedo-short-lived system architect (Rivian) turned product manager (Rivian). I'm now teaching product strategy to both technical and non-technical folks, for FREE through my social venture, the [Tech Access Initiative](https://upcoast.ca/tech-access-initiative).
 
 This project started in July 2026 when I first started using AI to code. I was a late bloomer because for the previous 18 months I had been building that free product strategy course and it's 200 page companion workbook and doing those things right took time! 
 
