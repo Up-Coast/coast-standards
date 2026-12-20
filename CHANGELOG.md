@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.8.3 — 2026-12-20
+
+The finish-time check runs an agent worktree's files in that worktree instead of linting them from the main folder.
+
+### Fixed
+
+- **The finish-time check (`own-checks-at-stop`) checks an agent's worktree files inside that worktree.** A subagent's edits in a worktree nested in the project (for example `.claude/worktrees/<name>`) were recorded against the main checkout and linted from there, where ESLint ignores the folder and reports every file as a warning, so the session could not stop. Those files are now recorded in their own worktree and checked there at stop, with that worktree's dependencies; none is skipped.
+
 ## 2.8.2 — 2026-12-20
 
 README names the social venture as the Tech Access Initiative

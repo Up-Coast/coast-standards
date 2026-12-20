@@ -172,6 +172,25 @@ class Touched(OwnChecksCase):
         self.assertFalse(os.path.exists(os.path.join(p.git_dir, "coast-gate", "own", "s1.touched")))
 
 
+    def test_a_file_in_a_nested_worktree_is_recorded_and_checked_there(self):
+        # criterion: an agent's edit in a worktree nested in the project is recorded in that
+        # worktree and checked there at stop, never skipped and never linted from the main folder.
+        p = self.project
+        nested = os.path.join(p.path, ".claude", "worktrees", "agent")
+        git(p.path, "worktree", "add", "-q", nested, "-b", "agent")
+        event = p.event("PostToolUse", tool_name="Write",
+                        tool_input={"file_path": os.path.join(nested, "src", "a.ts")})
+        self.assertEqual(p.own("--touched", event=event).returncode, 0)
+        self.assertFalse(os.path.exists(os.path.join(p.git_dir, "coast-gate", "own", "s1.touched")))
+        own_dir = git(nested, "rev-parse", "--absolute-git-dir").strip()
+        with open(os.path.join(own_dir, "coast-gate", "own", "s1.touched"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read().splitlines(), ["src/a.ts"])
+        with open(os.path.join(nested, "src", "a.ts"), "a", encoding="utf-8") as handle:
+            handle.write("export const c = 3;\n")
+        self.project.stop()
+        self.assertEqual(self.project.call_count(), 1)
+
+
 class Stop(OwnChecksCase):
     def test_nothing_touched_passes_without_running(self):
         result = self.project.stop()

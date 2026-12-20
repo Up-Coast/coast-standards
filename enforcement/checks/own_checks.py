@@ -421,6 +421,33 @@ def checkout_of(event):
     return Checkout(root) if root else None
 
 
+def owner_root(path):
+    """The root of the checkout a path belongs to: the nearest existing folder's git top level."""
+    folder = os.path.dirname(path)
+    while folder and not os.path.isdir(folder):
+        folder = os.path.dirname(folder)
+    return repo_root(folder)
+
+
+def in_this_checkout(checkout, relative):
+    """True when the path belongs to this checkout and not to another git worktree nested in it."""
+    owner = owner_root(os.path.join(checkout.root, relative))
+    return not owner or os.path.realpath(owner) == os.path.realpath(checkout.root)
+
+
+def nested_checkouts(checkout):
+    """The repository's other worktrees that sit inside this checkout's folder (agents' worktrees)."""
+    listing = git(checkout.root, "worktree", "list", "--porcelain") or ""
+    mine = os.path.realpath(checkout.root)
+    found = []
+    for line in listing.splitlines():
+        if line.startswith("worktree "):
+            path = os.path.realpath(line[len("worktree "):])
+            if path != mine and path.startswith(mine + os.sep) and os.path.isdir(path):
+                found.append(Checkout(path))
+    return found
+
+
 def touched(event):
     checkout = checkout_of(event)
     tool_input = event.get("tool_input") or {}
@@ -432,6 +459,11 @@ def touched(event):
     relative = os.path.relpath(os.path.realpath(path), os.path.realpath(checkout.root)).replace(os.sep, "/")
     if relative == ".." or relative.startswith("../"):
         return 0
+    owner = owner_root(os.path.realpath(path))
+    if owner and os.path.realpath(owner) != os.path.realpath(checkout.root):
+        # A file in a worktree nested in this checkout (an agent's) is recorded, and checked, in that worktree.
+        checkout = Checkout(owner)
+        relative = os.path.relpath(os.path.realpath(path), os.path.realpath(owner)).replace(os.sep, "/")
     os.makedirs(checkout.own_dir, exist_ok=True)
     listing = os.path.join(checkout.own_dir, session_key(event) + ".touched")
     try:
@@ -463,13 +495,19 @@ def touched_by(checkout, event):
                 paths += [line.strip() for line in handle if line.strip()]
         except OSError:
             continue
-    return paths
+    return [path for path in paths if in_this_checkout(checkout, path)]
 
 
 def stop(event):
+    """Checks this session's files in this checkout and in every worktree nested in it."""
     checkout = checkout_of(event)
     if not checkout:
         return 0
+    codes = [stop_in(each, event) for each in [checkout] + nested_checkouts(checkout)]
+    return 2 if 2 in codes else 0
+
+
+def stop_in(checkout, event):
     files = [p for p in checkout.code_paths(touched_by(checkout, event)) if os.path.isfile(os.path.join(checkout.root, p))]
     if not files:
         return 0
