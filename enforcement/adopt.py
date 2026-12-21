@@ -114,6 +114,8 @@ CHECKS_DIR = os.path.join(HERE, "checks")
 HOOKS_DIR = os.path.join(HERE, "hooks")
 LINT_DIR = os.path.join(HERE, "lint")
 TEMPLATE = os.path.join(HERE, "TEMPLATE-PROJECT-CLAUDE.md")
+AGENTS_TEMPLATE = os.path.join(HERE, "TEMPLATE-PROJECT-AGENTS.md")
+AGENTS_FILE = "AGENTS.md"
 BATTERY = os.path.join(CHECKS_DIR, "battery.json")
 
 VERSION_FILE = os.path.join(STANDARDS_ROOT, "CHECKS-VERSION")
@@ -337,6 +339,7 @@ class Adoption:
             self.measure_tools = "build,format,lint,tests" if self.first_adoption else ""
         self.seeds = self.load_json(self.state("seeds.json")) or {}
         self.migrated = False
+        self.codex = False
         self.installed = []   # the governed files this run put under the governed folders
         self.standards_commit = self.standards_version()
         self.rules_document = None   # the document the number is counted from, once install_seeds decides
@@ -633,8 +636,8 @@ class Adoption:
             totals = {}
         return {key: totals.get(key, 0) for key in ("machine", "partly", "advisory", "review", "process", "off", "open", "total")}
 
-    def block_span(self, text):
-        """Where the standards block sits in CLAUDE.md: (start, end) of the last begin marker and the
+    def block_span(self, text, context=None):
+        """Where the standards block sits in an agent context file: (start, end) of the last begin marker and the
         first end marker after it, None when the file has no markers. Both marker names count (a
         block written under the old ``up-coast-standards`` name is replaced, not doubled). Markers
         in any other arrangement — an end before its begin, a begin with no end, a stray marker
@@ -650,7 +653,7 @@ class Adoption:
         elif ends[0][0] < begins[0]:
             problem = "the end marker comes before the begin marker"
         if problem:
-            raise SystemExit(f"adopt.py: {self.layout['context_file']} has " + problem + " — keep exactly one "
+            raise SystemExit(f"adopt.py: {context or self.layout['context_file']} has " + problem + " — keep exactly one "
                              f"'{BLOCK_BEGIN} … -->' … '{BLOCK_END}' pair (or none) and run again; nothing was written")
         return begins[-1], ends[0][1]
 
@@ -720,45 +723,49 @@ class Adoption:
             return f"`{path}` (read this file directly from the project root)"
         return "@" + ("" if relative.startswith("../") else "./") + relative
 
-    def install_claude_md(self, task_index):
+    def install_agent_contexts(self, task_index):
         counts = self.rules_number()
-        template = read_bytes(TEMPLATE).decode("utf-8")
-        filled = template
         owner = self.config.get("owner") or {}
-        for key, value in {"STANDARDS_URL": self.standards_url, "PLATFORM": self.platform,
-                           "PRIORITY_INPUT": self.context_reference(self.layout.priority_document),
-                           "PLATFORM_INPUT": self.context_reference(self.layout["rules_document"]),
-                           "TASK_INDEX": task_index, "RULES_DIR": self.layout.rules_dir,
-                           "STANDARDS_COMMIT": self.standards_commit, "RULES_DOCUMENT": self.layout["rules_document"],
-                           "ENFORCED": counts["machine"], "TOTAL": counts["total"], "PARTLY": counts["partly"],
-                           "ADVISORY": counts["advisory"], "REVIEW": counts["review"], "PROCESS": counts["process"],
-                           "OFF": counts["off"], "OPEN": counts["open"],
-                           "SWITCHED_OFF": f" ({counts['off']} switched off in the config)" if counts["off"] else "",
-                           "OWNER": owner.get("name") or "the builder", "PRODUCT": owner.get("product") or "this project",
-                           "PRODUCT_AT_START": owner.get("product") or "This project",
-                           "CHECKS_DIR": self.layout["checks_dir"], "HOOKS_DIR": self.layout["hooks_dir"],
-                           "STATE_DIR": self.layout["state_dir"], "SESSION_HOOK": self.layout["session_hook"],
-                           "SETTINGS_FILE": self.layout["settings_file"], "CONFIG_FILE": self.state(config_table.FILE_NAME),
-                           "EXCEPTIONS_FILE": self.state("rules-exceptions.json"),
-                           "WRITING_GUIDES": self.writing_guides_sentence(),
-                           "VERSIONING": self.versioning_sentence(),
-                           "TODAY": self.today.isoformat(), "UNTIL": (self.today + _dt.timedelta(days=14)).isoformat()}.items():
-            filled = filled.replace("{{" + key + "}}", str(value))
-        block = filled.strip("\n")
-        context = self.layout["context_file"]
+        values = {"STANDARDS_URL": self.standards_url, "PLATFORM": self.platform,
+                  "PRIORITY_DOCUMENT": self.layout.priority_document,
+                  "PRIORITY_INPUT": self.context_reference(self.layout.priority_document),
+                  "PLATFORM_INPUT": self.context_reference(self.layout["rules_document"]),
+                  "TASK_INDEX": task_index, "RULES_DIR": self.layout.rules_dir,
+                  "STANDARDS_COMMIT": self.standards_commit, "RULES_DOCUMENT": self.layout["rules_document"],
+                  "ENFORCED": counts["machine"], "TOTAL": counts["total"], "PARTLY": counts["partly"],
+                  "ADVISORY": counts["advisory"], "REVIEW": counts["review"], "PROCESS": counts["process"],
+                  "OFF": counts["off"], "OPEN": counts["open"],
+                  "SWITCHED_OFF": f" ({counts['off']} switched off in the config)" if counts["off"] else "",
+                  "OWNER": owner.get("name") or "the builder", "PRODUCT": owner.get("product") or "this project",
+                  "PRODUCT_AT_START": owner.get("product") or "This project",
+                  "CHECKS_DIR": self.layout["checks_dir"], "HOOKS_DIR": self.layout["hooks_dir"],
+                  "STATE_DIR": self.layout["state_dir"], "SESSION_HOOK": self.layout["session_hook"],
+                  "SETTINGS_FILE": self.layout["settings_file"], "CONFIG_FILE": self.state(config_table.FILE_NAME),
+                  "EXCEPTIONS_FILE": self.state("rules-exceptions.json"),
+                  "WRITING_GUIDES": self.writing_guides_sentence(),
+                  "VERSIONING": self.versioning_sentence(),
+                  "TODAY": self.today.isoformat(), "UNTIL": (self.today + _dt.timedelta(days=14)).isoformat()}
+        self.install_context(self.layout["context_file"], TEMPLATE, values)
+        self.say("note", self.layout["context_file"], f"rules {number_label()} {counts['machine']} of {counts['total']}")
+        if self.codex:
+            self.install_context(AGENTS_FILE, AGENTS_TEMPLATE, values)
+
+    def install_context(self, context, template, values):
+        """Replace the managed section and keep all project instructions outside it."""
+        filled = read_bytes(template).decode("utf-8")
+        block = re.sub(r"\{\{([A-Z_]+)\}\}", lambda match: str(values[match.group(1)]), filled).strip("\n")
         full = self.path(context)
         if os.path.isfile(full):
             existing = read_bytes(full).decode("utf-8")
-            span = self.block_span(existing)
+            span = self.block_span(existing, context)
             if span:
                 start, end = span
                 new = existing[:start] + block + existing[end:]
             else:
-                new = existing.rstrip("\n") + "\n\n" + block + "\n"
+                new = existing + ("\n" if existing.endswith("\n") else "\n\n") + block + "\n"
         else:
             new = f"# {os.path.basename(self.project)} — Agent Context\n\n{block}\n"
         self.put(context, new.encode("utf-8"), governed=False)
-        self.say("note", context, f"rules {number_label()} {counts['machine']} of {counts['total']}")
 
     def versioning_sentence(self):
         """What the project's CLAUDE.md tells an agent about how its versions are chosen (rules/07)."""
@@ -1031,11 +1038,27 @@ class Adoption:
                     findings.append(line)
         return findings
 
-    def check_claude_md(self):
-        """Refuse before anything is written when the context file's markers make no sense."""
-        full = self.path(self.layout["context_file"])
+    def check_agent_contexts(self):
+        """Validate the instructions before writing. The Codex block opts a project into updates."""
+        context = self.layout["context_file"]
+        full = self.path(context)
         if os.path.isfile(full):
-            self.block_span(read_bytes(full).decode("utf-8"))
+            self.block_span(read_bytes(full).decode("utf-8"), context)
+        agents = self.path(AGENTS_FILE)
+        if os.path.realpath(full) == os.path.realpath(agents):
+            if self.codex:
+                raise SystemExit("adopt.py: use separate Claude and Codex instruction files before enabling --codex")
+            return
+        if os.path.islink(agents) or (os.path.lexists(agents) and not os.path.isfile(agents)):
+            if self.codex:
+                raise SystemExit(f"adopt.py: {AGENTS_FILE} must be a regular file for --codex")
+            return
+        if os.path.isfile(agents):
+            text = read_bytes(agents).decode("utf-8")
+            if BLOCK_BEGIN in text or BLOCK_END in text or self.codex:
+                self.codex = bool(self.block_span(text, AGENTS_FILE)) or self.codex
+        if self.codex and os.path.isfile(self.path("AGENTS.override.md")):
+            self.say("note", AGENTS_FILE, "AGENTS.override.md takes precedence here. Include the standards in that file too.")
 
     def migrate_module_kinds(self):
         """Rewrite a version-1 module-kinds.json (app / feature / shared) in the version-2 shape the
@@ -1051,7 +1074,7 @@ class Adoption:
 
     def run(self):
         clean_git_env()
-        self.check_claude_md()
+        self.check_agent_contexts()
         self.install_checks()
         task_index = self.install_rule_references()
         self.migrate_module_kinds()
@@ -1059,7 +1082,7 @@ class Adoption:
         self.remove_stale_governed()
         self.install_seeds()
         self.install_writing_guides()
-        self.install_claude_md(task_index)
+        self.install_agent_contexts(task_index)
         self.bind_theme()
         self.write_ratchet_baseline()
         self.report_clones()
@@ -1193,6 +1216,7 @@ def main(argv=None):
                         help="where the checks go, instead of the layout table's default (a project that already has a "
                              "folder the default folds into by case, scripts/ beside Scripts/, adopts with --checks-dir "
                              "scripts/checks); remembered in the state dir's layout.json for every later run")
+    parser.add_argument("--codex", action="store_true", help="also maintain the standards section of the project's AGENTS.md for Codex")
     parser.add_argument("--dry-run", action="store_true", help="print what would change and write nothing")
     parser.add_argument("--init", action="store_true",
                         help="ask the on/off questions (rules, seats, session hooks, writing guides, auto_update) and write the answers to the config; "
@@ -1257,7 +1281,16 @@ def main(argv=None):
         return 2
     project = os.path.realpath(top)
 
-    migrated = not args.lower_baselines and legacy_state.migrate(project, args.dry_run)
+    def check_before_move(settings, platform):
+        if not args.platform and platform not in PLATFORMS:
+            raise SystemExit("adopt.py: the old platform is unknown. Supply --platform before migrating.")
+        previous = layout_table.load(project, overrides=settings["layout"])
+        preview = Adoption(project, platform, True, args.by, _dt.date.today(), args.jscpd_bin, False,
+                           layout=previous, config=settings)
+        preview.codex = args.codex
+        preview.check_agent_contexts()
+
+    migrated = not args.lower_baselines and legacy_state.migrate(project, args.dry_run, check_before_move)
     if migrated and args.dry_run:
         return 0
     layout = layout_table.load(project, overrides={"checks_dir": args.checks_dir})
@@ -1286,6 +1319,7 @@ def main(argv=None):
             return 2
         adoption.lower_baselines()
     else:
+        adoption.codex = args.codex
         adoption.migrated = migrated
         secrets = adoption.run()
         if args.ci:

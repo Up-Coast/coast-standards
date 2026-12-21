@@ -18,7 +18,7 @@ STATE = {"config.json", "installed.json", "layout.sh", "platform", "standards-ve
 OLD_DENIES = {f"Edit(./{OLD}{part}/**)" for part in ("", "/checks", "/hooks")}
 
 
-def migrate(project, dry_run):
+def migrate(project, dry_run, check_contexts):
     """Return True for a recognised installation. A dry run previews only this step."""
     root = Path(project)
     old = root / OLD
@@ -51,6 +51,7 @@ def migrate(project, dry_run):
         source = old / name
         if source.resolve() != source or (os.path.lexists(source) and not source.is_file()):
             raise SystemExit(f"adopt.py: expected a regular file without links at {source}")
+    check_contexts(settings, (old / "platform").read_text(encoding="utf-8").strip())
     sources = sorted(name for name in names if (old / name).is_file())
     print(f"adopt.py: {'would move' if dry_run else 'moving'} {len(sources)} standards files from {OLD} to {new.name}. "
           "Update project scripts, edited linter settings and scheduled jobs that name the old folder.")

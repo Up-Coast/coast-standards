@@ -5,6 +5,7 @@ run when the agent ends its turn, and the push seat that trusts what it already 
     own_checks.py --stop                 the session hook's entry (Stop, SubagentStop); the event JSON on stdin
     own_checks.py --touched              record the file an edit tool touched (PostToolUse); the event JSON on stdin
     own_checks.py --range <base> <tip>   the push's own-checks seat (full_checks.where = after-merge)
+    own_checks.py --worktree             direct run on unstaged, staged and untracked code, without an editor hook
     own_checks.py --staged               the pre-commit hook's run on the staged code files
     own_checks.py --status               the last result in this checkout
 
@@ -25,8 +26,7 @@ last one that failed exits 2 with the stored lines without running again, while 
 the tree has changed either. Otherwise the machine
 lock is taken and ``pre-push --own <listing>`` runs under ``own_checks.seconds``:
 
-* pass: exit 0, and each file's content hash joins ``passed.json`` in the git COMMON dir (shared
-  by every worktree of the repository);
+* pass: exit 0, and each path and content hash joins this checkout’s ``passed.json`` for the current inputs;
 * fail: exit 2 with one line per failing piece, the failure lines and the closing sentence on
   stderr. On Stop, exit 2 "Prevents Claude from stopping, continues the conversation" and Claude
   receives stderr; on SubagentStop it "Prevents the subagent from stopping" (Anthropic's hooks
@@ -42,7 +42,7 @@ the holder's pid; a lock whose pid is dead is broken. It makes the type checks a
 several sessions on one machine run one at a time.
 
 ``--range`` takes the files the pushed range changed that exist at its tip, filtered the same
-way. When every one's content at the tip is in ``passed.json`` the seat passes at once;
+way. When every path and digest matches a pass with the same checkout inputs the seat passes at once;
 otherwise it runs ``pre-push --own`` on them (same lock, same limit) and exits 1 on a failure.
 
 Every run appends one JSON line to ``<git common dir>/coast-eng-standards-gate/own-checks.jsonl``:
@@ -390,18 +390,50 @@ def record(checkout, session, files, result):
     write_json(os.path.join(checkout.own_dir, "last.json"), entry)
 
 
-def passed_file(checkout):
-    return os.path.join(checkout.shared_dir, "own", "passed.json")
+class Passes:
+    """A short-lived cache for one checkout. A path determines which tests run.
 
+    Stage and commit leave working files unchanged. Keep the pass across both, but expire it
+    when another source, test, config or dependency directory changes. Only the checked files
+    need a content hash. Metadata for other inputs avoids reading the entire project on a hit.
+    """
 
-def remember_passed(checkout, hashes):
-    known = read_json(passed_file(checkout), {})
-    if not isinstance(known, dict):
-        known = {}
-    stamp = now()
-    for digest in hashes.values():
-        known[digest] = stamp
-    write_json(passed_file(checkout), known)
+    def __init__(self, checkout):
+        self.path = os.path.join(checkout.own_dir, "passed.json")
+        self.context = self.snapshot(checkout)
+        saved = read_json(self.path, {})
+        self.files = {}
+        if self.context and isinstance(saved, dict) and saved.get("context") == self.context:
+            if isinstance(saved.get("files"), dict):
+                self.files = saved["files"]
+
+    @staticmethod
+    def snapshot(checkout):
+        paths = git(checkout.root, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
+        if paths is None:
+            return None
+        digest = hashlib.sha256(json.dumps([checkout.platform, checkout.battery()]).encode())
+        # TypeScript creates node_modules/.cache itself. Watch package-manager metadata
+        # instead of invalidating the first check when its own scratch directory appears.
+        inputs = {"node_modules/.package-lock.json", "node_modules/.modules.yaml", "node_modules/.yarn-state.yml",
+                  ".build/checkouts", "Pods/Manifest.lock", ".venv/pyvenv.cfg"}
+        for path in sorted(set(paths.split("\0")).union(inputs) - {""}):
+            try:
+                info = os.lstat(os.path.join(checkout.root, path))
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return None
+            digest.update(json.dumps([path, info.st_mode, info.st_size, info.st_mtime_ns]).encode())
+        return digest.hexdigest()
+
+    def includes(self, hashes):
+        return all(value and self.files.get(path) == value for path, value in hashes.items())
+
+    def remember(self, hashes):
+        if self.context:
+            self.files.update(hashes)
+            write_json(self.path, {"context": self.context, "files": self.files})
 
 
 # ---------------------------------------------------------------- the entries
@@ -513,12 +545,11 @@ def stop_in(checkout, event):
         return 0
     key = session_key(event)
     hashes = {path: file_hash(checkout.root, path) for path in files}
+    passes = Passes(checkout)
     if event.get("hook_event_name") != "SubagentStop":
         # The files a subagent's own finish-time check already passed, unchanged since, are proven.
-        known = read_json(passed_file(checkout), {})
-        if isinstance(known, dict):
-            hashes = {path: digest for path, digest in hashes.items() if digest not in known}
-            files = [path for path in files if path in hashes]
+        hashes = {path: digest for path, digest in hashes.items() if passes.files.get(path) != digest}
+        files = list(hashes)
         if not files:
             record(checkout, key, [], Result("cached-pass"))
             return 0
@@ -526,7 +557,7 @@ def stop_in(checkout, event):
     tree_now = tree_state(checkout.root)
     state_file = os.path.join(checkout.own_dir, key + ".state.json")
     state = read_json(state_file, {})
-    if state.get("passed") == print_now:
+    if passes.context and state.get("passed") == print_now and state.get("passed_context") == passes.context:
         record(checkout, key, files, Result("cached-pass"))
         return 0
     if state.get("failed") == print_now and state.get("failed_tree") == tree_now:
@@ -538,9 +569,9 @@ def stop_in(checkout, event):
     result = run_checks(checkout, key, files)
     record(checkout, key, files, result)
     if result.kind == "pass":
-        state["passed"] = print_now
+        state.update(passed=print_now, passed_context=passes.context)
         write_json(state_file, state)
-        remember_passed(checkout, hashes)
+        passes.remember(hashes)
         print(f"{HOOK_ID}: format, lint, types and the related tests pass on {len(files)} changed file(s)")
         return 0
     if result.kind == "not-judged":
@@ -574,8 +605,8 @@ def range_seat(base, tip):
     if not files:
         print("own-checks: no code file changed in this range")
         return 0
-    known = read_json(passed_file(checkout), {})
-    if isinstance(known, dict) and all(at_tip[path] in known for path in files):
+    passes = Passes(checkout)
+    if passes.includes(at_tip):
         record(checkout, "push", files, Result("cached-pass"))
         print(f"own-checks: already proven at finish time ({len(files)} file(s))")
         return 0
@@ -591,7 +622,7 @@ def range_seat(base, tip):
     result = run_checks(checkout, "push", present)
     record(checkout, "push", present, result)
     if result.kind == "pass":
-        remember_passed(checkout, {path: file_hash(root, path) for path in present})
+        passes.remember(at_tip)
         print(f"own-checks: format, lint, types and the related tests pass on {len(present)} file(s)")
         return 0
     if result.kind == "not-judged":
@@ -600,6 +631,45 @@ def range_seat(base, tip):
     lines = refusal(result, lambda piece, secs: f"FAIL own-checks {tip}:0:{piece}: the {piece} piece failed on what "
                     f"this push changed ({secs} s)", "")
     sys.stderr.write("\n".join(lines) + "\n")
+    return 1
+
+
+def worktree():
+    """Use the existing finish-time battery from any editor, without staging or committing."""
+    root = repo_root(os.getcwd())
+    if not root:
+        print("own-checks: run inside a Git checkout", file=sys.stderr)
+        return 1
+    checkout = Checkout(root)
+    changed = git(root, "diff", "HEAD", "--name-only", "--diff-filter=d", "-z")
+    added = git(root, "ls-files", "--others", "--exclude-standard", "-z")
+    if not checkout.platform or changed is None or added is None:
+        print("own-checks: cannot determine the platform or changes against HEAD", file=sys.stderr)
+        return 1
+    files = checkout.code_paths([path for path in (changed + added).split("\0") if path])
+    if not files:
+        print("own-checks: no changed code files in this checkout")
+        return 0
+    if any("\n" in path or not os.path.isfile(os.path.join(root, path)) for path in files):
+        print("own-checks: cannot read every changed path as one file per line", file=sys.stderr)
+        return 1
+    hashes = {path: file_hash(root, path) for path in files}
+    passes = Passes(checkout)
+    if passes.includes(hashes):
+        print(f"own-checks: already verified ({len(files)} file(s))")
+        record(checkout, "worktree", files, Result("cached-pass"))
+        return 0
+    result = run_checks(checkout, "worktree", files)
+    record(checkout, "worktree", files, result)
+    if result.kind == "pass":
+        passes.remember(hashes)
+        print(f"own-checks: configured checks passed on {len(files)} changed file(s)")
+        return 0
+    if result.kind == "not-judged":
+        print("\n".join(result.lines), file=sys.stderr)
+        return 2
+    lines = refusal(result, lambda piece, secs: f"own-checks: {piece} failed ({secs} s)", "")
+    print("\n".join(lines), file=sys.stderr)
     return 1
 
 
@@ -623,8 +693,8 @@ def staged():
     for path in files:
         done = subprocess.run(["git", "cat-file", "blob", f":{path}"], cwd=root, capture_output=True)
         staged_hash[path] = sha256_bytes(done.stdout) if done.returncode == 0 else None
-    known = read_json(passed_file(checkout), {})
-    if isinstance(known, dict) and all(staged_hash[path] in known for path in files):
+    passes = Passes(checkout)
+    if passes.includes(staged_hash):
         record(checkout, "commit", files, Result("cached-pass"))
         print(f"own-checks: already proven at finish time ({len(files)} file(s))")
         return 0
@@ -639,7 +709,7 @@ def staged():
     result = run_checks(checkout, "commit", files)
     record(checkout, "commit", files, result)
     if result.kind == "pass":
-        remember_passed(checkout, staged_hash)
+        passes.remember(staged_hash)
         print(f"own-checks: format, lint, types and the related tests pass on {len(files)} staged file(s)")
         return 0
     if result.kind == "not-judged":
@@ -666,7 +736,7 @@ def status():
     return 0
 
 
-USAGE = "usage: own_checks.py --stop | --touched | --range <base> <tip> | --staged | --status"
+USAGE = "usage: own_checks.py --stop | --touched | --range <base> <tip> | --staged | --worktree | --status"
 
 
 def main(argv=None):
@@ -677,6 +747,8 @@ def main(argv=None):
         return touched(read_event())
     if len(argv) == 3 and argv[0] == "--range":
         return range_seat(argv[1], argv[2])
+    if argv == ["--worktree"]:
+        return worktree()
     if argv == ["--staged"]:
         return staged()
     if argv == ["--status"]:

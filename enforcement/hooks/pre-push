@@ -967,7 +967,7 @@ swiftlint_seat() { findings_seat lint-findings lint swift swiftlint lint --stric
 swift_format_seat() { findings_seat format-findings format swift swift-format lint --strict; }
 ktlint_files() { listed_seat format 'kt|kts' ktlint; }
 eslint_files() { listed_seat lint 'ts|tsx|js|jsx|mjs|cjs' npx --no-install eslint --max-warnings 0; }
-prettier_files() { listed_seat format '[a-z]+' npx --no-install prettier --check; }
+prettier_files() { listed_seat format '[a-z]+' npx --no-install prettier --check --ignore-unknown; }
 ruff_check_files() { listed_seat lint py ruff check --extend-exclude "$layout_state_dir"; }
 ruff_format_files() { listed_seat format py ruff format --check --extend-exclude "$layout_state_dir"; }
 test_runner() {  # the program package.json's test script starts (jest, vitest, …), or nothing

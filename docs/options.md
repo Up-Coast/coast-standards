@@ -21,7 +21,7 @@ Every setting you can change, and where it lives. The installer creates all of t
 
 Version 4 reserves `.coast-eng-standards/` for Coast Engineering Standards. Coast is a separate Mac application. Major upgrades require an explicit install.
 
-1. Finish active sessions and pushes. Start from a clean branch with a committed copy of the current installation. Run `python3 enforcement/adopt.py /path/to/project --release 4.0.0 --dry-run` from a standards checkout. For an older installation this previews the folder migration only.
+1. Finish active sessions and pushes. Start from a clean branch with a committed copy of the current installation. Run `python3 enforcement/adopt.py /path/to/project --release 4.1.0 --dry-run` from a standards checkout. For an older installation this previews the folder migration only.
 2. Run the same command without `--dry-run`. The installer moves known state files and files listed in the old manifest. It keeps your config, dates, baselines, module declarations and chosen history branch. It leaves unrelated files in `.coast/`. Resolve competing installations or linked state files before retrying.
 3. Review `git diff` and search the project for old paths with `git grep -n -F '.coast/'`. Update your scripts, edited linter exclusions, product integrations and scheduled commands. Regenerate the schedule with `python3 .coast-eng-standards/checks/nightly.py schedule --print launchd` on a Mac and replace the old job. Keep only one job.
 4. The default environment prefix is now `COAST_STANDARDS_`. Update custom environment settings, including `COAST_SCOPE` to `COAST_STANDARDS_SCOPE`. Chained pre-push hooks also receive `COAST_GATE=1` for compatibility. New checks and logs use `coast-eng-standards-gate` in Git’s metadata. Old local logs stay in place.
@@ -43,6 +43,7 @@ Run the installer as `python3 <release>/enforcement/adopt.py <project> [flags]`.
 | `--release VERSION` | Downloads that version (for example `1.9.1`, or `latest` for the newest) and installs from it instead of from the copy you ran. Use it to update. |
 | `--measure-tools [STEPS]` | Measures the tool baselines again: build warnings, formatter findings, linter findings and a missing test target. A first install does this anyway. Add a list to skip work, for example `--measure-tools format,lint` to measure without building. |
 | `--lower-baselines` | Writes only the two baseline files, measured from the code as it is now. A count that fell is lowered. A count that rose is left and reported. Nothing is installed. Use it when a push is refused because a count went down. An AI agent may run it, because it can only lower counts. It cannot be combined with `--init`, `--measure-tools` or `--secret-scan`, and the project must already be installed. |
+| `--codex` | Adds the project instructions for Codex in `AGENTS.md`. The installer refreshes the managed section on subsequent runs. See [Codex setup](ai-agents.md#codex-setup). |
 | `--ci` | Also installs the template that runs the whole set of checks after each merge: `.github/workflows/coast-eng-standards-main-check.yml` on web, React Native, Android and Python, or `ci_scripts/ci_post_clone.sh` on iOS and macOS. A copy the project changed is kept. See [Checks after the merge](#checks-after-the-merge). |
 | `--secret-scan` | Scans every tracked file for secrets again. A first install always does this. |
 | `--by NAME` | The name recorded on new baselines. Default: your git `user.name`. |
@@ -370,7 +371,11 @@ To stay on one release, set `"auto_update": false` in `.coast-eng-standards/conf
 
 ## The finish-time check
 
-When an AI agent ends its turn, the `own-checks-at-stop` session hook checks the files that agent changed in this session. It runs the formatter, the linter, the type checker and the changed files' own tests. While any of them fails, the agent cannot end its turn, and it is shown the failures.
+When Claude Code ends its turn, the `own-checks-at-stop` session hook checks the files that agent changed in this session. It runs the formatter, the linter, the type checker and the changed files' own tests. While any of them fails, the agent cannot end its turn, and it is shown the failures.
+
+Codex and other editors can run `python3 .coast-eng-standards/checks/own_checks.py --worktree` from the project. It checks current changes against HEAD and untracked code, including other people’s edits in the same checkout. It returns a nonzero status if checks fail or time out.
+
+The cache matches each checked file by path and content in one checkout. It also watches file names, sizes, modes, modification times and package-manager metadata. Staging or committing unchanged files can reuse the check. A change elsewhere in the checkout can invalidate it. Environment or service changes may be invisible to this cache. The deployment checks still apply.
 
 The `pre-commit` hook runs the same check on the staged code files, because Claude Code loads the session hooks only when it is opened in the project's folder and git runs its hooks wherever the session was opened. Files the session's check already passed, unchanged, are not checked again. A staged file with changes that are not staged is refused. `own-checks` in `seats.off` switches off the commit run and the push step.
 
@@ -393,7 +398,7 @@ What it costs on an 8-core laptop with 24 GB, measured on a Next.js project of 5
 
 Set `full_checks.where` to `after-merge` to move the whole set of checks out of the push. [Where the checks run](where-the-checks-run.md) walks through the setups. The push to the default branch then runs the quick checks only: the rules scanner, the formatter and the linter on the changed files, the duplicate-code check, and the protected-branch check. It also runs `own-checks` on changed files that no finish-time check has already passed.
 
-The whole set runs once after each merge, on another machine:
+The following options can run the configured checks after a merge. Choosing `after-merge` alone does not install or schedule a runner.
 
 | Platform | Where | Cost |
 |---|---|---|

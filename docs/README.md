@@ -12,7 +12,7 @@ Coast Engineering Standards is a set of engineering rules, and a tool that insta
 - [What gets checked](what-gets-checked.md): the mistakes it catches.
 - [Options](options.md): every setting, installer flag and file you can change.
 - [When a check stops you](when-a-check-stops-you.md): what to do after a refusal.
-- [Working with AI coding agents](ai-agents.md): using Claude Code or a similar tool on the project.
+- [Working with AI coding agents](ai-agents.md): using Claude Code, Codex or another editor on the project.
 - [FAQ](faq.md): short answers to common questions.
 - [The rules](../rules/README.md): the rules themselves, including the one a refusal named.
 

@@ -2,7 +2,40 @@
 
 *Last updated: 2026-12-21*
 
-AI coding agents do not reliably follow written rules. Coast Engineering Standards turns the rules into scripts, so the agent gets a verdict in seconds while the code is still in front of it.
+Claude Code and Codex can use the same installation. The rules, scanner, Git hooks and deployment checks work independently of the editor. You can use Codex directly without installing Claude Code or the Coast Mac app.
+
+## Codex setup
+
+From a checkout of Coast Engineering Standards version 4.1 or later, run the installer on the project. Add `--platform web` or another platform if detection needs help.
+
+```bash
+python3 enforcement/adopt.py /path/to/project --codex --dry-run
+python3 enforcement/adopt.py /path/to/project --codex
+```
+
+For an existing 2.x or 3.x installation, first follow the [migration guide](options.md#upgrade-from-version-2-or-3) using a version that supports `--codex`. Review the resulting changes. The installer also maintains the Claude Code files so both tools can work on the same project.
+
+1. The first `--codex` run adds one section to the project’s `AGENTS.md`. Future installations refresh that section. Keep your own notes outside the markers. Your personal instructions remain unchanged.
+2. Start a new Codex session in the project. Check that it can name the two local rule files and the command for checking changes. A root `AGENTS.override.md` takes precedence, and a large instruction file may hit Codex’s size limit. See [Codex project instructions](https://developers.openai.com/codex/guides/agents-md/).
+3. Each clone needs a configured Git hook path. Check `git config --get core.hooksPath` against the project’s layout (normally `.githooks`). A fresh clone needs local setup even when the hook files are committed.
+4. For uncommitted changes run the following from the project root. Use the paths in `AGENTS.md` if your layout differs.
+
+```bash
+python3 .coast-eng-standards/checks/check_rules.py HEAD WORKTREE --platform web
+python3 .coast-eng-standards/checks/own_checks.py --worktree
+```
+
+The first example is for web. The scanner judges the diff and new files. The second command checks changed code across the checkout, including staged and untracked files. It leaves the index alone. Exit 1 means a failure, and exit 2 means the check could not finish. Run the tests that demonstrate the behaviour as well. Neither command verifies an earlier commit in a clean checkout.
+
+| Capability | Codex | Claude Code |
+|---|---|---|
+| Local rules and task index | Project `AGENTS.md` with explicit paths | `CLAUDE.md` with relative imports |
+| Staged changes and pushes | Configured Git hooks | Same Git hooks |
+| Feedback while editing | Run the commands above | Save and finish hooks when loaded |
+| Session permissions and update checks | Use Codex permissions and run updates explicitly | Claude Code session hooks |
+| Deployment | The project’s configured runner | The same runner |
+
+A rule labelled `session:` refers to a Claude Code hook. Codex reads the instruction, but this installer does not install a matching Codex permission or session hook. Keep consequential operations behind the appropriate project permissions.
 
 ## Which rules apply
 
@@ -13,9 +46,9 @@ The installer puts the numbered rules from one release in `.coast-eng-standards/
 
 If your agent does not follow these imports, open both files directly. Read the task index in `CLAUDE.md` and open each guide that applies. For example, moving an authorization query touches architecture, security and testing. Before merging, check the process and completion guides too. Use the project’s own module map to identify consumers.
 
-A new checkout needs no access to the installer's machine to read these rules. Session start reports missing files. Restore missing files from version control or run the installer for the same release. A count of enabled checks cannot show which guides an agent read.
+A new checkout needs no access to the installer's machine to read these rules. Claude Code session start reports missing files. Restore missing files from version control or run the installer for the same release. A count of enabled checks cannot show which guides an agent read.
 
-## What the agent sees
+## What Claude Code sees
 
 | When | What |
 |---|---|
@@ -25,7 +58,7 @@ A new checkout needs no access to the installer's machine to read these rules. S
 | When it ends its turn | Format, lint, types and the direct tests of the files it changed in this session. Any failure keeps the turn going, with the failure lines. |
 | Always, in `CLAUDE.md` | A block the installer keeps current: where the rules are, the enforced count, and the files it must not edit |
 
-## What the agent is blocked from doing
+## What Claude Code blocks
 
 These are refused in every permission mode:
 
@@ -46,14 +79,14 @@ A person can switch individual session hooks off in `.coast-eng-standards/config
 
 It should say what was refused and stop. If it thinks the check is wrong, it should name the check and the reason. A person can then set the check aside with a dated entry. See [When a check stops you](when-a-check-stops-you.md).
 
-## Setup
+## Claude Code setup
 
 1. Run the installer. It writes the hooks into `.claude/settings.json` and keeps your other settings in that file.
 2. Start Claude Code in the project's own folder. Claude Code reads `.claude/settings.json` only from the session's primary working directory, so a session opened in a parent folder runs none of these hooks. The session's start shows `Coast Engineering Standards — what this session is held to:` when they loaded. The git hooks run either way. See [Where the checks run](where-the-checks-run.md#my-agent-was-not-stopped-by-the-finish-time-check-or-the-session-hooks-did-not-run).
 
 `disableAllHooks: true` in your personal Claude Code settings does not turn these hooks off. The project file sets it to `false`, which takes priority.
 
-## The install skill
+## The Claude Code install skill
 
 Each release includes one skill folder, `skills/adopt-coast-standards/`. It tells an agent how to fetch a release, dry-run the installer, ask you the few real questions, and then install or upgrade.
 
