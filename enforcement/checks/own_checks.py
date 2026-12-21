@@ -361,14 +361,20 @@ def run_checks(checkout, key, files):
                     f"{HOOK_ID}: NOT JUDGED — the checks did not finish in {checkout.seconds} s"])
     finally:
         release_lock(lock)
-    seconds, failed = {}, []
+    seconds, failed, unmatched = {}, [], False
     with open(log, encoding="utf-8", errors="replace") as handle:
         for line in handle:
+            if line.startswith("gate-no-tests "):
+                unmatched = True
             match = GATE_TIME.match(line)
             if match:
                 seconds[match.group(1)] = int(match.group(2))
                 if match.group(3) == "failed":
                     failed.append(match.group(1))
+    if status == 0 and unmatched:
+        return Result("not-judged", seconds=seconds, log=log, lines=[
+            f"{HOOK_ID}: NOT JUDGED — no selected tests ran. Check exclusions and run the suite that owns them.",
+            f"the whole output is in {log}"])
     if status == 0:
         return Result("pass", seconds=seconds, log=log)
     return Result("fail", failed=failed or ["checks"], seconds=seconds, lines=failure_lines(checkout, log, failed), log=log)
@@ -572,7 +578,7 @@ def stop_in(checkout, event):
         state.update(passed=print_now, passed_context=passes.context)
         write_json(state_file, state)
         passes.remember(hashes)
-        print(f"{HOOK_ID}: format, lint, types and the related tests pass on {len(files)} changed file(s)")
+        print(f"{HOOK_ID}: configured checks passed on {len(files)} changed file(s)")
         return 0
     if result.kind == "not-judged":
         print("\n".join(result.lines))
@@ -623,7 +629,7 @@ def range_seat(base, tip):
     record(checkout, "push", present, result)
     if result.kind == "pass":
         passes.remember(at_tip)
-        print(f"own-checks: format, lint, types and the related tests pass on {len(present)} file(s)")
+        print(f"own-checks: configured checks passed on {len(present)} file(s)")
         return 0
     if result.kind == "not-judged":
         print("\n".join(line.replace(HOOK_ID, "own-checks") for line in result.lines))
@@ -710,7 +716,7 @@ def staged():
     record(checkout, "commit", files, result)
     if result.kind == "pass":
         passes.remember(staged_hash)
-        print(f"own-checks: format, lint, types and the related tests pass on {len(files)} staged file(s)")
+        print(f"own-checks: configured checks passed on {len(files)} staged file(s)")
         return 0
     if result.kind == "not-judged":
         print("\n".join(line.replace(HOOK_ID, "own-checks") for line in result.lines))

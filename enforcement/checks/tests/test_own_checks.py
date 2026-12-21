@@ -31,6 +31,11 @@ echo $$ > "$STUB_CALLS.pid"
 if [ -n "${STUB_SLEEP:-}" ]; then sleep "$STUB_SLEEP"; fi
 printf 'end %s\\n' "$(date +%s)" >> "$STUB_CALLS"
 echo "gate-time format 0 ok"
+if [ -n "${STUB_NO_TESTS:-}" ]; then
+  echo "gate-no-tests vitest selected no tests."
+  echo "gate-time tests 1 skipped"
+  exit 0
+fi
 if [ -f "$STUB_FAIL" ]; then
   echo "gate: lint (1 changed file(s))"
   echo "FAIL lint src/a.ts:1:no-unused-vars: 'x' is never used"
@@ -249,6 +254,16 @@ class Stop(OwnChecksCase):
         p.failing()
         self.assertEqual(p.own("--staged").returncode, 1)
         self.assertEqual(p.last_files(), ["src/b.ts"])
+
+    def test_excluded_tests_are_reported_without_caching_a_pass(self):
+        p = self.project
+        p.write("src/a.ts", "export const a = 3;\n")
+        result = p.own("--worktree", STUB_NO_TESTS="1")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("no selected tests ran", result.stderr)
+        self.assertEqual(p.log()[-1]["result"], "not-judged")
+        self.assertEqual(p.own("--worktree").returncode, 0)
+        self.assertEqual(p.call_count(), 2)
 
     def test_worktree_checks_code_once_across_editors_and_git_until_inputs_change(self):
         p = self.project

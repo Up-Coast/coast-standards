@@ -831,7 +831,9 @@ class AdoptTests(unittest.TestCase):
     # ------------------------------------------------------------ the team model: --own, --full, after-merge
 
     # `npx` and `npm` stand-ins: eslint fails while STUB_LINT_FAIL is set, a test run while STUB_TEST_FAIL is.
-    WEB_STUB = ("case \"$*\" in\n"
+    WEB_STUB = ("case \"$*\" in *vitest*|test*) if [ -n \"${STUB_NO_TESTS:-}\" ]; then "
+                "echo 'No test files found, exiting with code 0'; exit 0; fi ;; esac\n"
+                "case \"$*\" in\n"
                 "  *eslint*) if [ -n \"${STUB_LINT_FAIL:-}\" ]; then echo 'src/one.ts'; echo '  1:1  error  stubbed  no-x'; exit 1; fi ;;\n"
                 "  *vitest*|test*) if [ -n \"${STUB_TEST_FAIL:-}\" ]; then printf ' FAIL  tests/a.test.ts > a name\\n'; exit 1; fi ;;\n"
                 "esac\nexit 0\n")
@@ -936,7 +938,7 @@ class AdoptTests(unittest.TestCase):
         self.assertNotIn("push-time build ", out)
         self.assertNotIn("push-time tests ", out)
         self.assertIn("gate: own-checks (", out)
-        self.assertIn("own-checks: format, lint, types and the related tests pass on 1 file(s)", out)
+        self.assertIn("own-checks: configured checks passed on 1 file(s)", out)
         calls = self._calls(record)
         self.assertNotIn("npx --no-install tsc --noEmit", calls, "the build seat's whole type check did not run")
         self.assertIn("npx --no-install vitest run --passWithNoTests tests/one.test.ts", calls,
@@ -1018,6 +1020,26 @@ class AdoptTests(unittest.TestCase):
         calls = self._calls(record)
         self.assertEqual(calls[-2:], ["npx --no-install eslint . --max-warnings 0",
                                       "npx --no-install vitest related --run --passWithNoTests tests/a.test.ts"])
+
+    def test_an_empty_selection_cannot_clear_a_previous_test_failure(self):
+        base, _ = self._web_project()
+        overrides, _ = self._web_stubs()
+        env = clean_env(STUB_NO_TESTS="1", **overrides)
+        code, out = self.project.hook("pre-push", "--own", self._listing("src/one.ts"), env=env)
+        self.assertEqual(code, 0, out)
+        self.assertIn("gate-no-tests vitest", out)
+        self.assertRegex(out, r"gate-time tests \d+ skipped")
+        code, out = self.project.hook("pre-push", "--full", "--since", base, "--seat", "tests", env=env)
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"gate-time tests \d+ skipped")
+        code, out = self.project.hook("pre-push", "--full", "--since", "HEAD", "--seat", "tests",
+                                      "--retry-tests", self._listing("tests/a.test.ts"), env=env)
+        self.assertEqual(code, 1, out)
+        self.assertIn("gate-failed-test tests/a.test.ts", out)
+        self.assertRegex(out, r"gate-time tests \d+ failed")
+        code, out = self.project.hook("pre-push", "--full", "--seat", "tests", env=env)
+        self.assertEqual(code, 1, out)
+        self.assertIn("no tests ran", out)
 
     def test_adopt_ci_installs_the_after_merge_template_once_and_keeps_a_changed_one(self):
         code, out = self.project.adopt("--ci")

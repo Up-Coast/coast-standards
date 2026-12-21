@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.4.3 — 2026-12-21
+
+Report empty Jest and Vitest selections accurately and refuse empty retries.
+
+### Fixed
+
+- **Distinguish an empty test selection from a pass.** A Jest or Vitest run can exit successfully after excluding every requested file. The local checker now reports that result as unverified and leaves it out of the pass cache. The full runner reports an empty related selection as skipped and refuses an empty whole suite or retry.
+
 ## 4.4.2 — 2026-12-21
 
 Prevent installed rules and agent instructions from failing a project's Prettier check.
