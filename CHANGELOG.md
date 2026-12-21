@@ -4,6 +4,15 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.4.4 — 2026-12-21
+
+Keep incomplete verification visible and recognize nested source folders in Swift modules.
+
+### Fixed
+
+- **Git hooks report what ran.** A hook reaching its end no longer prints an all-green verdict after a timeout, an empty selection or a disabled check. Existing failure exits and the `NOT JUDGED` notice are preserved.
+- **Swift module discovery follows explicit source roots.** When a package target declares `Modules/Shared/Sources`, nested folders such as `Theme` belong to that target in both the import check and the local reference. Conventional packages still discover individual targets under `Sources`.
+
 ## 4.4.3 — 2026-12-21
 
 Report empty Jest and Vitest selections accurately and refuse empty retries.

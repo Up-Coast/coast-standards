@@ -761,7 +761,8 @@ class AdoptTests(unittest.TestCase):
                                       env=clean_env(**overrides))
         self.assertEqual(code, 0, out)
         self.assertNotIn("REFUSED", out)
-        self.assertIn("gate: every check green", out)
+        self.assertIn("gate: selected checks finished", out)
+        self.assertNotIn("every check green", out)
 
     def test_a_retry_runs_only_the_failed_test_files_and_what_changed_since(self):
         # Criterion: after a refused push, the next push to the same remote tip runs the test
@@ -909,7 +910,8 @@ class AdoptTests(unittest.TestCase):
         self.assertRegex(out, r"(?m)^gate-time tests 0 skipped$")
         self.assertRegex(out, r"(?m)^gate-time lint \d+ ok$")
         self.assertEqual(len(self._calls(record)), 2, "format and lint only")
-        self.assertIn("gate: own checks green", out)
+        self.assertIn("gate: own checks finished", out)
+        self.assertNotIn("own checks green", out)
 
     def test_own_mode_on_a_swift_package_builds_and_runs_the_dependent_test_targets(self):
         overrides, record = self._stub_tools()
@@ -1574,8 +1576,26 @@ class HookTests(unittest.TestCase):
         sh(self.project.path, "git", "add", "-A")
         code, out = self.project.hook("pre-commit")
         self.assertEqual(code, 0, out)
-        self.assertIn("every pre-commit check green", out)
+        self.assertIn("own-checks OFF (config)", out)
+        self.assertIn("gate: pre-commit finished", out)
+        self.assertNotIn("green", out)
         self.assertFalse(os.path.isdir(os.path.join(self.project.path, ".coast-eng-standards", "checks", "__pycache__")), "the hook must leave no __pycache__ in the project")
+
+    def test_staged_empty_selection_never_reports_a_green_check(self):
+        # Criterion: an excluded test file stays unverified in the final hook output.
+        project = Project()
+        self.addCleanup(project.cleanup)
+        code, out = project.adopt()
+        self.assertEqual(code, 0, out)
+        project.commit("adopt")
+        project.write("Sources/App/Views/HomeView.swift", CLEAN_VIEW.replace("Copy.title", "Copy.home"))
+        sh(project.path, "git", "add", "-A")
+        project.write("empty.sh", "echo 'gate-no-tests vitest selected no tests.'\necho 'gate-time tests 1 skipped'\n")
+        code, out = project.hook("pre-commit", env=clean_env(COAST_STANDARDS_OWN_COMMAND="sh empty.sh"))
+        self.assertEqual(code, 0, out)
+        self.assertIn("NOT JUDGED", out)
+        self.assertNotIn("green", out)
+        self.assertIn("gate: pre-commit finished", out)
 
     def commit_msg(self, text, agent=False):
         path = os.path.join(self.project.path, "MSG")

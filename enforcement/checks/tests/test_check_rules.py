@@ -498,6 +498,19 @@ class ImportMatrixTests(unittest.TestCase):
 
     # ---- Swift
 
+    def test_swift_nested_source_folders_keep_their_explicit_package_target(self):
+        repo = self.repo()
+        repo.write("Package.swift", 'let targets = [.target(name: "Shared", path: "Modules/Shared/Sources")]\n')
+        repo.write("Modules/Shared/Sources/Theme/Colors.swift", "import Home\n")
+        repo.write("Modules/Home/Sources/Home.swift", "struct Home {}\n")
+        repo.write("Modules/Package/Package.swift", "// swift-tools-version:6.0\n")
+        repo.write("Modules/Package/Sources/Shopping/Cart.swift", "import App\n")
+        repo.write("Sources/App/Root.swift", "struct App {}\n")
+        repo.commit("an explicit target and a conventional local package")
+        failures, _, _ = self.failures(repo, "macos")
+        self.assertEqual(sorted(words.split(" — ")[0] for _, words in failures),
+                         ["Shared (shared) imports Home", "Shopping imports App, the app"])
+
     def test_swift_an_implementation_is_imported_only_by_the_app(self):
         repo = self.repo()
         repo.write("Sources/ProfileInterface/Profile.swift", "public protocol ProfileService {}\n")

@@ -115,6 +115,8 @@ Watch the hours three ways:
 
 ### No selected tests ran
 
+The last line of a Git hook says the hook finished. Check the individual results above it. A `NOT JUDGED` result means verification is outstanding, even when Git allows the commit. A later full run must complete the relevant checks before deployment.
+
 A direct check can name an integration test that the default Jest or Vitest configuration excludes. When the runner prints its standard no-tests message, the hook records the empty selection as skipped. The local check reports `NOT JUDGED` and does not cache a pass. The explicit `own_checks.py --worktree` command exits 2. The commit and push hooks report that gap and leave the separate suite to the project’s verification process.
 
 A normal related-test search can legitimately find no tests. Look for `gate-no-tests` in the log. A whole suite or retry must run tests. Check the selection, include and exclude patterns and the command used by the project. Run database or browser tests through their configured suites. Check the individual results when some cases could be skipped. A custom reporter can hide the standard message. Use [independent verification](module-contracts.md) for required cases.
