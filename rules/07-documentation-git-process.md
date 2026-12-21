@@ -1,5 +1,7 @@
 # Documentation, git, and process
 
+*Last updated: 2026-12-21*
+
 Read this when a task commits, pushes, reviews or writes docs.
 
 ## Git
@@ -14,7 +16,7 @@ Read this when a task commits, pushes, reviews or writes docs.
 - **A ticket is closed in the same turn its work reaches main.** Merged means done: comment with the commit and close the ticket then, and say in that comment what is still unproven. Never leave it open to wait for the builder's testing; a problem found later is a new ticket, or a reopened one only when the work was wholly wrong. Before ending a turn that merged work, check that every ticket it was for is closed: no later session knows to do it. [check: process]
 - **A session that installs a new release of the standards applies its new and changed rules to the existing code, sized in story points first.** A 3 or less (one module or feature, a handful of files, a mechanical change, the existing tests show nothing broke) is fixed in that session, in its own commit, before other work. A 5 or more (many files, more than one module or feature, real unknowns, or regression testing beyond the existing tests) waits for the builder's yes, asked in one line with the size and the reason. A session whose remote already carries the release merges it instead and fixes nothing twice. [check: process]
 - **Remove a worktree and delete its branch as soon as its work is on the default branch.** Delete the branch locally and on the remote at once; a branch whose work is on the default branch has no reason to exist, and a branch is never kept as the only copy of finished work. Idle worktrees cost disk and memory on a shared machine. [check: process]
-- **Protected main where the platform allows it:** pull request required, review required, status checks required, no force-push, no deletion. [check: tool:gh-ruleset]
+- **Protect the default branch where the platform allows it.** Require a pull request. Prevent deletion and force-pushes. Keep the bypass list empty. [check: tool:gh-ruleset]
 - **Versions and build numbers.** One file holds the version, raised only per release with a dated change-log section. Builds get an increasing number from one source and record their commit. Git-installed repos raise and tag the version every merge to main. The build number is a separate counter that rises on every upload; it is never part of the version and never the patch number. [check: review]
 - **Decide the version from what changed since the last release, by the project's scheme (`versioning.scheme` in the config), before cutting any build or release.** A new build of the same work raises only the build number. Work that users can see or use raises the version, even when the build number also rises: shipping changed features under an unchanged version is a defect. A product that has not launched publicly is never 1.0 or higher. The default scheme is `semver`: 0.x (0.1, 0.2, 0.3) for beta releases to testers, the MVP phase; 1.0 for the first public launch; a minor version (1.0 to 1.1) for new functionality in existing features or a new smaller feature, including fast-follow releases after launch; a patch version (1.1.1) for bug fixes and very small changes users probably will not notice, and nothing else; a major version (1 to 2) for something significant: a major new feature area, a complete redesign or rebrand, or a fundamental change in how the product works. Other schemes exist, such as dates or week numbers (1.26.2 for major 1, week 2 of 2026); what matters is being consistent. A project on one sets `versioning.scheme` to `calver` (the version is built from the release date, in the form `versioning.custom` describes when it is not blank) or `custom` (the builder describes the scheme in `versioning.custom`, and the agent follows that text instead of the default). [check: review]
 
@@ -63,8 +65,8 @@ File a deferral or rejection in the deciding session. People's tasks go in the p
 
 ## Reviews are real reviews
 
-- Review in pull request comments; the reviewer, not the author, decides what blocks.
-- The author resolves each thread; only the reviewer's re-approval clears a blocker. Branch protection requires resolved conversations.
+- Check the repository's actual merge requirements. A pull request can require zero GitHub approvals. Required approvals, resolved conversations and hosted status checks depend on repository settings. A project can run its checks locally and record an independent review outside GitHub.
+- The reviewer decides what blocks. Record the verdict and evidence in the project's review record. When using pull request comments, resolve each thread there. Only the reviewer can clear a blocker after the fix.
 - **Everything a verdict cites is mechanically verified to exist.** Code checks each cited file, component and rule id. Logged outcomes expose unreliable reviewers. [check: process]
 - With one provider, a two-provider review uses another model of that family and records the shared bias.
 

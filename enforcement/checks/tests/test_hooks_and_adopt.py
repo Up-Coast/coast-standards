@@ -1608,6 +1608,58 @@ class HookTests(unittest.TestCase):
         self.assertEqual(kept["url"], "https://example.com/a")
         self.assertEqual(kept["glob"], "src/**/*.ts")
 
+    def test_installed_ruleset_seat_reads_active_rules_and_accepts_zero_required_reviews(self):
+        # Run the installed shell hook. Python alone cannot prove its quotes survive the shell.
+        with tempfile.TemporaryDirectory() as folder:
+            stub = os.path.join(folder, "gh")
+            with open(stub, "w", encoding="utf-8") as handle:
+                handle.write("""#!/bin/sh
+case "$1 $2" in
+  "repo view") echo org/sample ;;
+  "api repos/org/sample") echo '{"default_branch":"trunk"}' ;;
+  "api repos/org/sample/rulesets") echo '[{"id":42,"enforcement":"active"}]' ;;
+  "api repos/org/sample/rulesets/42") echo "$RULESET" ;;
+  *) exit 1 ;;
+esac
+""")
+            os.chmod(stub, 0o755)
+            env = clean_env()
+            env["PATH"] = folder + os.pathsep + env["PATH"]
+            ref = {"include": ["refs/heads/trunk"], "exclude": []}
+            ruleset = {"name": "Protected", "conditions": {"ref_name": ref}, "bypass_actors": [],
+                       "rules": [{"type": "pull_request", "parameters": {"required_approving_review_count": 0}},
+                                 {"type": "deletion"}, {"type": "non_fast_forward"}]}
+
+            def run():
+                env["RULESET"] = json.dumps(ruleset)
+                return self.project.hook("pre-push", "--seat", "gh-ruleset", env=env)
+
+            code, out = run()
+            self.assertEqual(code, 0, out)
+            self.assertIn("trunk of org/sample is protected", out)
+            self.assertIn("requires no status checks", out)
+            ref["include"] = ["~DEFAULT_BRANCH"]
+            ruleset["rules"].append({"type": "required_status_checks"})
+            code, out = run()
+            self.assertEqual(code, 0, out)
+            self.assertNotIn("requires no status checks", out)
+            ref["include"] = ["~ALL"]
+            ref["exclude"] = ["refs/heads/**/tr*"]
+            code, out = run()
+            self.assertEqual(code, 1, out)
+            self.assertIn("FAIL pre-push github:0:gh-ruleset:", out)
+            ref["exclude"] = []
+            ruleset["bypass_actors"] = [{"actor_type": "Team"}]
+            self.assertEqual(run()[0], 1)
+            del ruleset["bypass_actors"]
+            code, out = run()
+            self.assertEqual(code, 0, out)
+            self.assertIn("not checked", out)
+            self.assertNotIn("is protected by", out)
+            ruleset["bypass_actors"] = []
+            ruleset["rules"].pop(0)
+            self.assertEqual(run()[0], 1)
+
     def test_pre_push_rules_scan_seat_runs_the_scanner_on_the_tree(self):
         code, out = self.project.hook("pre-push", "--seat", "rules-scan")
         self.assertEqual(code, 0, out)

@@ -136,7 +136,7 @@ A rule whose every check is switched off is counted as **switched off**, never a
 | `doc-comments` | Counts missing doc comments across the project. Reports only. |
 | `jscpd` | Refuses new duplicated code. |
 | `own-checks` | Runs format, lint, types and the related tests on the files the push changed, unless a finish-time check already passed on the same content. Runs only when `full_checks.where` is `after-merge`. |
-| `gh-ruleset` | Checks that the default branch is protected on GitHub. |
+| `gh-ruleset` | Reads the GitHub ruleset for the default branch. Requires a pull request, protection against deletion and force-pushes, and an empty bypass list. The repository chooses its approval count and any hosted checks. |
 
 ### Session hooks (`session_hooks.off`)
 
