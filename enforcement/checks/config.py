@@ -167,7 +167,7 @@ def _validate_team_model(table, source):
         raise ConfigError(f"{source}: 'notify.command' must be text (blank means nobody is told)")
     branch = (table.get("runs") or {}).get("branch", "")
     if not isinstance(branch, str) or not re.fullmatch(r"[A-Za-z0-9._/-]+", branch):
-        raise ConfigError(f"{source}: 'runs.branch' must be a branch name (the default is coast-runs)")
+        raise ConfigError(f"{source}: 'runs.branch' must be a branch name (the default is coast-eng-standards-runs)")
 
 
 def load(root=None, path=None):

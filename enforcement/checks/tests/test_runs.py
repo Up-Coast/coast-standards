@@ -42,19 +42,19 @@ class RecordTest(unittest.TestCase):
         before = snapshot(self.repo)
         status, out, err = self.repo.run("runs", "record", "--json", json.dumps({"kind": "main-check", "runner": "here"}))
         self.assertEqual(status, 0, out + err)
-        self.assertIn("recorded on origin/coast-runs", out)
+        self.assertIn("recorded on origin/coast-eng-standards-runs", out)
         self.assertEqual(snapshot(self.repo), before)
         local = self.repo.local_records()
         self.assertEqual(len(local), 1)
         self.assertEqual(local[0]["sha"], self.repo.head())
         self.assertEqual(local[0]["project"], "project")
         self.assertEqual(self.repo.branch_records(), local)
-        tip = sh(self.repo.bare, "git", "rev-parse", "coast-runs")
+        tip = sh(self.repo.bare, "git", "rev-parse", "coast-eng-standards-runs")
         self.assertEqual(sh(self.repo.bare, "git", "rev-list", "--count", tip), "1", "the first record is an orphan commit")
         self.assertEqual(sh(self.repo.bare, "git", "ls-tree", "--name-only", tip), "runs.jsonl")
         self.repo.run("runs", "record", "--json", json.dumps({"kind": "local", "runner": "here", "note": "second"}))
         self.assertEqual([record["note"] for record in self.repo.branch_records()], ["", "second"])
-        self.assertEqual(sh(self.repo.bare, "git", "rev-list", "--count", "coast-runs"), "2")
+        self.assertEqual(sh(self.repo.bare, "git", "rev-list", "--count", "coast-eng-standards-runs"), "2")
         self.assertEqual(snapshot(self.repo), before)
 
     def test_record_without_a_remote_keeps_the_local_file_only(self):
@@ -64,7 +64,7 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("no remote", out)
         self.assertEqual(len(alone.local_records()), 1)
-        self.assertEqual(alone.git("branch", "--list", "coast-runs"), "")
+        self.assertEqual(alone.git("branch", "--list", "coast-eng-standards-runs"), "")
 
     def test_no_push_keeps_the_record_local(self):
         status, out, _ = self.repo.run("runs", "record", "--json", "{}", "--no-push")
@@ -99,7 +99,7 @@ class RecordTest(unittest.TestCase):
                 unittest.mock.patch.dict(os.environ, {"PYTHONDONTWRITEBYTECODE": "1"}):
             _, note = runs.record(self.repo.path, {"note": "from here"})
         self.assertGreaterEqual(len(calls), 2, "the refused push fetched again")
-        self.assertIn("recorded on origin/coast-runs", note)
+        self.assertIn("recorded on origin/coast-eng-standards-runs", note)
         self.assertEqual([record["note"] for record in self.repo.branch_records()], ["from the other clone", "from here"])
 
     def test_a_kind_outside_the_three_is_refused(self):

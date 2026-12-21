@@ -1,6 +1,6 @@
 """A throwaway project for the team-model tests (test_runs, test_full_check, test_nightly):
 a working checkout with a bare remote, a stub battery in place of the pre-push hook (through
-COAST_FULL_COMMAND), and stub fixer, notify and deploy commands that log what they were given.
+COAST_STANDARDS_FULL_COMMAND), and stub fixer, notify and deploy commands that log what they were given.
 
 The stub battery reads the committed file ``battery-state`` (``green`` or ``red``; the
 environment's STUB_STATE wins) and prints the lines the real hook prints in ``--full`` mode:
@@ -60,7 +60,7 @@ with open(os.environ["NOTIFY_LOG"], "a") as handle:
 
 
 def clean_env(**overrides):
-    env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "COAST_"))}
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "COAST_STANDARDS_"))}
     env.pop("CLAUDECODE", None)
     env.update({"GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "T",
                 "GIT_COMMITTER_EMAIL": "t@x", "PYTHONDONTWRITEBYTECODE": "1"})
@@ -98,7 +98,7 @@ class TeamRepo:
                  "deploy": {"command": f"echo deployed >> {self.logs['deploy']}"}}
         for key, value in (config or {}).items():
             table[key] = {**table.get(key, {}), **value} if isinstance(value, dict) else value
-        self.write(".coast/config.json", json.dumps(table, indent=2))
+        self.write(".coast-eng-standards/config.json", json.dumps(table, indent=2))
         self.write("battery-state", state + "\n")
         self.write("src/a.ts", "export const a = 1\n")
         self.commit("start")
@@ -112,7 +112,7 @@ class TeamRepo:
         self.dir.cleanup()
 
     def env(self, **overrides):
-        return clean_env(COAST_FULL_COMMAND=f"{sys.executable} {self.scripts['battery']}", STUB_LOG=self.logs["stub"],
+        return clean_env(COAST_STANDARDS_FULL_COMMAND=f"{sys.executable} {self.scripts['battery']}", STUB_LOG=self.logs["stub"],
                          FIXER_LOG=self.logs["fixer"], NOTIFY_LOG=self.logs["notify"], **overrides)
 
     def git(self, *args, check=True):
@@ -157,11 +157,11 @@ class TeamRepo:
     def local_records(self):
         common = sh(self.path, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
         try:
-            with open(os.path.join(common, "coast-gate", "runs.jsonl"), encoding="utf-8") as handle:
+            with open(os.path.join(common, "coast-eng-standards-gate", "runs.jsonl"), encoding="utf-8") as handle:
                 return [json.loads(line) for line in handle if line.strip()]
         except OSError:
             return []
 
-    def branch_records(self, branch="coast-runs"):
+    def branch_records(self, branch="coast-eng-standards-runs"):
         text = sh(self.bare, "git", "show", f"{branch}:runs.jsonl", check=False)
         return [json.loads(line) for line in text.splitlines() if line.strip()]

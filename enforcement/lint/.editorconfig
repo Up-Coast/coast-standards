@@ -1,5 +1,5 @@
 # ktlint reads this file (its own documentation: properties under [*.{kt,kts}]).
-# Installed by Coast; yours to edit.
+# Installed by Coast Engineering Standards; yours to edit.
 root = true
 
 [*.{kt,kts}]

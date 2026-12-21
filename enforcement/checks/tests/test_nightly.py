@@ -98,11 +98,11 @@ class DeployTest(unittest.TestCase):
         needs the repo's own log paths."""
         repo = TeamRepo(**kwargs)
         self.addCleanup(repo.cleanup)
-        path = os.path.join(repo.path, ".coast", "config.json")
+        path = os.path.join(repo.path, ".coast-eng-standards", "config.json")
         with open(path, encoding="utf-8") as handle:
             table = json.load(handle)
         change(table, repo)
-        repo.write(".coast/config.json", json.dumps(table, indent=2))
+        repo.write(".coast-eng-standards/config.json", json.dumps(table, indent=2))
         repo.commit("the deploy command", push=True)
         return repo
 
@@ -228,7 +228,7 @@ class ScheduleTest(unittest.TestCase):
         out = {form: repo.run("nightly", "schedule", "--print", form)[1] for form in ("launchd", "cron", "systemd")}
         self.assertIn("<key>Hour</key>\n    <integer>4</integer>", out["launchd"])
         self.assertIn("<key>Minute</key>\n    <integer>5</integer>", out["launchd"])
-        self.assertIn(os.path.join(repo.path, ".coast", "checks", "nightly.py"), out["launchd"])
+        self.assertIn(os.path.join(repo.path, ".coast-eng-standards", "checks", "nightly.py"), out["launchd"])
         cron_line = [line for line in out["cron"].splitlines() if not line.startswith("#")][0]
         self.assertTrue(cron_line.startswith("5 4 * * * "), cron_line)
         self.assertIn("nightly.py deploy", cron_line)
@@ -248,7 +248,7 @@ class TemplatesTest(unittest.TestCase):
 
     def test_the_workflow_runs_check_on_the_self_hosted_runner_and_a_bounded_fallback(self):
         text = self.read("main-check.yml")
-        for needle in ("runs-on: [self-hosted, coast]", "cancel-in-progress: true", "fetch-depth: 0",
+        for needle in ("runs-on: [self-hosted, coast-eng-standards]", "cancel-in-progress: true", "fetch-depth: 0",
                        "PLACEHOLDER", "nightly.py check --runner self-hosted", "nightly.py fix",
                        "contents: write", "runs-on: ubuntu-latest", "timeout-minutes: 20", "gh run cancel",
                        "nightly.py check --runner github-hosted", "Self-hosted runners are free",

@@ -72,11 +72,11 @@ class LayoutTableTests(unittest.TestCase):
 
     def test_the_defaults_put_the_checks_and_the_session_hook_under_the_state_dir(self):
         table = lay.defaults()
-        self.assertEqual(table["checks_dir"], ".coast/checks")
-        self.assertEqual(table["session_hook"], ".coast/hooks/claude-hook.py")
-        self.assertEqual(table.session_hook_dir, ".coast/hooks")
+        self.assertEqual(table["checks_dir"], ".coast-eng-standards/checks")
+        self.assertEqual(table["session_hook"], ".coast-eng-standards/hooks/claude-hook.py")
+        self.assertEqual(table.session_hook_dir, ".coast-eng-standards/hooks")
         self.assertEqual(table.settings_local_file, ".claude/settings.local.json")
-        self.assertIn("**/.coast/**", table.jscpd_ignore)
+        self.assertIn("**/.coast-eng-standards/**", table.jscpd_ignore)
         self.assertIn("**/migrations/**", table.jscpd_ignore)
 
     def test_the_settings_template_and_the_governing_classes_render_from_the_table(self):
@@ -84,8 +84,8 @@ class LayoutTableTests(unittest.TestCase):
         rendered = table.expand(read(os.path.join(ENFORCEMENT_DIR, "hooks", "claude-settings.json")))
         self.assertIsNone(re.search(r"\{[a-z_]+\}", rendered), "no layout placeholder is left unfilled")
         settings = json.loads(rendered)
-        self.assertIn("Edit(./.coast/**)", settings["permissions"]["deny"])
-        self.assertIn('.coast/hooks/claude-hook.py\\" governing-edit', json.dumps(settings["hooks"]))
+        self.assertIn("Edit(./.coast-eng-standards/**)", settings["permissions"]["deny"])
+        self.assertIn('.coast-eng-standards/hooks/claude-hook.py\\" governing-edit', json.dumps(settings["hooks"]))
         paths = json.load(open(os.path.join(CHECKS_DIR, "paths.json"), encoding="utf-8"))
         for platform, entry in paths["platforms"].items():
             self.assertIn("{state_dir}/**", entry["classes"]["governing"], platform)
@@ -93,10 +93,10 @@ class LayoutTableTests(unittest.TestCase):
     def test_a_projects_layout_override_comes_from_the_config_and_cannot_move_the_state_dir(self):
         project = Project()
         self.addCleanup(project.cleanup)
-        project.write(".coast/config.json", json.dumps({"layout": {"checks_dir": "tools/checks", "state_dir": "elsewhere"}}))
+        project.write(".coast-eng-standards/config.json", json.dumps({"layout": {"checks_dir": "tools/checks", "state_dir": "elsewhere"}}))
         table = lay.load(project.path)
         self.assertEqual(table["checks_dir"], "tools/checks")
-        self.assertEqual(table["state_dir"], ".coast")
+        self.assertEqual(table["state_dir"], ".coast-eng-standards")
         with self.assertRaises(cfg.ConfigError):
             cfg.load(project.path)
 
@@ -109,19 +109,19 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
 
     def write_config(self, **keys):
-        table = json.loads(self.project.read(".coast/config.json"))
+        table = json.loads(self.project.read(".coast-eng-standards/config.json"))
         for path, value in keys.items():
             group, key = path.split("__")
             table[group][key] = value
-        self.project.write(".coast/config.json", json.dumps(table, indent=2))
+        self.project.write(".coast-eng-standards/config.json", json.dumps(table, indent=2))
 
     def scan(self, *args):
-        done = subprocess.run([sys.executable, ".coast/checks/check_rules.py", *args, "--platform", "ios"],
+        done = subprocess.run([sys.executable, ".coast-eng-standards/checks/check_rules.py", *args, "--platform", "ios"],
                               cwd=self.project.path, capture_output=True, text=True, env=clean_env())
         return done.returncode, done.stdout + done.stderr
 
     def test_the_removed_tests_deadline_key_is_ignored_without_a_word(self):
-        # Adopted projects still carry "tests_deadline_seconds" in their .coast/config.json, a file an
+        # Adopted projects still carry "tests_deadline_seconds" in their .coast-eng-standards/config.json, a file an
         # agent may not edit. The key no longer does anything: any value loads, and nothing renders it.
         self.assertNotIn("tests_deadline_seconds", cfg.defaults())
         self.assertNotIn("config_tests_deadline", cfg.to_sh(cfg.defaults()))
@@ -165,13 +165,13 @@ class ConfigTests(unittest.TestCase):
                 self.assertIn("versioning.", str(caught.exception))
 
     def test_an_existing_config_gains_the_versioning_block_on_re_adoption_and_the_agent_is_told_the_scheme(self):
-        table = json.loads(self.project.read(".coast/config.json"))
+        table = json.loads(self.project.read(".coast-eng-standards/config.json"))
         del table["versioning"]
         table["deploy"]["command"] = "make deploy"
-        self.project.write(".coast/config.json", json.dumps(table, indent=2))
+        self.project.write(".coast-eng-standards/config.json", json.dumps(table, indent=2))
         code, out = self.project.adopt("--yes")
         self.assertEqual(code, 0, out)
-        table = json.loads(self.project.read(".coast/config.json"))
+        table = json.loads(self.project.read(".coast-eng-standards/config.json"))
         self.assertEqual(table["versioning"], {"scheme": "semver", "custom": ""})
         self.assertEqual(table["deploy"]["command"], "make deploy")
         self.assertIn("semantic versioning", self.project.read("CLAUDE.md"))
@@ -185,7 +185,7 @@ class ConfigTests(unittest.TestCase):
         self.assertNotIn("semantic versioning", block)
 
     def test_yes_writes_the_default_config_byte_for_byte(self):
-        written = self.project.read(".coast/config.json")
+        written = self.project.read(".coast-eng-standards/config.json")
         self.assertEqual(written, cfg.dump(cfg.defaults()))
         self.assertEqual(json.loads(written)["layout"], {})
 
@@ -209,7 +209,7 @@ class ConfigTests(unittest.TestCase):
         self.write_config(rules__severity={"type-size": "block"})
         code, out = self.scan("--files", "Sources/App/Views/Planted.swift")
         self.assertEqual(code, 1, out)
-        self.assertIn("FAIL config .coast/config.json:0:severity: rules.severity.type-size asks for 'block'", out)
+        self.assertIn("FAIL config .coast-eng-standards/config.json:0:severity: rules.severity.type-size asks for 'block'", out)
         self.assertIn("may only lower a severity", out)
 
     def test_retired_words_join_the_retired_wording_signature(self):
@@ -243,7 +243,7 @@ class ConfigTests(unittest.TestCase):
         self.write_config(session_hooks__off=["chained-cd"])
         event = json.dumps({"session_id": "t", "cwd": self.project.path, "hook_event_name": "PreToolUse", "tool_name": "Bash",
                             "tool_input": {"command": "cd /tmp && ls"}, "tool_use_id": "x"})
-        done = subprocess.run([sys.executable, ".coast/hooks/claude-hook.py", "chained-cd"], input=event,
+        done = subprocess.run([sys.executable, ".coast-eng-standards/hooks/claude-hook.py", "chained-cd"], input=event,
                               cwd=self.project.path, capture_output=True, text=True, env=clean_env())
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(done.stderr.strip(), "chained-cd: OFF in the project's config (session_hooks.off) — nothing was checked.")
@@ -276,14 +276,14 @@ class ConfigTests(unittest.TestCase):
         self.write_config(rules__off=["ui-string-literal"])
         done = subprocess.run([sys.executable, os.path.join(CHECKS_DIR, "verify_rules.py"), "--document",
                                os.path.join(self.project.path, "docs", "domain-rules.md"), "--platform", "ios",
-                               "--config", os.path.join(self.project.path, ".coast", "config.json"), "--summary"],
+                               "--config", os.path.join(self.project.path, ".coast-eng-standards", "config.json"), "--summary"],
                               cwd=REPO_ROOT, capture_output=True, text=True)
         self.assertRegex(done.stdout, r"enforced by a check \d+ of \d+ \(\d+ switched off\)")
 
     def test_the_names_come_from_the_config_and_no_shipped_file_carries_them(self):
         code, out = self.project.adopt("--owner", "Pat Lee", "--product", "Example App")
         self.assertEqual(code, 0, out)
-        table = json.loads(self.project.read(".coast/config.json"))
+        table = json.loads(self.project.read(".coast-eng-standards/config.json"))
         self.assertEqual(table["owner"], {"name": "Pat Lee", "product": "Example App", "org": ""})
         block = self.project.read("CLAUDE.md")
         self.assertIn("Example App follows the Coast Engineering Standards repo", block)
@@ -291,7 +291,7 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("## Coast Engineering Standards — the standing rules", block)
         event = json.dumps({"session_id": "t", "cwd": self.project.path, "hook_event_name": "PreToolUse", "tool_name": "Bash",
                             "tool_input": {"command": "fly deploy"}, "tool_use_id": "x"})
-        done = subprocess.run([sys.executable, ".coast/hooks/claude-hook.py", "infra-command"], input=event,
+        done = subprocess.run([sys.executable, ".coast-eng-standards/hooks/claude-hook.py", "infra-command"], input=event,
                               cwd=self.project.path, capture_output=True, text=True, env=clean_env())
         self.assertEqual(done.returncode, 2)
         self.assertIn("ask Pat Lee in one line first", done.stderr)
@@ -307,7 +307,7 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("it is the builder's to open", block)
         event = json.dumps({"session_id": "t", "cwd": self.project.path, "hook_event_name": "PreToolUse", "tool_name": "Bash",
                             "tool_input": {"command": "fly deploy"}, "tool_use_id": "x"})
-        done = subprocess.run([sys.executable, ".coast/hooks/claude-hook.py", "infra-command"], input=event,
+        done = subprocess.run([sys.executable, ".coast-eng-standards/hooks/claude-hook.py", "infra-command"], input=event,
                               cwd=self.project.path, capture_output=True, text=True, env=clean_env())
         self.assertIn("ask the builder in one line first", done.stderr)
 
@@ -356,13 +356,13 @@ class AskOnceTests(unittest.TestCase):
                                "--init", "--by", "Tester", "--today", "2026-09-04"],
                               input="\njscpd\n\n", capture_output=True, text=True, env=clean_env())
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        table = json.loads(project.read(".coast/config.json"))
+        table = json.loads(project.read(".coast-eng-standards/config.json"))
         self.assertEqual(table["seats"]["off"], ["jscpd"])
         self.assertEqual(table["rules"]["off"], [])
         code, out = project.adopt()   # stdin is not a terminal here, and the config exists: no question
         self.assertEqual(code, 0, out)
-        self.assertEqual(json.loads(project.read(".coast/config.json"))["seats"]["off"], ["jscpd"], "a later run keeps the answers")
-        self.assertIn("unchanged              .coast/config.json", out)
+        self.assertEqual(json.loads(project.read(".coast-eng-standards/config.json"))["seats"]["off"], ["jscpd"], "a later run keeps the answers")
+        self.assertIn("unchanged              .coast-eng-standards/config.json", out)
 
 
 if __name__ == "__main__":

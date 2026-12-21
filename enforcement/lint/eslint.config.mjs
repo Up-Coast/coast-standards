@@ -1,6 +1,6 @@
 // ESLint flat config (eslint.org: the recommended rules, plus typescript-eslint's
 // TYPE-CHECKED recommended set and, when the plugin is installed, the React hooks rules).
-// Installed by Coast; yours to edit. Needs, in devDependencies:
+// Installed by Coast Engineering Standards; yours to edit. Needs, in devDependencies:
 //   eslint @eslint/js typescript typescript-eslint
 //   eslint-plugin-react-hooks   (React projects only — without it the two hook rules are skipped)
 // Type-checked linting (typescript-eslint.io/getting-started/typed-linting):

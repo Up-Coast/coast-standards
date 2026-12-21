@@ -27,7 +27,7 @@ send a notice.
 The API key: an App Store Connect API key with the Developer role or higher. The builder
 creates it (Users and Access > Integrations > App Store Connect API) and keeps the .p8 file
 outside every repository. The script reads, in this order, the environment and then the
-``xcode_cloud`` table of ``.coast/config.json``:
+``xcode_cloud`` table of ``.coast-eng-standards/config.json``:
 
     ASC_ISSUER_ID / issuer_id   the issuer id shown above the keys
     ASC_KEY_ID    / key_id      the key's id
@@ -99,7 +99,7 @@ def token(issuer, key_id, key_file, now=None):
 def credentials(root):
     table = {}
     try:
-        with open(os.path.join(root, ".coast", "config.json"), encoding="utf-8") as handle:
+        with open(os.path.join(root, ".coast-eng-standards", "config.json"), encoding="utf-8") as handle:
             table = json.load(handle).get("xcode_cloud") or {}
     except (OSError, ValueError):
         pass
@@ -232,7 +232,7 @@ def main(argv=None):
     found, missing = credentials(root)
     if missing:
         print("xcode-cloud: no App Store Connect API key is set up (missing " + ", ".join(missing) + "). "
-              "Set ASC_ISSUER_ID, ASC_KEY_ID and ASC_KEY_FILE, or the xcode_cloud table of .coast/config.json.",
+              "Set ASC_ISSUER_ID, ASC_KEY_ID and ASC_KEY_FILE, or the xcode_cloud table of .coast-eng-standards/config.json.",
               file=sys.stderr)
         return 1
     try:

@@ -90,7 +90,7 @@ name; ``verify_rules.py`` resolves it by finding the id in this file and in
   ``full_check.py may-run <kind>`` first, and its refusal (exit 2, the reason on stderr) is the
   hook's. Without full_check.py the hook passes.
 * ``deploy-needs-ask`` — UserPromptSubmit and PreToolUse on Bash. UserPromptSubmit stores the
-  ``prompt`` for the session in ``<git dir>/coast-gate/asks/<session_id>`` (the latest only) and
+  ``prompt`` for the session in ``<git dir>/coast-eng-standards-gate/asks/<session_id>`` (the latest only) and
   passes. PreToolUse refuses a deploy command (the config's ``deploy.command``, a package script
   named deploy…, release… or publish…, ``fly deploy``, ``wrangler deploy|publish``, ``vercel
   --prod|deploy``, ``netlify deploy``, ``firebase deploy``, ``gcloud … deploy``, ``eas
@@ -231,8 +231,8 @@ sys.dont_write_bytecode = True
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The two names carried before the table is at hand (see "Where things are"); a test proves they are its defaults.
-ENV_PREFIX = "COAST_"
-STATE_DIR = os.environ.get(ENV_PREFIX + "STATE_DIR") or ".coast"
+ENV_PREFIX = "COAST_STANDARDS_"
+STATE_DIR = os.environ.get(ENV_PREFIX + "STATE_DIR") or ".coast-eng-standards"
 NOT_PRODUCT_SOURCE = {"git", "governing", "plans", "generated", "docs", "design_bundle"}
 INFRA_PROGRAMS = {"fly", "flyctl", "wrangler", "cloudflared", "terraform", "tofu", "pulumi",
                   "doctl", "aws", "gcloud", "az", "nsupdate"}
@@ -859,7 +859,7 @@ def unpushed_already_said(event, root, upstream):
     if not head or not git_dir:
         return False
     key = f"{event.get('session_id') or 'session'} {head} {upstream}"
-    marker = os.path.join(git_dir, "coast-unpushed-said")
+    marker = os.path.join(git_dir, "coast-eng-standards-unpushed-said")
     try:
         with open(marker, encoding="utf-8") as handle:
             if handle.read().strip() == key:
@@ -1120,7 +1120,7 @@ def is_listed_test_deploy(program, args, listed):
 
 def asks_folder(root):
     git_dir = run(["git", "rev-parse", "--absolute-git-dir"], cwd=root).stdout.strip()
-    return os.path.join(git_dir, "coast-gate", "asks") if git_dir else None
+    return os.path.join(git_dir, "coast-eng-standards-gate", "asks") if git_dir else None
 
 
 def deploy_needs_ask(event):
@@ -1260,10 +1260,10 @@ def rule_inputs(root):
         expected.update(path for path in manifest["files"]
                         if path.startswith(layout.rules_dir + "/") and re.search(r"/\d\d-.*\.md$", path))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return ["Coast: cannot check the installed rule files. Re-run adopt.py to restore the manifest."]
+        return ["Coast Engineering Standards: cannot check the installed rule files. Re-run adopt.py to restore the manifest."]
     missing = sorted(path for path in expected if not os.path.isfile(os.path.join(root, path)))
     if missing:
-        return ["Coast: missing rule files: " + ", ".join(missing) + ". Restore them with adopt.py before relying on the checks."]
+        return ["Coast Engineering Standards: missing rule files: " + ", ".join(missing) + ". Restore them with adopt.py before relying on the checks."]
     return [f"Read {priority} and {platform} for every task. Use the task index in {layout['context_file']} "
             "to find all relevant numbered files."]
 

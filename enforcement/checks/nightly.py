@@ -287,7 +287,7 @@ def schedule_values(root, table):
     layout = layout_table.load(root)
     hour, minute = ((table.get("deploy") or {}).get("time") or "02:30").split(":")
     project = re.sub(r"[^A-Za-z0-9.-]+", "-", runs.project_name(root, table)).strip("-") or "project"
-    return {"label": f"coast.nightly.{project}", "python": sys.executable or "python3",
+    return {"label": f"coast-eng-standards.nightly.{project}", "python": sys.executable or "python3",
             "nightly": os.path.join(root, layout.value("checks_dir"), "nightly.py"), "root": root,
             "hour": str(int(hour)), "minute": str(int(minute)),
             "log": os.path.join(runs.git_dir(root), runs.GATE_DIR, NIGHTLY_LOG),

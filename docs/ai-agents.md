@@ -6,9 +6,9 @@ AI coding agents do not reliably follow written rules. Coast Engineering Standar
 
 ## Which rules apply
 
-The installer puts the numbered rules from one release in `.coast/rules/`. It writes relative imports in `CLAUDE.md` for two documents.
+The installer puts the numbered rules from one release in `.coast-eng-standards/rules/`. It writes relative imports in `CLAUDE.md` for two documents.
 
-- `.coast/rules/00-priority-rules.md` sets the priorities for every project.
+- `.coast-eng-standards/rules/00-priority-rules.md` sets the priorities for every project.
 - `docs/domain-rules.md` contains the platform rules for this project.
 
 If your agent does not follow these imports, open both files directly. Read the task index in `CLAUDE.md` and open each guide that applies. For example, moving an authorization query touches architecture, security and testing. Before merging, check the process and completion guides too. Use the project’s own module map to identify consumers.
@@ -40,7 +40,7 @@ These are refused in every permission mode:
 | A second whole test run or whole type check on commits that already had one | The whole suite runs once per set of commits; after that, only what failed and what changed |
 | Running a deploy command when your latest message did not ask for a deploy | Work is merged and stops there; deploys happen when you ask, or nightly |
 
-A person can switch individual session hooks off in `.coast/config.json`. See [Options](options.md).
+A person can switch individual session hooks off in `.coast-eng-standards/config.json`. See [Options](options.md).
 
 ## When the agent is refused
 

@@ -2,20 +2,30 @@
 
 *Last updated: 2026-12-21*
 
-Every setting you can change, and where it lives. The installer creates all of these files in a `.coast/` folder in your project.
+Every setting you can change, and where it lives. The installer creates all of these files in a `.coast-eng-standards/` folder in your project.
 
 | File | What it holds | Section |
 |---|---|---|
-| `.coast/config.json` | Switches and settings | [Settings file](#settings-file) |
-| `.coast/rules-exceptions.json` | Temporary excuses for a check | [Exceptions file](#exceptions-file) |
-| `.coast/paths.json` | Which of your files are which | [Paths file](#paths-file) |
-| `.coast/rules/` | The installer keeps the numbered rule files and the license here. The task index in the context file lists the local guides. |
-| `.coast/xcode-scheme` | The Xcode scheme to build | [Other project files](#other-project-files) |
-| `.coast/module-kinds.json` | Which folders and targets are modules, and of what kind | [Other project files](#other-project-files) |
-| `.coast/ratchet-baseline.json` | Baseline counts | [Baselines](#baselines) |
-| `.coast/standards-version` | The release your project carries | [Versions and releases](#versions-and-releases) |
+| `.coast-eng-standards/config.json` | Switches and settings | [Settings file](#settings-file) |
+| `.coast-eng-standards/rules-exceptions.json` | Temporary excuses for a check | [Exceptions file](#exceptions-file) |
+| `.coast-eng-standards/paths.json` | Which of your files are which | [Paths file](#paths-file) |
+| `.coast-eng-standards/rules/` | The installer keeps the numbered rule files and the license here. The task index in the context file lists the local guides. |
+| `.coast-eng-standards/xcode-scheme` | The Xcode scheme to build | [Other project files](#other-project-files) |
+| `.coast-eng-standards/module-kinds.json` | Which folders and targets are modules, and of what kind | [Other project files](#other-project-files) |
+| `.coast-eng-standards/ratchet-baseline.json` | Baseline counts | [Baselines](#baselines) |
+| `.coast-eng-standards/standards-version` | The release your project carries | [Versions and releases](#versions-and-releases) |
 
-`.coast/config.json` and `.coast/rules-exceptions.json` define what is enforced. AI agents are refused when they try to edit them, so only a person changes them.
+`.coast-eng-standards/config.json` and `.coast-eng-standards/rules-exceptions.json` define what is enforced. AI agents are refused when they try to edit them, so only a person changes them.
+
+## Upgrade from version 2 or 3
+
+Version 4 reserves `.coast-eng-standards/` for Coast Engineering Standards. Coast is a separate Mac application. Major upgrades require an explicit install.
+
+1. Finish active sessions and pushes. Start from a clean branch with a committed copy of the current installation. Run `python3 enforcement/adopt.py /path/to/project --release 4.0.0 --dry-run` from a standards checkout. For an older installation this previews the folder migration only.
+2. Run the same command without `--dry-run`. The installer moves known state files and files listed in the old manifest. It keeps your config, dates, baselines, module declarations and chosen history branch. It leaves unrelated files in `.coast/`. Resolve competing installations or linked state files before retrying.
+3. Review `git diff` and search the project for old paths with `git grep -n -F '.coast/'`. Update your scripts, edited linter exclusions, product integrations and scheduled commands. Regenerate the schedule with `python3 .coast-eng-standards/checks/nightly.py schedule --print launchd` on a Mac and replace the old job. Keep only one job.
+4. The default environment prefix is now `COAST_STANDARDS_`. Update custom environment settings, including `COAST_SCOPE` to `COAST_STANDARDS_SCOPE`. Chained pre-push hooks also receive `COAST_GATE=1` for compatibility. New checks and logs use `coast-eng-standards-gate` in Git’s metadata. Old local logs stay in place.
+5. If using Actions, replace the old workflow with the new template, retain your settings, match `RUNS_BRANCH` to `runs.branch` and register the new runner label. The installer avoids adding a duplicate workflow. Verify the scheduled check on the candidate commit before you rely on it to gate deployment.
 
 ## Installer flags
 
@@ -23,9 +33,9 @@ Run the installer as `python3 <release>/enforcement/adopt.py <project> [flags]`.
 
 | Flag | What it does |
 |---|---|
-| `--platform NAME` | Sets the platform: `ios`, `macos`, `android`, `react-native`, `web` or `python`. Default: the platform recorded in `.coast/platform`, or detected from your project files. |
+| `--platform NAME` | Sets the platform: `ios`, `macos`, `android`, `react-native`, `web` or `python`. Default: the platform recorded in `.coast-eng-standards/platform`, or detected from your project files. |
 | `--dry-run` | Prints what would change. Writes nothing. |
-| `--init` | Asks the on/off questions again (scanner rules, pre-push steps, session hooks, writing guides) and writes the answers to `.coast/config.json`. A first install at a terminal asks them anyway, once. |
+| `--init` | Asks the on/off questions again (scanner rules, pre-push steps, session hooks, writing guides) and writes the answers to `.coast-eng-standards/config.json`. A first install at a terminal asks them anyway, once. |
 | `--yes` | Takes every default without asking. Everything is on. |
 | `--owner NAME` | The builder's name, used in refusal messages ("ask NAME first"). Saved as `owner.name`. |
 | `--product NAME` | The product's name. Saved as `owner.product`. |
@@ -33,16 +43,16 @@ Run the installer as `python3 <release>/enforcement/adopt.py <project> [flags]`.
 | `--release VERSION` | Downloads that version (for example `1.9.1`, or `latest` for the newest) and installs from it instead of from the copy you ran. Use it to update. |
 | `--measure-tools [STEPS]` | Measures the tool baselines again: build warnings, formatter findings, linter findings and a missing test target. A first install does this anyway. Add a list to skip work, for example `--measure-tools format,lint` to measure without building. |
 | `--lower-baselines` | Writes only the two baseline files, measured from the code as it is now. A count that fell is lowered. A count that rose is left and reported. Nothing is installed. Use it when a push is refused because a count went down. An AI agent may run it, because it can only lower counts. It cannot be combined with `--init`, `--measure-tools` or `--secret-scan`, and the project must already be installed. |
-| `--ci` | Also installs the template that runs the whole set of checks after each merge: `.github/workflows/coast-main-check.yml` on web, React Native, Android and Python, or `ci_scripts/ci_post_clone.sh` on iOS and macOS. A copy the project changed is kept. See [Checks after the merge](#checks-after-the-merge). |
+| `--ci` | Also installs the template that runs the whole set of checks after each merge: `.github/workflows/coast-eng-standards-main-check.yml` on web, React Native, Android and Python, or `ci_scripts/ci_post_clone.sh` on iOS and macOS. A copy the project changed is kept. See [Checks after the merge](#checks-after-the-merge). |
 | `--secret-scan` | Scans every tracked file for secrets again. A first install always does this. |
 | `--by NAME` | The name recorded on new baselines. Default: your git `user.name`. |
-| `--checks-dir PATH` | Installs the checks somewhere other than `.coast/checks/`. Use it when that path clashes with an existing folder, for example `--checks-dir scripts/checks` in a project that has `Scripts/`. Saved under `layout` in the config and used on every later run. |
+| `--checks-dir PATH` | Installs the checks somewhere other than `.coast-eng-standards/checks/`. Use it when that path clashes with an existing folder, for example `--checks-dir scripts/checks` in a project that has `Scripts/`. Saved under `layout` in the config and used on every later run. |
 | `--jscpd-bin PATH` | The `jscpd` program to use. Default: the `JSCPD_BIN` environment variable, then your `PATH`, then `npx --no-install`. |
 | `-h`, `--help` | Prints the list of flags. |
 
 ## Settings file
 
-`.coast/config.json` holds the switches and settings. The installer writes it on the first install, from your answers or from the defaults. It never rewrites your answers.
+`.coast-eng-standards/config.json` holds the switches and settings. The installer writes it on the first install, from your answers or from the defaults. It never rewrites your answers.
 
 Edit the file by hand. The next commit, push or agent action reads it. You do not need to re-run the installer. Any key you leave out keeps its default. A list you write replaces the default list.
 
@@ -65,7 +75,7 @@ Everything is on by default. The defaults look like this:
   "versioning": {"scheme": "semver", "custom": ""},
   "fixer": {"command": "claude -p --permission-mode auto", "attempts": 2},
   "notify": {"command": ""},
-  "runs": {"branch": "coast-runs"},
+  "runs": {"branch": "coast-eng-standards-runs"},
   "xcode_cloud": {"issuer_id": "", "key_id": "", "key_file": ""},
   "layout": {}
 }
@@ -117,7 +127,7 @@ An example with some changes:
 | `fixer.command` | text | `"claude -p --permission-mode auto"` | The agent command a failing default branch, or a nightly deploy that failed, is handed to. The failures are appended as its last argument. Blank means no agent is started. |
 | `fixer.attempts` | whole number, 0 or more | `2` | How many times the agent may try before the builder is told. A failed nightly deploy gets the same number of attempts, counted separately. |
 | `notify.command` | text | `""` | A command run with one line of text as its last argument when the default branch stays red or a nightly deploy did not happen. Blank means nobody is told. |
-| `runs.branch` | branch name | `"coast-runs"` | The branch the run records are kept on. See [Run records](#run-records). |
+| `runs.branch` | branch name | `"coast-eng-standards-runs"` | The branch the run records are kept on. See [Run records](#run-records). |
 | `xcode_cloud.issuer_id` | text | `""` | The issuer id of the App Store Connect API key that `xcode_cloud.py hours` reads the team's Xcode Cloud hours with. `ASC_ISSUER_ID` overrides it. |
 | `xcode_cloud.key_id` | text | `""` | That key's id. `ASC_KEY_ID` overrides it. |
 | `xcode_cloud.key_file` | path | `""` | The path of the key's `.p8` file, kept outside every repository. `~` is expanded. `ASC_KEY_FILE` overrides it. |
@@ -182,23 +192,23 @@ Set these under `layout` only when your project must move the installed files.
 
 | Key | Default |
 |---|---|
-| `checks_dir` | `.coast/checks` |
+| `checks_dir` | `.coast-eng-standards/checks` |
 | `hooks_dir` | `.githooks` |
-| `session_hook` | `.coast/hooks/claude-hook.py` |
+| `session_hook` | `.coast-eng-standards/hooks/claude-hook.py` |
 | `settings_file` | `.claude/settings.json` |
 | `rules_document` | `docs/domain-rules.md` |
 | `ai_rules_document` | `docs/ai-features-rules.md` |
 | `context_file` | `CLAUDE.md` |
 | `skills_dir` | `.claude/skills` |
-| `lock_name` | `coast-push.lock` |
-| `temp_prefix` | `coast-` |
-| `env_prefix` | `COAST_` |
+| `lock_name` | `coast-eng-standards-push.lock` |
+| `temp_prefix` | `coast-eng-standards-` |
+| `env_prefix` | `COAST_STANDARDS_` |
 
-The `.coast` folder itself cannot move. The hooks find the settings file through it, so `layout.state_dir` is refused.
+The `.coast-eng-standards` folder itself cannot move. The hooks find the settings file through it, so `layout.state_dir` is refused.
 
 ## Exceptions file
 
-`.coast/rules-exceptions.json` sets something aside for a while. It has two kinds of entry, and both can sit in the same list.
+`.coast-eng-standards/rules-exceptions.json` sets something aside for a while. It has two kinds of entry, and both can sit in the same list.
 
 ### Skip a pre-push step until a date
 
@@ -243,7 +253,7 @@ Use it for a test fixture that looks like a secret, a scaffold file that looks l
 
 ## Paths file
 
-`.coast/paths.json` tells the scanner which of your files are which. The installer writes a first version when it finds your theme file. Edit it if your project is laid out differently from your platform's default.
+`.coast-eng-standards/paths.json` tells the scanner which of your files are which. The installer writes a first version when it finds your theme file. Edit it if your project is laid out differently from your platform's default.
 
 ```json
 {
@@ -275,16 +285,16 @@ The classes you will set most often:
 
 | File | What it does |
 |---|---|
-| `.coast/rules/` | The installer keeps the numbered rule files and the license here. The task index in the context file lists the local guides. |
-| `.coast/xcode-scheme` | For an Xcode project: the scheme name to build and test. Without it, the first scheme Xcode lists is used. |
-| `.coast/module-kinds.json` | Names a module's kind when the module check's conventions get it wrong: `app` (the composition root), `module`, `interface` or `shared`. An entry with a `/` or `*` is a folder pattern (`src/modules/*`, one module per folder); any other entry is a name (a Swift target, a Gradle module, a Python package). Example: `{"version": 2, "app": ["MyApp"], "module": ["src/modules/*"], "interface": ["JournalInterface"], "shared": ["DesignKit"]}`. The installer rewrites an older file (`feature` instead of `module`) in this shape. See [What gets checked](what-gets-checked.md#modules). |
+| `.coast-eng-standards/rules/` | The installer keeps the numbered rule files and the license here. The task index in the context file lists the local guides. |
+| `.coast-eng-standards/xcode-scheme` | For an Xcode project: the scheme name to build and test. Without it, the first scheme Xcode lists is used. |
+| `.coast-eng-standards/module-kinds.json` | Names a module's kind when the module check's conventions get it wrong: `app` (the composition root), `module`, `interface` or `shared`. An entry with a `/` or `*` is a folder pattern (`src/modules/*`, one module per folder); any other entry is a name (a Swift target, a Gradle module, a Python package). Example: `{"version": 2, "app": ["MyApp"], "module": ["src/modules/*"], "interface": ["JournalInterface"], "shared": ["DesignKit"]}`. The installer rewrites an older file (`feature` instead of `module`) in this shape. See [What gets checked](what-gets-checked.md#modules). |
 | Linter and formatter configs | `.swiftlint.yml`, `eslint.config.mjs`, `detekt.yml`, `ruff.toml` and so on. The installer adds one only if you have none. They are yours to edit. The installer does not touch a file you changed. |
 | `.claude/skills/write-developer-documentation/`, `.claude/skills/write-a-guide/` | The writing guides. Yours to edit. See [Writing guides](#writing-guides-writing_guidesoff). |
 | `docs/domain-rules.md` | Your project's copy of the rules. It is yours to edit. Its first line names the release its text comes from. The installer never replaces a copy from the same release. When a newer release changes the rules, the installer replaces your copy, and keeps it as `docs/domain-rules.v<release>.md` if you had edited it. |
 
 ### Declare module roots on web and React Native
 
-A person edits `.coast/module-kinds.json`. Use folder paths or patterns for these platforms. A pattern such as `src/lib/*` matches each immediate child folder. Declare only folders you intend to treat as separate modules.
+A person edits `.coast-eng-standards/module-kinds.json`. Use folder paths or patterns for these platforms. A pattern such as `src/lib/*` matches each immediate child folder. Declare only folders you intend to treat as separate modules.
 
 ```json
 {
@@ -302,7 +312,7 @@ A baseline is a count of problems the project already had when it installed the 
 
 | File | What it holds |
 |---|---|
-| `.coast/ratchet-baseline.json` | Scanner counts and tool counts (build warnings, linter and formatter findings, a missing test target). Each has a date, a deadline and, for tools, a per-file map. |
+| `.coast-eng-standards/ratchet-baseline.json` | Scanner counts and tool counts (build warnings, linter and formatter findings, a missing test target). Each has a date, a deadline and, for tools, a per-file map. |
 
 - Do not edit the counts by hand.
 - To lower a count that fell, run the installer with `--lower-baselines` (or run a normal install again).
@@ -314,7 +324,7 @@ When a project sets a built-in check to `ratchet`, the full tree scan counts its
 
 ## Versions and releases
 
-`.coast/standards-version` records the release installed in your project. It takes one of two forms:
+`.coast-eng-standards/standards-version` records the release installed in your project. It takes one of two forms:
 
 - `1.2.0`: installed from a published release.
 - `1.2.0+<commit>`: installed from a checkout that was not at a release tag.
@@ -328,7 +338,7 @@ The newest release is the version in `CHECKS-VERSION` on the standards repositor
 With `auto_update` on (the default), every Claude Code session start does this before it prints the rules:
 
 1. Reads the newest version. The answer is reused for 5 minutes, so several sessions starting together ask once.
-2. Compares it with `.coast/standards-version`. When the project is on the newest release, nothing else happens.
+2. Compares it with `.coast-eng-standards/standards-version`. When the project is on the newest release, nothing else happens.
 3. Checks the remote's default branch. When it already has the newest release, nothing is installed. The session is told to merge or rebase onto that branch first, because the session that installed it there also fixed the code for the new rules.
 4. When the newest release is a new major version (`3.0.0` for a project on `2.9.0`), nothing is installed. The session is told the major exists and follows the release the project carries. A major version changes what a project must do, so it is adopted on purpose, per project: read its changelog, then run the installer with `--release <version>`.
 5. Otherwise downloads the release, runs its installer with `--yes`, and commits only the files the installer wrote, as one commit on the current branch: `Coast Engineering Standards <old> → <new> (self-update)`. Nothing is pushed.
@@ -345,10 +355,10 @@ A failed check or download never stops the session. It prints one line naming th
 To update without a Claude Code session, run the updater by hand from the project:
 
 ```bash
-python3 .coast/checks/self_update.py
+python3 .coast-eng-standards/checks/self_update.py
 ```
 
-To stay on one release, set `"auto_update": false` in `.coast/config.json`. Only a person can change this file, so an agent cannot switch updates off.
+To stay on one release, set `"auto_update": false` in `.coast-eng-standards/config.json`. Only a person can change this file, so an agent cannot switch updates off.
 
 | Environment variable | What it does |
 |---|---|
@@ -445,7 +455,7 @@ Every run of the whole set of checks and every nightly deploy appends one line t
 Print the first-try pass rate, the failed checks and the median and worst seconds per check for the last 10 runs, then the hours per runner this month with the month-end pace:
 
 ```bash
-python3 .coast/checks/runs.py report --last 10
+python3 .coast-eng-standards/checks/runs.py report --last 10
 ```
 
 | Field | What it holds |
@@ -459,14 +469,14 @@ python3 .coast/checks/runs.py report --last 10
 | `runner`, `date` | Where and when it ran |
 | `deployed`, `fix_attempts` | Whether the nightly run deployed, and how many fixes it took |
 
-The finish-time check keeps its own log in `<git common dir>/coast-gate/own-checks.jsonl`, one line per run, shared by every worktree of the repository.
+The finish-time check keeps its own log in `<git common dir>/coast-eng-standards-gate/own-checks.jsonl`, one line per run, shared by every worktree of the repository.
 
 ## Run every check on one push
 
 A push normally runs only the checks for what it changed ([how it works](how-it-works.md)). To run every check once, for example before a release or in CI:
 
 ```bash
-COAST_SCOPE=all git push
+COAST_STANDARDS_SCOPE=all git push
 ```
 
-A scoped push judges tool counts by the per-file map in `.coast/ratchet-baseline.json`. The installer writes that map with `--measure-tools`. Until it exists, the build, linter and formatter steps run on the whole project and say so.
+A scoped push judges tool counts by the per-file map in `.coast-eng-standards/ratchet-baseline.json`. The installer writes that map with `--measure-tools`. Until it exists, the build, linter and formatter steps run on the whole project and say so.

@@ -25,7 +25,7 @@ Before running anything, the pre-push hook works out the scope of the push.
 |---|---|---|
 | **none** | Only documents or other prose changed | The scanner on added lines, and the protected-branch check. No build, tests, linter, formatter or duplicate-code check. |
 | **files** | Code changed | The linter and formatter on the changed files. The build and tests for the affected modules (see below). |
-| **all** | The checks themselves changed (a check, a linter config, a baseline, the package manifest), or `COAST_SCOPE=all` is set (CI sets it) | Everything. |
+| **all** | The checks themselves changed (a check, a linter config, a baseline, the package manifest), or `COAST_STANDARDS_SCOPE=all` is set (CI sets it) | Everything. |
 
 How "affected modules" is worked out:
 
@@ -68,7 +68,7 @@ A baseline is a count of existing problems that may only go down. The installer 
 - After the deadline, the count must be zero.
 - Only a person can move a deadline.
 
-Baselines live in `.coast/ratchet-baseline.json`. Duplicated code has no baseline: the push refuses every copy outside tests.
+Baselines live in `.coast-eng-standards/ratchet-baseline.json`. Duplicated code has no baseline: the push refuses every copy outside tests.
 
 Tool baselines (warnings, linter, formatter) can also store a count per file. With those, a scoped push is judged only on the files it rebuilt or linted. Without them, that check runs on the whole project, and the hook tells you which re-measure (`adopt.py --measure-tools`) enables the scoped run.
 
@@ -82,7 +82,7 @@ Every rule in your `docs/domain-rules.md` is labelled with what enforces it:
 | Advisory | The scanner reports it. Nothing fails. |
 | Needs a reviewer | Only a person or a review agent can judge it (naming, premature abstraction, honest error messages). |
 | Process | Held by the workflow or by a person. |
-| Switched off | A person turned its check off in `.coast/config.json`. Nothing enforces it until they turn it back on. |
+| Switched off | A person turned its check off in `.coast-eng-standards/config.json`. Nothing enforces it until they turn it back on. |
 
 The installer counts the enforced rules (for example "rules enforced by a check: 24 of 74") and writes the number into your `CLAUDE.md`. The count includes rules that name only enabled machine checks. A warning alone never counts. If only some checks in a group can block a change, the rule counts as partly enforced. The verifier checks references against the shipped configuration and project switches. It does not run the checks or establish which files they cover.
 
@@ -92,7 +92,7 @@ If you use Claude Code, session hooks stop an agent from editing the check files
 
 ## Where the checks live
 
-In your project. The installer copies the checks, hooks and rules into it. It records the installed release in `.coast/standards-version`. Nothing needs to be cloned or kept in sync elsewhere. The project moves to each new release on its own at the start of a Claude Code session ([Automatic updates](options.md#automatic-updates)). To upgrade by hand, run the installer with `--release`.
+In your project. The installer copies the checks, hooks and rules into it. It records the installed release in `.coast-eng-standards/standards-version`. Nothing needs to be cloned or kept in sync elsewhere. The project moves to each new release on its own at the start of a Claude Code session ([Automatic updates](options.md#automatic-updates)). To upgrade by hand, run the installer with `--release`.
 
 ## What it never does
 

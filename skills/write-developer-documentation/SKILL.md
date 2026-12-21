@@ -154,7 +154,7 @@ One heading per situation, named the way the reader experiences it ("The push wa
 
 1. **What it means**, in one or two sentences.
 2. **What to do**, as numbered steps.
-3. **Who decides**, when the fix is not the reader's to make ("A person raises the limit in `.coast/config.json`").
+3. **Who decides**, when the fix is not the reader's to make ("A person raises the limit in `.coast-eng-standards/config.json`").
 
 ### Architecture and design documents
 
@@ -212,7 +212,7 @@ What an adopting project must do, or "Re-run `<install command>`. No other chang
 Good bullet:
 
 ```markdown
-- **A new baseline's deadline is now 90 days out.** A baseline used to have no end date, so a count could stay for ever. Set `ratchet_days` in `.coast/config.json` to change the number of days.
+- **A new baseline's deadline is now 90 days out.** A baseline used to have no end date, so a count could stay for ever. Set `ratchet_days` in `.coast-eng-standards/config.json` to change the number of days.
 ```
 
 Bad bullet, for contrast:
@@ -229,7 +229,7 @@ Everything wrong there: internal terms ("seat", "wall-clock deadline"), a rule r
 
 A single installation step, before:
 
-> Run `python3 enforcement/adopt.py <project-dir> --measure-tools` (`--dry-run` first if you like). The installer can be run from a fetched release rather than a clone: the quickstart has the one command that fetches the newest release into `~/.cache/…`. It installs the checks under `.coast/checks/`, the three git hooks under `.githooks/` with `core.hooksPath` set, the Claude Code session hooks…, the platform's linter seeds, … and writes the answers to `.coast/config.json`; `--yes` skips the questions, `--init` asks them again…
+> Run `python3 enforcement/adopt.py <project-dir> --measure-tools` (`--dry-run` first if you like). The installer can be run from a fetched release rather than a clone: the quickstart has the one command that fetches the newest release into `~/.cache/…`. It installs the checks under `.coast-eng-standards/checks/`, the three git hooks under `.githooks/` with `core.hooksPath` set, the Claude Code session hooks…, the platform's linter seeds, … and writes the answers to `.coast-eng-standards/config.json`; `--yes` skips the questions, `--init` asks them again…
 
 After:
 
@@ -249,9 +249,9 @@ After:
 >
 > | Installed | Where |
 > |---|---|
-> | The checks | `.coast/checks/` |
+> | The checks | `.coast-eng-standards/checks/` |
 > | Git hooks | `.githooks/` |
-> | Your settings | `.coast/config.json` |
+> | Your settings | `.coast-eng-standards/config.json` |
 
 A rule, before:
 

@@ -20,7 +20,7 @@ files changed since may run.
 The battery is ``sh <hooks dir>/pre-push --full [--since <sha>] [--retry-tests <listing>]``
 (``<env prefix>FULL_COMMAND`` replaces the program, for tests). It prints
 ``gate-time <seat> <seconds> <ok|failed|skipped>`` and ``gate-failed-test <path>`` lines, which
-become the record; its whole output is echoed and kept in ``<git dir>/coast-gate/last-full.log``.
+become the record; its whole output is echoed and kept in ``<git dir>/coast-eng-standards-gate/last-full.log``.
 
 ``may-run`` is what the session hook ``full-run-once`` asks before an agent starts a whole test
 run or a whole type check by hand: exit 0 (allowed, and marked so the next ask is refused) or
@@ -142,7 +142,7 @@ def run_battery(root, layout, args, append=False):
 
 def stream(root, command, log_name, append=False):
     """Run ``command`` in the project, its output echoed as it comes and kept in
-    ``<git dir>/coast-gate/<log_name>``; ``(status, lines)``."""
+    ``<git dir>/coast-eng-standards-gate/<log_name>``; ``(status, lines)``."""
     log_path = runs.gate_path(runs.git_dir(root), log_name)
     lines = []
     with open(log_path, "a" if append else "w", encoding="utf-8") as log:

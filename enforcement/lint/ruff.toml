@@ -1,4 +1,4 @@
-# Ruff (docs.astral.sh/ruff/settings). Installed by Coast beside mypy.ini;
+# Ruff (docs.astral.sh/ruff/settings). Installed by Coast Engineering Standards beside mypy.ini;
 # yours to edit. Rules held here (enforcement/README.md section 5.2):
 #   STYLE-1 — the formatter and linter run with no per-file exemptions accumulating.
 #   STYLE-5 — B006 (flake8-bugbear): a mutable default argument is a defect.

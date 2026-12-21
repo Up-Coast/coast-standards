@@ -28,12 +28,12 @@ them from (task E5.5). A later run never rewrites the switches: the file is
 the builder's decision, recorded.
 
 * GOVERNED (replaced on every run, never the builder's to edit):
-  the checks dir (``.coast/checks/``) — the scanner and its modules and tables
+  the checks dir (``.coast-eng-standards/checks/``) — the scanner and its modules and tables
   (``check_rules.py``, ``literals.py``, ``import_matrix.py``, …,
   ``rules_signatures.json``, ``paths.json``, and ``check_doc_comments.py``
   once E1.5 ships it); ``.githooks/pre-commit``, ``pre-push``,
-  ``commit-msg``; ``.coast/platform`` (one word); ``.coast/standards-version``
-  (the standards commit adopted); ``.coast/seeds.json`` (the checksums below).
+  ``commit-msg``; ``.coast-eng-standards/platform`` (one word); ``.coast-eng-standards/standards-version``
+  (the standards commit adopted); ``.coast-eng-standards/seeds.json`` (the checksums below).
 * SEEDS (builder-owned): the platform's linter configs from
   ``enforcement/lint/`` and ``docs/domain-rules.md`` from the platform's
   rules document. A seed is written when absent. A linter seed that still
@@ -49,12 +49,12 @@ the builder's decision, recorded.
   the project's rules document); text outside the markers is the builder's
   and untouched. A CLAUDE.md with no markers gets the block appended once;
   markers in any other arrangement refuse the run before anything is written.
-* ``.coast/installed.json``: the governed files this run put under
+* ``.coast-eng-standards/installed.json``: the governed files this run put under
   the checks, numbered rules and hook directories; a later run
   removes any of them a newer release stops shipping.
 * Baselines (decision 2: written once, the count may only fall, the
   deadline 90 days from the day it was written and never moved here):
-  ``.coast/ratchet-baseline.json`` from the scanner's current tree counts
+  ``.coast-eng-standards/ratchet-baseline.json`` from the scanner's current tree counts
   (``check_rules.py --tree``) and, with ``--measure-tools``, from the tools
   the pre-push battery runs (``.githooks/pre-push --measure build,format,lint,tests``:
   the build's distinct warnings as ``build-warnings``, the formatter's
@@ -71,7 +71,7 @@ the builder's decision, recorded.
   push refused for a count that fell, and an agent may run it, because a
   baseline can only tighten under it — the deadline and every other governing
   file stay a person's.
-* The Claude Code session layer (E2.1, E2.8): ``.coast/hooks/claude-hook.py``
+* The Claude Code session layer (E2.1, E2.8): ``.coast-eng-standards/hooks/claude-hook.py``
   (GOVERNED) and ``.claude/settings.json`` — its ``hooks`` and
   ``disableAllHooks`` keys are governed and rewritten from
   ``enforcement/hooks/claude-settings.json``, the shipped ``permissions.deny``
@@ -88,7 +88,7 @@ per file. ``--dry-run`` prints the same report and writes nothing. Stdlib
 only. No network, except ``--release``: it fetches a published release of the
 standards (a GitHub tag's tarball) into a cache and installs from that copy, so
 no clone of the standards repository is needed and "upgrade this project to
-1.2.0" is one command. ``.coast/standards-version`` records the release
+1.2.0" is one command. ``.coast-eng-standards/standards-version`` records the release
 installed (``1.2.0``), or ``1.2.0+<commit>`` from an unreleased clone.
 """
 
@@ -122,6 +122,7 @@ sys.path.insert(0, CHECKS_DIR)
 import layout as layout_table  # noqa: E402 — the one table of the paths the layer names (E5.1)
 import config as config_table  # noqa: E402 — the one loader of a project's config (E5.3)
 import releases  # noqa: E402 — the one reader of the published versions (newest, fetch, changelog)
+import legacy_state  # noqa: E402
 CACHE_DIR = releases.CACHE_DIR
 
 HOOK_NAMES = ("pre-commit", "pre-push", "commit-msg")
@@ -335,6 +336,7 @@ class Adoption:
             # anyone should have to make — it is just what adopting an existing repo means.
             self.measure_tools = "build,format,lint,tests" if self.first_adoption else ""
         self.seeds = self.load_json(self.state("seeds.json")) or {}
+        self.migrated = False
         self.installed = []   # the governed files this run put under the governed folders
         self.standards_commit = self.standards_version()
         self.rules_document = None   # the document the number is counted from, once install_seeds decides
@@ -508,6 +510,8 @@ class Adoption:
         if shipped_deny:
             permissions = dict(existing.get("permissions") or {})
             own = [rule for rule in (permissions.get("deny") or []) if rule not in shipped_deny]
+            if self.migrated:
+                own = [rule for rule in own if rule not in legacy_state.OLD_DENIES]
             permissions["deny"] = shipped_deny + own
             merged["permissions"] = permissions
         self.put_json(settings, merged)
@@ -781,7 +785,7 @@ class Adoption:
         """An existing app already has a theme file, almost never at the platform's default
         path; unbound, it fails `second-theme-file` on every push. Bind the one it has (the
         first, sorted, when there are several — the others are then real second theme files)
-        as the project's own `theme` class, and its folder as `ui_lib`, in .coast/paths.json.
+        as the project's own `theme` class, and its folder as `ui_lib`, in .coast-eng-standards/paths.json.
         Written once; a builder edits it from there (it is GOVERNING: agents never do)."""
         if self.load_json(self.state("paths.json")) is not None:
             return
@@ -1153,8 +1157,12 @@ def install_ci(project, platform, dry_run):
         then = ("Xcode Cloud runs it after it clones: add a workflow in Xcode (Product > Xcode Cloud > Create Workflow) "
                 "with a Branch Changes start condition on the default branch and Build and Test actions")
     else:
-        source, target, mode = "main-check.yml", os.path.join(".github", "workflows", "coast-main-check.yml"), 0o644
-        then = ("register a self-hosted runner with the label `coast` (Settings > Actions > Runners); "
+        source, target, mode = "main-check.yml", os.path.join(".github", "workflows", "coast-eng-standards-main-check.yml"), 0o644
+        previous = os.path.join(".github", "workflows", "coast-main-check.yml")
+        if os.path.isfile(os.path.join(project, previous)):
+            return [f"ci: update {previous} from enforcement/ci/{source} and rename it to {target}. "
+                    "No duplicate workflow installed. Check the runner label and runs.branch."]
+        then = ("register a self-hosted runner with the label `coast-eng-standards` (Settings > Actions > Runners); "
                 "the file's header lists the rest")
     with open(os.path.join(CI_DIR, source), "rb") as handle:
         wanted = handle.read()
@@ -1210,7 +1218,7 @@ def main(argv=None):
                              "e.g. --measure-tools format,lint to re-measure without building")
     parser.add_argument("--ci", action="store_true",
                         help="also install the template that runs the whole battery after each merge: "
-                             ".github/workflows/coast-main-check.yml (web, react-native, android, python) or "
+                             ".github/workflows/coast-eng-standards-main-check.yml (web, react-native, android, python) or "
                              "ci_scripts/ci_post_clone.sh (ios, macos). Never overwrites a file the project changed")
     args = parser.parse_args(argv)
 
@@ -1249,6 +1257,9 @@ def main(argv=None):
         return 2
     project = os.path.realpath(top)
 
+    migrated = not args.lower_baselines and legacy_state.migrate(project, args.dry_run)
+    if migrated and args.dry_run:
+        return 0
     layout = layout_table.load(project, overrides={"checks_dir": args.checks_dir})
     platform = args.platform
     platform_file = os.path.join(project, layout.state_file("platform"))
@@ -1275,6 +1286,7 @@ def main(argv=None):
             return 2
         adoption.lower_baselines()
     else:
+        adoption.migrated = migrated
         secrets = adoption.run()
         if args.ci:
             adoption.lines += install_ci(project, platform, args.dry_run)

@@ -124,18 +124,18 @@ Inside a project, `adopt.py` installs to the paths in `layout.json`:
 
 | Key | Default path |
 |---|---|
-| `state_dir` | `.coast` |
-| `checks_dir` | `.coast/checks` |
-| `session_hook` | `.coast/hooks/claude-hook.py` |
+| `state_dir` | `.coast-eng-standards` |
+| `checks_dir` | `.coast-eng-standards/checks` |
+| `session_hook` | `.coast-eng-standards/hooks/claude-hook.py` |
 | `hooks_dir` (git) | `.githooks` |
 | `settings_file` | `.claude/settings.json` |
 | `rules_document` | `docs/domain-rules.md` |
 | `ai_rules_document` | `docs/ai-features-rules.md` |
 | `context_file` | `CLAUDE.md` |
-| `lock_name` | `coast-push.lock` |
-| `temp_prefix` / `env_prefix` | `coast-` / `COAST_` |
+| `lock_name` | `coast-eng-standards-push.lock` |
+| `temp_prefix` / `env_prefix` | `coast-eng-standards-` / `COAST_STANDARDS_` |
 
-A project overrides any key except `state_dir` under `layout` in `.coast/config.json`.
+A project overrides any key except `state_dir` under `layout` in `.coast-eng-standards/config.json`.
 
 There is one implementation of every check. The script the hook runs is the script CI runs and the script Coast runs. No Swift copies, no per-platform re-implementation in linter config.
 
@@ -144,7 +144,7 @@ There is one implementation of every check. The script the hook runs is the scri
 The Markdown rule documents stay the builder-facing home. Coast's `docs/domain-rules.md` (versioned, builder-editable, three-way-merged) depends on that. Each rule ends with a formal tag:
 
 ```
-- **L-1** No hardcoded user-facing text … [Coast standard; check: scan:ui-string-literal]
+- **L-1** No hardcoded user-facing text … [Coast Engineering Standards; check: scan:ui-string-literal]
 - **C-3** No force-unwraps … [Swift practice; check: swiftlint:force_unwrapping]
 - **A-4** No speculative abstraction … [YAGNI; check: review]
 - **A-3** A type or module has one job … [SRP; check: ratchet:type-size]
@@ -221,13 +221,13 @@ check_rules.py --has-baseline <id> [--per-file]
 … --only <id>[,<id>]                               # run only these signatures
 ```
 
-Run it from the repository root. The platform can also come from `COAST_PLATFORM` (`<env_prefix>PLATFORM`). Stdlib only, no network, no model.
+Run it from the repository root. The platform can also come from `COAST_STANDARDS_PLATFORM` (`<env_prefix>PLATFORM`). Stdlib only, no network, no model.
 
 **Inputs**
 
 - **`rules_signatures.json`**: one row per signature, `{id, severity, scope, applies_to, excludes, words, rule, platforms: {<p>: {files, pattern, paired?, …}}}`. `severity` is `block`, `ratchet` or `advisory`. `rule` is the rule id the signature holds, so output and reviews cite the same id. `flatten_signatures` turns the table into one list per platform, laying each platform's fields over the shared ones. A signature a platform lacks is simply not listed under it.
-- **The project config** (`.coast/config.json`, read through `config.py`): a signature in `rules.off` does not run; `rules.severity` may lower a severity but never raise it; `rules.retired_words` extend the `retired-wording` pattern.
-- **`paths.json`**: the path classes per platform. Classes include `git`, `governing`, `plans`, `generated`, `schema`, `theme`, `ui_lib`, `strings`, `manifest`, `docs`, `design_bundle`, `tests`, `ui`, `config_home` and `gallery`. A project's own bindings live in `.coast/paths.json` (or `--paths-override`). Coast reads the same table.
+- **The project config** (`.coast-eng-standards/config.json`, read through `config.py`): a signature in `rules.off` does not run; `rules.severity` may lower a severity but never raise it; `rules.retired_words` extend the `retired-wording` pattern.
+- **`paths.json`**: the path classes per platform. Classes include `git`, `governing`, `plans`, `generated`, `schema`, `theme`, `ui_lib`, `strings`, `manifest`, `docs`, `design_bundle`, `tests`, `ui`, `config_home` and `gallery`. A project's own bindings live in `.coast-eng-standards/paths.json` (or `--paths-override`). Coast reads the same table.
 
 **What each mode judges**
 
@@ -241,15 +241,15 @@ Run it from the repository root. The platform can also come from `COAST_PLATFORM
 | Severity | Behaviour |
 |---|---|
 | `block` | Any hit fails, unless an exception covers it. |
-| `ratchet` | Counted over the whole tree and compared with `.coast/ratchet-baseline.json`. Above the baseline fails. Below it fails until the baseline is lowered in the same commit (the message gives the number). No entry means a baseline of 0. After the deadline the signature is `block`. An entry with no deadline is a `FAIL ratchet` line. |
+| `ratchet` | Counted over the whole tree and compared with `.coast-eng-standards/ratchet-baseline.json`. Above the baseline fails. Below it fails until the baseline is lowered in the same commit (the message gives the number). No entry means a baseline of 0. After the deadline the signature is `block`. An entry with no deadline is a `FAIL ratchet` line. |
 | `advisory` | Printed as `ADVISORY` lines. Never fails. |
 
-**The ratchet baseline file** is `.coast/ratchet-baseline.json`: `{"baselines": [{id, count, deadline, written, by, moves}]}`. Tool entries may also carry a per-file map, `files` (section 6, phase E8). It is a file that defines the checks, so agents may not edit it. Lower a count that fell with `adopt.py <project> --lower-baselines`; any session may run this because it can only lower counts. Only a person raises a count or moves a deadline. The scanner never writes the file.
+**The ratchet baseline file** is `.coast-eng-standards/ratchet-baseline.json`: `{"baselines": [{id, count, deadline, written, by, moves}]}`. Tool entries may also carry a per-file map, `files` (section 6, phase E8). It is a file that defines the checks, so agents may not edit it. Lower a count that fell with `adopt.py <project> --lower-baselines`; any session may run this because it can only lower counts. Only a person raises a count or moves a deadline. The scanner never writes the file.
 
 **Tool ratchets (the warnings baseline).** Rule C-4 says "zero new compiler warnings". A repo that already has warnings cannot meet that without a rewrite, so:
 
 1. `adopt.py --measure-tools` runs the installed pre-push hook in counting mode: `pre-push --measure build,format,lint`. Each step prints `MEASURE <id> <count>` instead of judging.
-2. It records the counts in `.coast/ratchet-baseline.json` with the usual 90-day deadline:
+2. It records the counts in `.coast-eng-standards/ratchet-baseline.json` with the usual 90-day deadline:
 
    | Entry | What it counts |
    |---|---|
@@ -270,7 +270,7 @@ Today the Swift steps (SwiftPM and xcodebuild) support tool ratchets. The Androi
 **Exceptions** (agents cannot write either):
 
 - Coast's plan-approved native deviations: the last plan verdict in `plans/<feature>/proof.json` carries `approved_native_deviations: [{file, signatures: [ids]}]`.
-- `.coast/rules-exceptions.json`, for repos without a plan: `{"exceptions": [{id, path, reason, who, when}]}`. `path` is an exact path or a `dir/**` glob. The same file excuses a whole pre-push step (section 4.7b).
+- `.coast-eng-standards/rules-exceptions.json`, for repos without a plan: `{"exceptions": [{id, path, reason, who, when}]}`. `path` is an exact path or a `dir/**` glob. The same file excuses a whole pre-push step (section 4.7b).
 
 **Output**
 
@@ -282,7 +282,7 @@ Today the Swift steps (SwiftPM and xcodebuild) support tool ratchets. The Androi
 
 ### 4.3 The linter configs
 
-The linter configs are starter files the project's builder may edit (`adopt.py` tracks them in `.coast/seeds.json`, section 6, E2.2). The opt-in rules the documents name are switched on:
+The linter configs are starter files the project's builder may edit (`adopt.py` tracks them in `.coast-eng-standards/seeds.json`, section 6, E2.2). The opt-in rules the documents name are switched on:
 
 - SwiftLint: `force_unwrapping` (error), `force_cast` and `force_try` (error), `type_body_length` 300 and `file_length` 400 (warnings only).
 - ESLint: `recommended-type-checked` with `parserOptions.projectService`, `@typescript-eslint/no-floating-promises`, `react-hooks` rules (only when the plugin is installed), `max-lines` warning.
@@ -296,7 +296,7 @@ The committed `.claude/settings.json` wires every hook to one script, `claude-ho
 
 | Hook id | Event and matcher | What it does | Rules |
 |---|---|---|---|
-| `governing-edit` | `PreToolUse`, `Edit\|Write\|MultiEdit\|NotebookEdit` | Refuses edits to files that define the checks (agents may not edit these): the `governing` path class (`.github/**`, `.coast/**`, `.githooks/**`, the rules documents, the linter configs), plus `.claude/settings.json` and `.claude/settings.local.json`. | 03 process |
+| `governing-edit` | `PreToolUse`, `Edit\|Write\|MultiEdit\|NotebookEdit` | Refuses edits to files that define the checks (agents may not edit these): the `governing` path class (`.github/**`, `.coast-eng-standards/**`, `.githooks/**`, the rules documents, the linter configs), plus `.claude/settings.json` and `.claude/settings.local.json`. | 03 process |
 | `chained-cd` | `PreToolUse`, `Bash` | Refuses `cd X && …`, `cd X; …`, `pushd`, and a `cd` followed by more commands. A bare `cd` passes. | 10 |
 | `infra-command` | `PreToolUse`, `Bash` | Refuses commands that change infrastructure (`fly`, `wrangler`, `terraform`, `aws`, `gcloud`, mutating `gh api` calls on repos, rulesets and secrets, `gh repo delete`, `gh secret set`, DNS tools) with "ask in one line first". Read-only forms (`fly status`, `terraform plan`, `dig`) pass. | 00 §2c |
 | `no-verify` | `PreToolUse`, `Bash` | Refuses `--no-verify` (and its prefixes), `git commit -n`, and changing `core.hooksPath`. | 07 |
@@ -311,7 +311,7 @@ The committed `.claude/settings.json` wires every hook to one script, `claude-ho
 
 How the hook finds its inputs:
 
-- The platform comes from `.coast/platform` (one line, for example `ios A` for platform and project type) or `COAST_PLATFORM`.
+- The platform comes from `.coast-eng-standards/platform` (one line, for example `ios A` for platform and project type) or `COAST_STANDARDS_PLATFORM`.
 - Every Bash command is split into its parts before judging: line continuations are joined; `$(…)`, backticks, `(…)`, `{ …; }`, `sh -c "…"`, `eval` and `find -exec` bodies are read too; leading `VAR=` assignments, wrappers (`env`, `xargs`, `npx`, `pnpm dlx`, `bunx`) and shell keywords are skipped.
 - A hook listed in the config's `session_hooks.off` exits 0 with a one-line note.
 
@@ -347,7 +347,7 @@ Coast's half of the design (phase E3):
 ### 4.6 Versioning and delivery
 
 - `CHECKS-VERSION` holds one release number for the rules and the checks together. The platform rule documents carry the same kind of number on their first line, `<!-- coast-standards-release: X.Y.Z -->`: the release in which their text last changed. `tools/build_rules.py` keeps it right, and there is no separate rules version. Every release is that number, a git tag `v<number>` on `main`, and an entry in the root `CHANGELOG.md`. CI refuses a tag that differs from the file.
-- Each project records the release it carries in `.coast/standards-version` (the tag, or the commit for an unreleased clone).
+- Each project records the release it carries in `.coast-eng-standards/standards-version` (the tag, or the commit for an unreleased clone).
 - A rules update in Coast delivers the documents, signatures, linter configs, hooks and scripts as one builder-approved change, with a plain-words list of changes.
 - Coast carries `enforcement/` in `Templates/`, pinned by commit and SHA-256. A parity test fails Coast's suite if the copy drifts.
 - Other repos run `adopt.py` once, then re-run it to update. It can fetch a release tarball instead of using a clone. A re-run replaces the check files, keeps a starter file the builder edited, and prints what changed.
@@ -363,7 +363,7 @@ If adoption produces a question whose answer is always the same, the answer belo
 
 ### 4.7b A wrong check is a builder's call, not a dead end
 
-A false-positive check could block every push with no allowed way out. So a person can excuse one step of the pre-push hook in `.coast/rules-exceptions.json`, beside the signature exceptions:
+A false-positive check could block every push with no allowed way out. So a person can excuse one step of the pre-push hook in `.coast-eng-standards/rules-exceptions.json`, beside the signature exceptions:
 
 ```json
 {"exceptions": [
@@ -382,7 +382,7 @@ A false-positive check could block every push with no allowed way out. So a pers
 
 Pointing `core.hooksPath` at `.githooks` would silently disable hooks a project already had (for example a `gitleaks` secret scan). So:
 
-- `adopt.py` records the previous hooks path in `.coast/previous-hooks-path`. If git's own hooks directory (`git rev-parse --git-path hooks`) holds executables, that is recorded.
+- `adopt.py` records the previous hooks path in `.coast-eng-standards/previous-hooks-path`. If git's own hooks directory (`git rev-parse --git-path hooks`) holds executables, that is recorded.
 - Each shipped hook runs the project's hook of the same name after its own checks pass, with the same arguments and the same stdin. An executable hook runs as itself.
 - The report names any npm `prepare` script that would reset `core.hooksPath` on the next install, and which word to change.
 
@@ -390,7 +390,7 @@ Pointing `core.hooksPath` at `.githooks` would silently disable hooks a project 
 
 Two pushes running in the same working tree interfere: their builds cross, and the slower push loses the ref race after a long run. So `pre-push`:
 
-- Takes a lock directory named `coast-push.lock` in the common git dir. `mkdir` is atomic. The lock's age is the directory's own mtime, and a lock older than an hour is broken.
+- Takes a lock directory named `coast-eng-standards-push.lock` in the common git dir. `mkdir` is atomic. The lock's age is the directory's own mtime, and a lock older than an hour is broken.
 - Prints `gate: another push is running in this checkout — waiting for it to finish` while it waits.
 - After waiting, re-fetches. If the remote moved and the branch does not contain it, it says so at once instead of building.
 - Releases the lock on exit, including Ctrl-C.
@@ -458,7 +458,7 @@ Per-platform patterns live in `rules_signatures.json`. This table summarises the
 | `hermetic-test` | TEST-2 | A live host, `URLSession.shared`, `fetch("http`, `requests.get`, `OkHttpClient()`, `axios` in a test file without a `LIVE_TESTS` guard on the line. | Added lines in tests |
 | `test-weakened` | 06 test changes | Skips, disables, `.only`, empty assertions, wide tolerances. | Added lines in tests |
 | `native-pattern` | A-5, A-7 | Coast's native-patterns lists, folded in unchanged (same ids, patterns, paired rule, `Tests/` exemption). Python adds `hand-rolled-password-hash`, `hand-rolled-query-parse`, `hand-rolled-arg-parse`. iOS and macOS add two built-ins (`view_model_ownership.py`): `view-model-in-presentation`, an observable view model built inside a `.sheet`, `.fullScreenCover`, `.popover`, `.navigationDestination` or `NavigationLink`; and `view-model-in-let`, a SwiftUI view that builds its own observable view model into a `let` or plain `var` (a default value, or `self.<name> =` in its `init`) instead of `@State`. A view model is a type named `…ViewModel` or one the file declares `@Observable` or `ObservableObject`; a model the view receives from its parent is not refused. | Added lines |
-| `import-matrix` | A-2, MOD-3 to MOD-8, Python ARCH-2 | Built-in (`import_matrix.py`): imports between modules come in through the front door, no implementation imports another, no cycles where the build allows them (web, React Native, Python), nothing imports the app, shared modules never import a feature. Reads relative imports, tsconfig `paths` aliases, workspace packages, Swift packages and Xcode app projects, Gradle modules and Python packages. Module kinds by convention or `.coast/module-kinds.json`. A project with no feature module is not judged. | Whole tree |
+| `import-matrix` | A-2, MOD-3 to MOD-8, Python ARCH-2 | Built-in (`import_matrix.py`): imports between modules come in through the front door, no implementation imports another, no cycles where the build allows them (web, React Native, Python), nothing imports the app, shared modules never import a feature. Reads relative imports, tsconfig `paths` aliases, workspace packages, Swift packages and Xcode app projects, Gradle modules and Python packages. Module kinds by convention or `.coast-eng-standards/module-kinds.json`. A project with no feature module is not judged. | Whole tree |
 | `no-modules` | MOD-1 | Built-in (`import_matrix.py`): the project has no feature module. `advisory`, printed on every push. | Whole tree |
 | `doc-comments` | DOC-1, Python STYLE-4 | Every public declaration has a doc comment (section 6, E1.5). Built-in (`check_doc_comments.py`). | Added lines; whole-tree count is advisory at push |
 | `type-size` | A-3, 02 granularity | A Swift, Kotlin or Python type over 300 lines, or any file over 400, reported once at the first added line inside it. Built-in (`type_size.py`). `advisory`. | Added lines |
@@ -534,20 +534,20 @@ Order from 2026-09-07: E2.7 → E2.8 … E2.12 → E5.1 … E5.7 → E6 → E7. 
 | Task | What | Size | Guard |
 |---|---|---|---|
 | E1.1 | **DONE 2026-09-04.** `check_rules.py`: all modes, path classes, severities, the ratchet baseline, both exception files, the FAIL output format. Folded in Coast's native-patterns lists and import matrix unchanged. | L | `tests/test_check_rules.py` (a synthetic git repo: every mode, exception and ratchet direction); plants in `tests/plants/<platform>/<id>.{fail,pass}.<ext>` |
-| E1.2 | **DONE 2026-09-04.** Signatures wave 1: `ui-string-literal`, `styling-literal`, `spacing-literal`, `second-theme-file`, `env-literal`, `secret-literal`/`secret-file`, on all six platforms. Added `.coast/paths.json` and `--paths-override`. `ui-string-literal` matches Coast's copy guard exactly (zero on the guard's own folders). | L | Plants; counts on Coast and three app repos became the first baselines |
+| E1.2 | **DONE 2026-09-04.** Signatures wave 1: `ui-string-literal`, `styling-literal`, `spacing-literal`, `second-theme-file`, `env-literal`, `secret-literal`/`secret-file`, on all six platforms. Added `.coast-eng-standards/paths.json` and `--paths-override`. `ui-string-literal` matches Coast's copy guard exactly (zero on the guard's own folders). | L | Plants; counts on Coast and three app repos became the first baselines |
 | E1.3 | **DONE 2026-09-04.** Signatures wave 2: `plaintext-http`, `raw-html`, `dangerous-eval`, `shell-injection`, `exported-component`, `sql-string-assembly`, `cdn-script`, `blocking-call`, `layer-import`, `destructive-default-key`, and the Python native-pattern group. 84 of 643 enforced. | M | 141 plants, both directions |
 | E1.4 | **DONE 2026-09-04.** Signatures wave 3: localization, accessibility, test, logging, comment, wording, type-size and money signatures (section 5.1). 138 of 643 enforced. | M | 225 plants, both directions |
 | E1.5 | **DONE 2026-09-04.** `check_doc_comments.py`: Coast's Swift doc-comment scanner ported line for line (public by modifier, protocol or extension membership; extensions folded per module; `--files` reads the whole module), plus Kotlin/Java, TypeScript and Python. Also the `doc-comments` built-in signature. 156 of 643 enforced. | S | 12 plants; Coast's parity test |
 | E1.5 parity | **DONE 2026-09-04.** `DocCommentParityTests` in Coast confirmed both implementations report the same 8,801 undocumented declarations on Coast's tree. | — | `DocCommentParityTests` (Coast) |
 | E1.6 | **DONE 2026-09-04.** The linter configs in `enforcement/lint/` with the opt-ins in section 5.2, each checked against the linter's own docs. | S | `tests/test_lint_configs.py`: every config `battery.json` names exists, and every linter tag in the corpus is enabled in the shipped config |
-| E1.7 | **DONE 2026-09-04.** jscpd 5.1.2 pinned in `enforcement/TOOLCHAIN.md`; the jscpd step of the pre-push hook (section 5.3). `adopt.py` writes `.coast/jscpd-baseline.json` (fingerprints plus clone count, `written`, `by`, `deadline`, `moves`); without jscpd it records `"clones": null` and the step refuses. | S | `tests/test_hooks_and_adopt.py`: a copied block fails, a clean tree passes; the test fails if jscpd is not installed (`JSCPD_BIN` or PATH) |
+| E1.7 | **DONE 2026-09-04.** jscpd 5.1.2 pinned in `enforcement/TOOLCHAIN.md`; the jscpd step of the pre-push hook (section 5.3). `adopt.py` writes `.coast-eng-standards/jscpd-baseline.json` (fingerprints plus clone count, `written`, `by`, `deadline`, `moves`); without jscpd it records `"clones": null` and the step refuses. | S | `tests/test_hooks_and_adopt.py`: a copied block fails, a clean tree passes; the test fails if jscpd is not installed (`JSCPD_BIN` or PATH) |
 
 ### Phase E2 — the session layer and adoption (this repo, then the builder's repos)
 
 | Task | What | Size | Guard |
 |---|---|---|---|
 | E2.1 | **DONE 2026-09-04.** `claude-hook.py` and `claude-settings.json` with the nine hooks in section 4.4. Four hooks were met by a live session (`chained-cd`, `scan-at-commit`, `unpushed-at-stop`, and the git pre-commit hook); the rest are proven by fixture tests only. | M | `tests/test_claude_hooks.py` (every hook fed the documented stdin JSON in a fixture repo) |
-| E2.2 | **DONE 2026-09-04.** The git hooks (`pre-commit`, `commit-msg`, `pre-push` with one switch per platform) and `adopt.py`. Every pre-push step prints `gate: <name>`; a missing tool is a refusal with its install line. `adopt.py` installs the checks and hooks (replaced on re-run), the lint starter files (kept once the builder edits them, tracked by checksum in `.coast/seeds.json`), `docs/domain-rules.md` (never replaced at the same version), `.coast/platform`, `.coast/standards-version`, both baselines, the marked block in `CLAUDE.md` from `TEMPLATE-PROJECT-CLAUDE.md`, `core.hooksPath`, and the first-adoption secret scan (findings exit 1). `--dry-run` writes nothing. | M | `tests/test_hooks_and_adopt.py`: adopting twice changes nothing, `--dry-run` writes nothing, builder text outside the block survives, edited seeds are kept, each hook refuses its cases |
+| E2.2 | **DONE 2026-09-04.** The git hooks (`pre-commit`, `commit-msg`, `pre-push` with one switch per platform) and `adopt.py`. Every pre-push step prints `gate: <name>`; a missing tool is a refusal with its install line. `adopt.py` installs the checks and hooks (replaced on re-run), the lint starter files (kept once the builder edits them, tracked by checksum in `.coast-eng-standards/seeds.json`), `docs/domain-rules.md` (never replaced at the same version), `.coast-eng-standards/platform`, `.coast-eng-standards/standards-version`, both baselines, the marked block in `CLAUDE.md` from `TEMPLATE-PROJECT-CLAUDE.md`, `core.hooksPath`, and the first-adoption secret scan (findings exit 1). `--dry-run` writes nothing. | M | `tests/test_hooks_and_adopt.py`: adopting twice changes nothing, `--dry-run` writes nothing, builder text outside the block survives, edited seeds are kept, each hook refuses its cases |
 | E2.3 | **DONE 2026-09-04.** Coast adopted (macOS), with project files for module kinds, path bindings and 11 exceptions. Coast's copy guard test was retired. Coast's own rules document: 25 of 81 enforced. | M | Coast's suite green through the new gate; scanner and guard both report zero on the guard's folders |
 | E2.4 | **DONE 2026-09-04.** The builder's three iOS apps adopted, each pushed green through its own gate (24 of 74 each). This added the `tests-missing` baseline, newest-runtime simulator selection with a Designed-for-iPad fallback, and full-build warning counts. | S each | Each app's first push through its gate |
 | E2.5 | **DONE 2026-09-04.** The repo README, `PROJECT-TYPES.md` and `TEMPLATE-CLAUDE.md` describe the layer and the adoption step. | S | verify_rules green; no doc names a check that does not run |
@@ -559,12 +559,12 @@ Three reviewers read the scanner, hooks and installer against this document and 
 | Task | What | Size | Guard |
 |---|---|---|---|
 | E2.6 | **DONE 2026-09-07.** Fixed a list of defects: `--document` false gaps; `rules-at-start` reading the number from the CLAUDE.md block; the `if` prefix filter removed from `scan-at-commit`; more `no-verify` forms; push-lock age and Ctrl-C; commit-msg counting characters, not bytes; line numbering after `++` lines; the `pii-in-log` join window (8 lines); regex backtracking in `ui-string-concat`; `manual-plural` false hits; malformed baselines and negative counts as FAIL lines; non-ASCII paths; `adopt.py` without `npx`; a `scripts/` case-fold warning. Wrote `DEVELOPER-GUIDE.md`. | M | 155 tests green; verify-rules 170 of 643, open 0 |
-| E2.7 | **DONE for three of four (release 1.1.0).** The three iOS apps were re-adopted with `adopt.py <repo> --release 1.1.0 --yes` and pushed green. Coast's re-adoption is committed locally, but its jscpd step refuses four clones in `Templates/throwaway/Scripts/checks/` that the old ignore list hid. **Waiting on the builder:** extract the shared code, add the folder to `layout.jscpd_ignore` in the project config, or excuse the `jscpd` step with a date. | S each | Each repo's `.coast/standards-version` at head; its first push green |
+| E2.7 | **DONE for three of four (release 1.1.0).** The three iOS apps were re-adopted with `adopt.py <repo> --release 1.1.0 --yes` and pushed green. Coast's re-adoption is committed locally, but its jscpd step refuses four clones in `Templates/throwaway/Scripts/checks/` that the old ignore list hid. **Waiting on the builder:** extract the shared code, add the folder to `layout.jscpd_ignore` in the project config, or excuse the `jscpd` step with a date. | S each | Each repo's `.coast-eng-standards/standards-version` at head; its first push green |
 | E2.8 | **DONE 2026-09-07.** Closed Bash bypasses of the session hooks (`sh -c`, line continuations, `VAR=` prefixes, `env`/`xargs`/`npx` wrappers, `$(…)`, `pushd`, `if cd`). `infra-command` allows read-only forms. Settings gained `permissions.deny` and `"disableAllHooks": false`; `adopt.py` merges them. `.claude/settings.local.json` is always governing. | M | `test_claude_hooks.py` (`BashBypasses`, `ChainedCd`, `InfraCommand`, `SettingsFile`); `test_hooks_and_adopt.py` (deny-rule merge) |
 | E2.9 | **DONE 2026-09-07.** Doc-comment scanners fixed: Python now uses `ast` (nesting, `@overload`, setters, trailing comments); TypeScript handles multi-line decorators, all string quote styles, and a blank line breaks a doc comment. | M | `plants/web/doc-comments.*.tsx`, `plants/python/doc-comments.*.py`, `tests/test_doc_comments.py` |
 | E2.10 | **DONE 2026-09-07.** Push-path correctness: `secret-file`, `plaintext-http` and `exported-component` became built-ins; diffs use `-M` so renames are not re-judged; built-ins read the index or commit blob via `git show`; the tree pass runs once per push; an undated baseline entry fails. | M | `PushPathCorrectnessTests` in `test_check_rules.py`; the related plants |
 | E2.11 | **DONE 2026-09-07.** Web precision: `literals.py` no longer flags comparisons, arrows, generic closes or named-import lines in TSX; `one-catalog-per-locale` on web/RN respects the `strings` class; the import matrix reads multi-line imports; the ESLint config loads the hooks plugin only if installed; `tsconfig.seed.json` is a complete starter (installed as `tsconfig.json` only when none exists; the push hook reads `strict` from `tsconfig.json` and does not follow `extends`). On a real web project, all 40 remaining `ui-string-literal` hits were real. Open: iOS/macOS still block a legacy `<locale>.lproj/Localizable.strings` pair (add `**/Localizable.strings` to their `files_excluded`). | M | `test_check_rules.WebPrecisionTests`; web plants; `test_lint_configs` |
-| E2.12 | **DONE 2026-09-07.** Installer edges: the CLAUDE.md marker rewrite refuses anything but one begin/end pair; git's own hooks directory is recorded as previous hooks; executable previous hooks run as themselves; `pre-push` scans each pushed sha from stdin; commit-msg accepts `#123` subjects and git's merge/revert messages; `.coast/installed.json` lets a re-run remove files a release stopped shipping; `detect_platform` reads `.pbxproj`. | M | Six tests in `test_hooks_and_adopt.py` |
+| E2.12 | **DONE 2026-09-07.** Installer edges: the CLAUDE.md marker rewrite refuses anything but one begin/end pair; git's own hooks directory is recorded as previous hooks; executable previous hooks run as themselves; `pre-push` scans each pushed sha from stdin; commit-msg accepts `#123` subjects and git's merge/revert messages; `.coast-eng-standards/installed.json` lets a re-run remove files a release stopped shipping; `detect_platform` reads `.pbxproj`. | M | Six tests in `test_hooks_and_adopt.py` |
 
 ### Phase E3 — inside Coast (Coast repo; its task numbers in Coast's plan)
 
@@ -594,15 +594,15 @@ Goal: every signature, pre-push step, session hook and linter can be switched of
 
 | Task | What | Size | Guard |
 |---|---|---|---|
-| E5.1 | **DONE 2026-09-08 (release 1.1.0).** One table for the layout, `enforcement/checks/layout.json` (section 4). The checks and session hook moved under `.coast/`, which removes the `Scripts/`-vs-`scripts/` case-fold clash. `adopt.py` renders `.coast/layout.sh` for the shell hooks and renders `claude-settings.json` from `{key}` placeholders. A re-adopt moves an older project's files. | M | A test greps every shipped file for the old literals; the case-fold test passes on a project with `scripts/` |
+| E5.1 | **DONE 2026-09-08 (release 1.1.0).** One table for the layout, `enforcement/checks/layout.json` (section 4). The checks and session hook moved under `.coast-eng-standards/`, which removes the `Scripts/`-vs-`scripts/` case-fold clash. `adopt.py` renders `.coast-eng-standards/layout.sh` for the shell hooks and renders `claude-settings.json` from `{key}` placeholders. A re-adopt moves an older project's files. | M | A test greps every shipped file for the old literals; the case-fold test passes on a project with `scripts/` |
 | E5.2 | **DONE 2026-09-07.** `rules_signatures.json` is one row per signature with per-platform fields under `platforms` (66 rows, 237 platform entries). `flatten_signatures` / `load_signature_tables` are the one reader. | M | `SignatureTableShapeTests` in `test_check_rules.py`; every plant still passes both directions |
 | E5.3 | **DONE 2026-09-08 (release 1.1.0).** The project config (below). `adopt.py` writes it from `config.default.json`; `config.py` merges it over the defaults on every read and is used by the scanner, verifier, installer and hooks (the git hooks run `config.py --sh` on every run, so edits apply without re-installing). | M | `test_config.py`: an `off` signature produces no hit; an `off` step prints `gate: <name> OFF (config)` and runs nothing; an `off` session hook exits 0 with a note; a raised severity is refused |
 | E5.4 | **DONE 2026-09-08 (release 1.1.0).** The `off` bin in `verify_rules.py` and everywhere the number is printed; `--config <file>`. The headline reads, for example, "rules enforced by a check 21 of 74 (3 switched off)". | S | `test_verify_rules.py`: the number falls by exactly the rules switched off |
-| E5.5 | **DONE 2026-09-08 (release 1.1.0).** Refusal text, templates, lint headers, temp-file names and examples read `owner.name` / `owner.product` from the config and fall back to general words ("the builder", "this project", "the standards"). "Coast" stays where it names the product (`.coast/`, `coast-standards-release`, the CLAUDE.md block title). `adopt.py --owner "Pat Lee" --product "Example App"` fills them in. | S | A test greps every shipped file for the configured names |
-| E5.6 | **DONE 2026-09-08 (release 1.1.0).** `adopt.py --init` (or a first adoption with no config) asks the on/off questions once, one screen per group, and writes `.coast/config.json`. `--yes` takes every default; every default is on. | S | A scripted answer file drives the prompt; `--yes` writes the default config exactly |
+| E5.5 | **DONE 2026-09-08 (release 1.1.0).** Refusal text, templates, lint headers, temp-file names and examples read `owner.name` / `owner.product` from the config and fall back to general words ("the builder", "this project", "the standards"). "Coast" stays where it names the product (`.coast-eng-standards/`, `coast-standards-release`, the CLAUDE.md block title). `adopt.py --owner "Pat Lee" --product "Example App"` fills them in. | S | A test greps every shipped file for the configured names |
+| E5.6 | **DONE 2026-09-08 (release 1.1.0).** `adopt.py --init` (or a first adoption with no config) asks the on/off questions once, one screen per group, and writes `.coast-eng-standards/config.json`. `--yes` takes every default; every default is on. | S | A scripted answer file drives the prompt; `--yes` writes the default config exactly |
 | E5.7 | **DONE 2026-09-08 (release 1.1.0).** Docs: `DEVELOPER-GUIDE.md` "Configuration", this document's section 4, and the README's adoption question screen. | S | verify_rules green; no doc names a path the layout table does not |
 
-**The project config**, `.coast/config.json`. Agents may not edit it, so an agent cannot switch a rule off.
+**The project config**, `.coast-eng-standards/config.json`. Agents may not edit it, so an agent cannot switch a rule off.
 
 ```
 {"version": 1,
@@ -635,7 +635,7 @@ Not a plugin: a plugin would sit in every chat, and every project has different 
 
 | Task | What | Size | Guard |
 |---|---|---|---|
-| E7.1 | **DONE 2026-09-07 (release 1.0.0).** Semantic versions and releases (section 4.6). `adopt.py` records the release in `.coast/standards-version` and prints "installed Coast Standards <version>". | S | A tag builds a GitHub release with the changelog entry; the project's version file holds the tag |
+| E7.1 | **DONE 2026-09-07 (release 1.0.0).** Semantic versions and releases (section 4.6). `adopt.py` records the release in `.coast-eng-standards/standards-version` and prints "installed Coast Standards <version>". | S | A tag builds a GitHub release with the changelog entry; the project's version file holds the tag |
 | E7.2 | **DONE 2026-09-07 (release 1.0.0).** `adopt.py` fetches a named release tarball into a cache and installs from it (`--release <version>` or `--release latest`), so no clone is needed. A clone still works. | M | A project adopts from a tarball with no clone; a newer version upgrades and keeps edits |
 | E7.3 | **DONE 2026-09-07 (release 1.0.0).** One `SKILL.md`: where the releases are, the command to adopt or upgrade, and the instruction to run the dry run first and ask the user the few real questions (platform, theme file, owner name, any check the project cannot run yet). Nothing else. | S | The skill's steps run end to end on a fixture from an empty machine |
 | E7.4 | **DONE 2026-09-07 (release 1.0.0).** Docs: the quickstart installs a release; the options page shows the version file; the developer guide has a release checklist. | S | A fresh Mac follows the README to a first green push |
@@ -650,7 +650,7 @@ Checks run only when code changes, and only on the changed code and what depends
 |---|---|---|
 | `none` | Every path is in a `not_code_classes` class (`docs`, `plans`, `design_bundle`, `generated`, `git`) or has a `prose_extensions` extension (`.md`, `.txt`, …) | Every code step prints `gate: <name> SKIPPED — no code changed (…)`. Only the diff scan, `gh-ruleset` and the project's own hooks run. |
 | `files` | Code changed | File-list steps run on the changed files; module steps on the affected modules. |
-| `all` | A `full_run_classes` path changed (`governing`, `manifest`: a check, config, linter starter, baseline or package manifest), a code file no module owns, or `COAST_SCOPE=all` (`<env_prefix>SCOPE`) is set | Everything. |
+| `all` | A `full_run_classes` path changed (`governing`, `manifest`: a check, config, linter starter, baseline or package manifest), a code file no module owns, or `COAST_STANDARDS_SCOPE=all` (`<env_prefix>SCOPE`) is set | Everything. |
 
 **How each step is scoped**
 

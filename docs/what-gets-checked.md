@@ -23,7 +23,7 @@ The module check (`import-matrix`) checks imports it can resolve between the mod
 - Nothing imports the app. The app (the route tree, the app target, the entry point) is where modules are connected.
 - A shared module (design system, theme, utilities, common strings) never imports a feature module.
 
-It reads relative imports, `tsconfig` `paths` aliases such as `@/`, workspace package names, Swift packages, Xcode app projects, Gradle modules and Python packages. Module kinds come from conventions (folders under `modules/` or `features/`, workspace packages, Swift targets, Gradle module paths); `.coast/module-kinds.json` corrects them ([Options](options.md#other-project-files)).
+It reads relative imports, `tsconfig` `paths` aliases such as `@/`, workspace package names, Swift packages, Xcode app projects, Gradle modules and Python packages. Module kinds come from conventions (folders under `modules/` or `features/`, workspace packages, Swift targets, Gradle module paths); `.coast-eng-standards/module-kinds.json` corrects them ([Options](options.md#other-project-files)).
 
 A project with no feature module is not judged. Every push prints an advisory (`no-modules`) instead, never a refusal. The reasons behind these rules, with every source: [Research: modular architecture](research/modular-architecture.md).
 
@@ -44,7 +44,7 @@ This check applies to web packages that list `next` in dependencies, devDependen
 On web or React Native, run this from the project root. Replace `web` with `react-native` for Expo.
 
 ```bash
-python3 .coast/checks/import_matrix.py --platform web --inventory
+python3 .coast-eng-standards/checks/import_matrix.py --platform web --inventory
 ```
 
 Compare the JSON with your module map before relying on a passing check.
@@ -63,7 +63,7 @@ The check groups loose source folders such as `src/lib`, `src/strings` and `src/
 The inventory reports file ownership only. It excludes tests, declarations ending in `.d.ts` and other files outside the scan. A computed import path can still escape detection. Run the import check separately.
 
 ```bash
-python3 .coast/checks/import_matrix.py --platform web
+python3 .coast-eng-standards/checks/import_matrix.py --platform web
 ```
 
 ## Design consistency

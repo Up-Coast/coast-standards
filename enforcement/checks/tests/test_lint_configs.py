@@ -106,7 +106,7 @@ class TheOptInsTheDesignNames(unittest.TestCase):
         text = self.read("enforcement/lint/swiftlint.yml")
         for rule in ("force_unwrapping", "force_cast", "force_try", "type_body_length"):
             self.assertTrue(vr.swiftlint_enables(text, rule), rule)
-        self.assertIn("baseline: .coast/lint/swiftlint-baseline.json", text, "Coast's ratchet note must survive")
+        self.assertIn("baseline: .coast-eng-standards/lint/swiftlint-baseline.json", text, "the standards' ratchet note must survive")
 
     def test_eslint_is_type_checked_with_react_hooks(self):
         text = self.read("enforcement/lint/eslint.config.mjs")

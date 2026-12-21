@@ -75,7 +75,7 @@ class Layout(dict):
         return f"{self['state_dir']}/{name}"
 
     def env(self, name):
-        """The environment variable's name: ``env("PLATFORM")`` is ``COAST_PLATFORM`` by default."""
+        """The environment variable's name: ``env("PLATFORM")`` is ``COAST_STANDARDS_PLATFORM`` by default."""
         return self["env_prefix"] + name
 
     def env_value(self, name, default=None):

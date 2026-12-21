@@ -51,7 +51,7 @@
     "command": ""
   },
   "runs": {
-    "branch": "coast-runs"
+    "branch": "coast-eng-standards-runs"
   },
   "xcode_cloud": {
     "issuer_id": "",

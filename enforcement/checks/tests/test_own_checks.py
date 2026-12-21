@@ -1,7 +1,7 @@
 """Tests for own_checks.py: the finish-time check and the push seat that trusts it.
 
 Every run goes through a real subprocess in a throwaway git repository. The checks themselves
-(``pre-push --own``) are replaced by a stub through ``COAST_OWN_COMMAND``: it records each call
+(``pre-push --own``) are replaced by a stub through ``COAST_STANDARDS_OWN_COMMAND``: it records each call
 with the files it was handed, prints the hook's ``gate-time`` lines, and fails while a marker file
 exists. The machine lock lives in the test's own temp folder (TMPDIR), so no other run on the
 machine is touched. The hook's own ``--own`` mode is tested in test_hooks_and_adopt.py.
@@ -21,8 +21,8 @@ import unittest
 CHECKS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OWN_CHECKS = os.path.join(CHECKS_DIR, "own_checks.py")
 GIT_REDIRECT_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-                          "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_NAMESPACE", "COAST_PLATFORM",
-                          "COAST_OWN_COMMAND")
+                          "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_NAMESPACE", "COAST_STANDARDS_PLATFORM",
+                          "COAST_STANDARDS_OWN_COMMAND")
 
 STUB = """#!/bin/sh
 # A stand-in for `sh pre-push --own <listing>`.
@@ -70,7 +70,7 @@ class Project:
         os.makedirs(self.path)
         os.makedirs(self.tmp)
         git(self.path, "init", "-q", "-b", "main")
-        self.write(".coast/platform", "web\n")
+        self.write(".coast-eng-standards/platform", "web\n")
         self.write("src/a.ts", "export const a = 1;\n")
         self.write("src/b.ts", "export const b = 2;\n")
         self.write("docs/notes.md", "notes\n")
@@ -93,7 +93,7 @@ class Project:
 
     def env(self, **extra):
         env = base_env()
-        env.update(COAST_OWN_COMMAND=self.stub, STUB_CALLS=self.calls, STUB_FAIL=self.fail_marker, TMPDIR=self.tmp)
+        env.update(COAST_STANDARDS_OWN_COMMAND=self.stub, STUB_CALLS=self.calls, STUB_FAIL=self.fail_marker, TMPDIR=self.tmp)
         env.update(extra)
         return env
 
@@ -136,7 +136,7 @@ class Project:
         return starts[-1]
 
     def log(self):
-        with open(os.path.join(self.git_dir, "coast-gate", "own-checks.jsonl"), encoding="utf-8") as handle:
+        with open(os.path.join(self.git_dir, "coast-eng-standards-gate", "own-checks.jsonl"), encoding="utf-8") as handle:
             return [json.loads(line) for line in handle if line.strip()]
 
     def cleanup(self):
@@ -156,7 +156,7 @@ class Touched(OwnChecksCase):
         p.touch("src/a.ts")   # once only
         p.touch("src/b.ts", agent="agent-7")
         p.touch("src/b.ts", session="s2")
-        own = os.path.join(p.git_dir, "coast-gate", "own")
+        own = os.path.join(p.git_dir, "coast-eng-standards-gate", "own")
         with open(os.path.join(own, "s1.touched"), encoding="utf-8") as handle:
             self.assertEqual(handle.read().splitlines(), ["src/a.ts"])
         with open(os.path.join(own, "s1.agent-7.touched"), encoding="utf-8") as handle:
@@ -169,7 +169,7 @@ class Touched(OwnChecksCase):
         outside = os.path.join(p.dir.name, "elsewhere.ts")
         event = p.event("PostToolUse", tool_name="Write", tool_input={"file_path": outside})
         self.assertEqual(p.own("--touched", event=event).returncode, 0)
-        self.assertFalse(os.path.exists(os.path.join(p.git_dir, "coast-gate", "own", "s1.touched")))
+        self.assertFalse(os.path.exists(os.path.join(p.git_dir, "coast-eng-standards-gate", "own", "s1.touched")))
 
 
     def test_a_file_in_a_nested_worktree_is_recorded_and_checked_there(self):
@@ -181,9 +181,9 @@ class Touched(OwnChecksCase):
         event = p.event("PostToolUse", tool_name="Write",
                         tool_input={"file_path": os.path.join(nested, "src", "a.ts")})
         self.assertEqual(p.own("--touched", event=event).returncode, 0)
-        self.assertFalse(os.path.exists(os.path.join(p.git_dir, "coast-gate", "own", "s1.touched")))
+        self.assertFalse(os.path.exists(os.path.join(p.git_dir, "coast-eng-standards-gate", "own", "s1.touched")))
         own_dir = git(nested, "rev-parse", "--absolute-git-dir").strip()
-        with open(os.path.join(own_dir, "coast-gate", "own", "s1.touched"), encoding="utf-8") as handle:
+        with open(os.path.join(own_dir, "coast-eng-standards-gate", "own", "s1.touched"), encoding="utf-8") as handle:
             self.assertEqual(handle.read().splitlines(), ["src/a.ts"])
         with open(os.path.join(nested, "src", "a.ts"), "a", encoding="utf-8") as handle:
             handle.write("export const c = 3;\n")
@@ -242,7 +242,7 @@ class Stop(OwnChecksCase):
         import hashlib
         with open(os.path.join(p.path, "src/a.ts"), "rb") as handle:
             digest = hashlib.sha256(handle.read()).hexdigest()
-        with open(os.path.join(p.git_dir, "coast-gate", "own", "passed.json"), encoding="utf-8") as handle:
+        with open(os.path.join(p.git_dir, "coast-eng-standards-gate", "own", "passed.json"), encoding="utf-8") as handle:
             self.assertIn(digest, json.load(handle))
 
     def test_a_stored_failure_runs_again_once_anything_else_in_the_tree_changed(self):
@@ -281,7 +281,7 @@ class Stop(OwnChecksCase):
 
     def test_past_the_time_limit_the_run_is_killed_and_not_judged(self):
         p = self.project
-        p.write(".coast/config.json", json.dumps({"own_checks": {"seconds": 2}}))
+        p.write(".coast-eng-standards/config.json", json.dumps({"own_checks": {"seconds": 2}}))
         p.touch("src/a.ts")
         started = time.time()
         result = p.stop(STUB_SLEEP="60")
@@ -321,7 +321,7 @@ class MachineLock(OwnChecksCase):
         p = self.project
         dead = subprocess.Popen([sys.executable, "-c", "pass"])
         dead.wait()
-        lock = os.path.join(p.tmp, "coast-heavy.lock")
+        lock = os.path.join(p.tmp, "coast-eng-standards-heavy.lock")
         os.makedirs(lock)
         with open(os.path.join(lock, "pid"), "w", encoding="utf-8") as handle:
             handle.write(str(dead.pid))
@@ -334,8 +334,8 @@ class MachineLock(OwnChecksCase):
 
     def test_a_live_lock_is_waited_on_until_the_time_limit(self):
         p = self.project
-        p.write(".coast/config.json", json.dumps({"own_checks": {"seconds": 2}}))
-        lock = os.path.join(p.tmp, "coast-heavy.lock")
+        p.write(".coast-eng-standards/config.json", json.dumps({"own_checks": {"seconds": 2}}))
+        lock = os.path.join(p.tmp, "coast-eng-standards-heavy.lock")
         os.makedirs(lock)
         with open(os.path.join(lock, "pid"), "w", encoding="utf-8") as handle:
             handle.write(str(os.getpid()))   # this test process: alive

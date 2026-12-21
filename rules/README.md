@@ -13,7 +13,7 @@ An agent holds two files on every task and reads the others only when its task t
 | Set | Files | What it is |
 |---|---|---|
 | Always loaded | `00-priority-rules.md` and the platform document | Short rules an agent holds on every task. Each rule is one checkable sentence and its check tag. |
-| Reference | `01`–`10`, `PROJECT-TYPES.md`, `types/` | Rules for one area. The installer ships `01` through `10` in `.coast/rules/` alongside `00`. It builds the task index from their opening instructions. Project types remain in this repository. |
+| Reference | `01`–`10`, `PROJECT-TYPES.md`, `types/` | Rules for one area. The installer ships `01` through `10` in `.coast-eng-standards/rules/` alongside `00`. It builds the task index from their opening instructions. Project types remain in this repository. |
 
 For example, `04-localization.md` holds the locale defaults; the twelve checked localization rules (`L-1` to `L-12`) are in each platform document.
 

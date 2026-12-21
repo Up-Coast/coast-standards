@@ -30,7 +30,7 @@ with the ratchets is ``--tree`` alone, so a push runs it once.
                                                      # (with --per-file: one that carries the per-file map)
     … --only <id>[,<id>]                             # run only the named signatures (adopt.py's first-push secret scan)
 
-The platform also comes from ``<prefix>PLATFORM`` (``COAST_PLATFORM`` by
+The platform also comes from ``<prefix>PLATFORM`` (``COAST_STANDARDS_PLATFORM`` by
 default; every path and name here comes from the layout table, ``layout.json``
 beside this file). The project's config (``config.json`` in the state dir, read
 through ``config.py``) can switch a signature off, lower its severity or add
@@ -557,7 +557,7 @@ def builtin_hits(signature, path, text):
         return view_model_ownership.let_hits(text)
     if signature["id"] == "doc-comments":
         import check_doc_comments  # beside this file — reads the file (and, for Swift, its module) from disk
-        platform = os.environ.get("COAST_PLATFORM") or check_doc_comments.platform_for(path)
+        platform = os.environ.get("COAST_STANDARDS_PLATFORM") or check_doc_comments.platform_for(path)
         return [(line, entry) for _, line, entry in check_doc_comments.undocumented([path], platform, texts={os.path.normpath(path): text})]
     if signature["id"] == "secret-file":
         return secret_file_hits(signature, path)

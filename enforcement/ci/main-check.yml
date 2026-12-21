@@ -1,12 +1,12 @@
 # Coast Engineering Standards: the whole battery after every merge to the default branch.
 #
-# Save as .github/workflows/coast-main-check.yml in the project (adopt.py --ci does it).
+# Save as .github/workflows/coast-eng-standards-main-check.yml in the project (adopt.py --ci does it).
 #
 # What it does
-#   check     Runs on every push to the default branch, on a self-hosted runner labelled `coast`
+#   check     Runs on every push to the default branch, on a self-hosted runner labelled `coast-eng-standards`
 #             (a machine of the builder's that is usually on). It runs the whole battery once for the
 #             commits the push brought in (nightly.py check), records the run on the records branch
-#             (runs.branch in .coast/config.json, `coast-runs` by default), and when the battery is red
+#             (runs.branch in .coast-eng-standards/config.json, `coast-eng-standards-runs` by default), and when the battery is red
 #             hands the failure to the agent in fixer.command (nightly.py fix).
 #   fallback  Runs once a day on a GitHub-hosted runner. When the self-hosted machine was off and the
 #             default branch's newest commit has no run record, it cancels the queued `check` runs and
@@ -23,7 +23,7 @@
 #   GitHub-hosted minutes in the current calendar month (600 by default).
 #
 # Before it works
-#   1. Register a self-hosted runner for the repository with the extra label `coast`
+#   1. Register a self-hosted runner for the repository with the extra label `coast-eng-standards`
 #      (Settings > Actions > Runners > New self-hosted runner).
 #   2. Replace the install step's placeholder line in both jobs with the project's own install command.
 #   3. If the default branch is not `main`, change it under `on.push.branches`.
@@ -45,7 +45,7 @@ permissions:
 jobs:
   check:
     if: github.event_name != 'schedule'
-    runs-on: [self-hosted, coast]
+    runs-on: [self-hosted, coast-eng-standards]
     concurrency:
       group: main-check-${{ github.ref }}
       cancel-in-progress: true # a newer push supersedes a check still running
@@ -58,10 +58,10 @@ jobs:
       - name: The whole battery, once
         id: check
         continue-on-error: true # a red check goes to the fixer; the run fails only if it stays red
-        run: python3 .coast/checks/nightly.py check --runner self-hosted
+        run: python3 .coast-eng-standards/checks/nightly.py check --runner self-hosted
       - name: Hand a red default branch to the fixer
         if: steps.check.outcome == 'failure'
-        run: python3 .coast/checks/nightly.py fix --runner self-hosted
+        run: python3 .coast-eng-standards/checks/nightly.py fix --runner self-hosted
 
   fallback:
     if: github.event_name == 'schedule'
@@ -75,7 +75,7 @@ jobs:
         id: record
         env:
           GH_TOKEN: ${{ github.token }}
-          RUNS_BRANCH: coast-runs # runs.branch in .coast/config.json
+          RUNS_BRANCH: coast-eng-standards-runs # runs.branch in .coast-eng-standards/config.json
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEFAULT_BRANCH" --jq .sha)
@@ -100,7 +100,7 @@ jobs:
           # daily look included. Other repositories' minutes are not counted here.
           month=$(date -u +%Y-%m)
           used=$(gh api --paginate \
-                   "repos/$GITHUB_REPOSITORY/actions/workflows/coast-main-check.yml/runs?created=>=$month-01&per_page=100" \
+                   "repos/$GITHUB_REPOSITORY/actions/workflows/coast-eng-standards-main-check.yml/runs?created=>=$month-01&per_page=100" \
                    --jq '.workflow_runs[].id' 2>/dev/null \
                  | while read -r id; do
                      gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
@@ -129,7 +129,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run list --repo "$GITHUB_REPOSITORY" --workflow coast-main-check.yml --status queued \
+          gh run list --repo "$GITHUB_REPOSITORY" --workflow coast-eng-standards-main-check.yml --status queued \
             --json databaseId --jq '.[].databaseId' \
           | while read -r id; do gh run cancel "$id" --repo "$GITHUB_REPOSITORY" || true; done
       - uses: actions/checkout@v4
@@ -141,4 +141,4 @@ jobs:
         run: echo "PLACEHOLDER — replace this line with the project's install command (for example npm ci)"
       - name: The whole battery, once
         if: steps.record.outputs.on_record == 'false' && steps.cap.outputs.go == 'true'
-        run: python3 .coast/checks/nightly.py check --runner github-hosted
+        run: python3 .coast-eng-standards/checks/nightly.py check --runner github-hosted
