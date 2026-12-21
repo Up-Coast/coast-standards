@@ -95,7 +95,7 @@ An example with some changes:
 | `owner.product` | text | `""` | The product's name. Blank reads as "this project". |
 | `owner.org` | text | `""` | The organisation's name. |
 | `rules.off` | list of ids | `[]` | Scanner rules that do not run. Use the id from a `FAIL` line (`:scrim-modal:`). |
-| `rules.severity` | object of id → level | `{}` | Lowers a scanner rule's level. Levels, highest first: `block` (refuses), `ratchet` (a baseline count that may only go down), `advisory` (reported, never refuses). You can only lower a level. A setting that raises one is refused with an error. |
+| `rules.severity` | object of id → level | `{}` | Lowers a scanner rule's level, including built-in checks. Levels, highest first: `block` (refuses), `ratchet` (a baseline count that may only go down), `advisory` (reported, never refuses). You can only lower a level. A setting that raises one is refused with an error. |
 | `rules.retired_words` | list of words | `[]` | Extra words the retired-wording check refuses, on top of the shipped list. |
 | `seats.off` | list of names | `[]` | Steps of the pre-push hook that do not run. The push prints `gate: <name> OFF (config)`. Names are in the table below. |
 | `session_hooks.off` | list of names | `[]` | AI agent guard-rails that do not run. Names are in the table below. |
@@ -305,6 +305,10 @@ A baseline is a count of problems the project already had when it installed the 
 - Do not edit the counts by hand.
 - To lower a count that fell, run the installer with `--lower-baselines` (or run a normal install again).
 - To move a deadline, a person edits the file and records who and why under `moves`. Raising a count or moving a deadline is always a person's decision.
+
+### Scanner counts for built-in checks
+
+When a project sets a built-in check to `ratchet`, the full tree scan counts its findings on each full run. This includes checks that normally run on added lines. A missing baseline allows zero findings. The installer uses the same counts when it records baselines. An advisory prints the diagnosis and allows the change.
 
 ## Versions and releases
 

@@ -417,6 +417,65 @@ class WaveOneThroughTheRunnerTests(unittest.TestCase):
         self.assertIn(":secret-literal:", out)
 
 
+class BuiltinSeverityTests(unittest.TestCase):
+    """Run the project config through the real scanner and inspect both the exit and the diagnosis."""
+
+    def setUp(self):
+        self.repo = Repo()
+        self.addCleanup(self.repo.cleanup)
+        self.repo.write("src/modules/store/index.ts", "export const store = 1;\n")
+        self.repo.write("src/modules/store/private.ts", "export const value = 1;\n")
+        self.repo.write("src/app/page.tsx", 'import "../modules/store/private";\n')
+        self.repo.write("src/components/Unused.tsx", "export function Unused() { return null; }\n")
+        self.repo.commit("a private import and an unused component")
+
+    def configure(self, severity):
+        self.repo.write(".coast/config.json", {"rules": {"severity": severity}})
+
+    def scan(self, only, *args):
+        return self.repo.run("--platform", "web", "--only", only, "--today", "2026-12-01", *args)
+
+    def test_tree_builtins_honour_advisory_without_losing_the_diagnosis(self):
+        checks = "import-matrix,unreached-view"
+        code, out = self.scan(checks, "--tree")
+        self.assertEqual(code, 1, out)
+        self.configure({"import-matrix": "advisory", "unreached-view": "advisory"})
+        code, out = self.scan(checks, "--tree")
+        self.assertEqual(code, 0, out)
+        self.assertIn("ADVISORY import-matrix src/app/page.tsx:0:import-matrix:", out)
+        self.assertIn("[front-door]", out)
+        self.assertIn("ADVISORY rules src/components/Unused.tsx:1:unreached-view:", out)
+        self.assertNotIn("FAIL ", out)
+
+    def test_tree_builtin_ratchet_keeps_the_deadline_and_requires_a_lower_count(self):
+        self.configure({"import-matrix": "ratchet"})
+        self.repo.write(".coast/ratchet-baseline.json", {"baselines": [
+            {"id": "import-matrix", "count": 1, "deadline": "2026-12-02"}]})
+        code, out = self.scan("import-matrix", "--tree")
+        self.assertEqual(code, 0, out)
+        self.assertIn("OK ratchet import-matrix: 1 in the tree", out)
+        code, out = self.scan("import-matrix", "--tree", "--today", "2026-12-03")
+        self.assertEqual(code, 1, out)
+        self.assertIn("deadline 2026-12-02 has passed", out)
+        self.assertIn("[front-door]", out)
+        self.repo.write("src/app/page.tsx", 'import "../modules/store";\n')
+        code, out = self.scan("import-matrix", "--tree")
+        self.assertEqual(code, 1, out)
+        self.assertIn("lower the baseline to 0", out)
+
+    def test_added_builtin_lowered_to_ratchet_still_runs_on_the_whole_tree(self):
+        self.configure({"plaintext-http": "ratchet"})
+        path = "src/app/urls.ts"
+        self.repo.write(path, 'export const endpoint = "http://service.invalid";\n')
+        code, out = self.scan("plaintext-http", "--files", path)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("OK ratchet", out)
+        code, out = self.scan("plaintext-http", "--tree")
+        self.assertEqual(code, 1, out)
+        self.assertIn("FAIL ratchet plaintext-http: 1 in the tree", out)
+        self.assertIn("FAIL ratchet src/app/urls.ts:1:plaintext-http:", out)
+
+
 class ImportMatrixTests(unittest.TestCase):
     """The module check (import_matrix.py): front doors, implementations, cycles, the app as the
     composition root and shared modules, judged by one model on every platform."""

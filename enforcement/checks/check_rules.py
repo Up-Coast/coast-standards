@@ -794,6 +794,8 @@ class Scan:
                 continue
             builtin = signature.get("kind") == "builtin"
             severity = signature.get("severity", "block")
+            if severity == "ratchet":
+                continue  # only the whole tree can be compared with a baseline
             for change in changed:
                 path = change.path
                 if not files_match(signature, path, self.paths.extensions):
@@ -808,12 +810,29 @@ class Scan:
                     for number, _ in hits:
                         self.advisories.append((self.check_name(signature), path, number, signature["id"], signature["words"], signature["rule"]))
                     continue
-                if severity == "ratchet":
-                    continue  # ratchets are judged on the whole tree below
                 if self.excepted(signature, path, head, changed_paths):
                     continue
                 for number, _ in hits:
                     self.fail(self.check_name(signature), path, number, signature["id"], signature["words"], signature["rule"])
+
+    def report_tree_hits(self, signature, hits, baselines):
+        """Apply one severity policy to regex and built-in hits, preserving each specific diagnosis."""
+        severity = signature.get("severity", "block")
+        key, rule = signature["id"], signature["rule"]
+        check = self.check_name(signature)
+        if severity == "ratchet":
+            ok, words = ratchet_verdict(key, len(hits), baselines, self.today)
+            self.notes.append(f"{'OK' if ok else 'FAIL'} ratchet {key}: {words} [{rule}]")
+            if ok:
+                return
+            check = "ratchet"
+            if not hits:
+                self.fail(check, BASELINE_FILE, 0, key, words, rule)
+        for path, number, words in hits:
+            if severity == "advisory":
+                self.advisories.append((check, path, number, key, words, rule))
+            else:
+                self.fail(check, path, number, key, words, rule)
 
     def scan_tree(self, include_untracked, head, only=None):
         """The tree-scope signatures and the ratchets. With ``only`` (the changed files of every mode
@@ -821,62 +840,54 @@ class Scan:
         are not judged at all — a count over the whole tree is ``--tree``'s business, run once per
         push; judging it at every commit, every edit and again beside the push's own diff scan made
         a large repository wait half a minute each time."""
-        tree_signatures = [s for s in self.signatures if s.get("kind") != "builtin"
-                           and (s.get("scope") == "tree" or s.get("severity") == "ratchet")]
-        builtins = [s for s in self.signatures if s.get("kind") == "builtin" and s.get("scope") == "tree"]
+        tree_signatures, builtins = [], []
+        for signature in self.signatures:
+            if signature.get("scope") == "tree" and signature.get("kind") == "builtin":
+                builtins.append(signature)
+            elif signature.get("scope") == "tree" or signature.get("severity") == "ratchet":
+                tree_signatures.append(signature)
         if only is not None:
             tree_signatures = [s for s in tree_signatures if s.get("severity") != "ratchet"]
             builtins = []
         if not tree_signatures and not builtins:
             return
         files = (list(only) if only is not None else tree_files(include_untracked)) if tree_signatures else []
-        baselines = load_baselines() if any(s.get("severity") == "ratchet" for s in tree_signatures) else {}
+        baselines = load_baselines() if any(s.get("severity") == "ratchet" for s in tree_signatures + builtins) else {}
         contents = {}
         for signature in tree_signatures:
-            count = 0
             hits = []
             for path in files:
                 if not files_match(signature, path, self.paths.extensions) or not class_applies(signature, self.paths.classify(path)):
                     continue
-                if path not in contents:
-                    contents[path] = list(enumerate(read_lines(path), 1))
-                for number, _ in signature_hits(signature, contents[path]):
-                    if self.excepted(signature, path, head, []):
-                        continue
-                    count += 1
-                    hits.append((path, number))
-            severity = signature.get("severity", "block")
-            if severity == "ratchet":
-                ok, words = ratchet_verdict(signature["id"], count, baselines, self.today)
-                self.notes.append(f"{'OK' if ok else 'FAIL'} ratchet {signature['id']}: {words} [{signature['rule']}]")
-                if not ok:
-                    for path, number in hits:
-                        self.fail("ratchet", path, number, signature["id"], signature["words"], signature["rule"])
-                    if not hits:
-                        self.fail("ratchet", BASELINE_FILE, 0, signature["id"], words, signature["rule"])
-            elif severity == "advisory":
-                for path, number in hits:
-                    self.advisories.append((self.check_name(signature), path, number, signature["id"], signature["words"], signature["rule"]))
-            else:
-                for path, number in hits:
-                    self.fail(self.check_name(signature), path, number, signature["id"], signature["words"], signature["rule"])
+                if signature.get("kind") == "builtin":
+                    # An added-line check configured as a ratchet must see every line.
+                    # The secret-file check only needs the path, including for binary files.
+                    text = "" if signature["id"] == "secret-file" else Change(path, []).text()
+                    matches = builtin_hits(signature, path, text) if text is not None else []
+                else:
+                    if path not in contents:
+                        contents[path] = list(enumerate(read_lines(path), 1))
+                    matches = signature_hits(signature, contents[path])
+                if matches and not self.excepted(signature, path, head, []):
+                    hits.extend((path, number, signature["words"]) for number, _ in matches)
+            self.report_tree_hits(signature, hits, baselines)
         module_check = None   # import_matrix's one walk, shared by import-matrix and no-modules
         for signature in builtins:
             if signature["id"] in ("import-matrix", "no-modules") and module_check is None:
                 import import_matrix  # beside this file
                 module_check = import_matrix.failures_for(self.platform)
             if signature["id"] == "import-matrix":
-                for path, words in module_check[0]:
-                    self.fail("import-matrix", path, 0, "import-matrix", words, signature["rule"])
+                hits = [(path, 0, words) for path, words in module_check[0]]
+                self.report_tree_hits(signature, hits, baselines)
             elif signature["id"] == "no-modules":
                 if not module_check[2]:
                     self.advisories.append(("import-matrix", ".", 0, "no-modules", signature["words"], signature["rule"]))
             elif signature["id"] == "unreached-view":
                 import unreached_views  # beside this file
-                for path, number, words in unreached_views.failures_for(self.platform, self.paths, tree_files(include_untracked)):
-                    if self.excepted(signature, path, head, []):
-                        continue
-                    self.fail("rules", path, number, "unreached-view", words, signature["rule"])
+                findings = unreached_views.failures_for(self.platform, self.paths, tree_files(include_untracked))
+                hits = [(path, number, words) for path, number, words in findings
+                        if not self.excepted(signature, path, head, [])]
+                self.report_tree_hits(signature, hits, baselines)
             else:
                 self.fail("rules", SIGNATURES_FILE, 0, signature["id"], f"unknown builtin check '{signature['id']}'", signature.get("rule", "-"))
 
