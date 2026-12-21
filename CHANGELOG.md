@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 3.1.1 — 2026-12-21
+
+The rules scan can run on machines without Swift.
+
+### Fixed
+
+- **The pre-push rules scan runs even when Swift is unavailable.** Missing Swift package metadata leaves the build and tests unfiltered. Those steps still require their tools.
+
 ## 3.1.0 — 2026-12-21
 
 Web and React Native projects can inspect which files the module check covers and enforce public entry points on shared modules.

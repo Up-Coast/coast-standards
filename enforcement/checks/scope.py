@@ -107,7 +107,10 @@ def swiftpm_graph():
     """[{name, type, path, sources, deps}] from ``swift package describe``, or None without a package."""
     if not os.path.isfile("Package.swift"):
         return None
-    done = subprocess.run(["swift", "package", "describe", "--type", "json"], capture_output=True, text=True)
+    try:
+        done = subprocess.run(["swift", "package", "describe", "--type", "json"], capture_output=True, text=True)
+    except FileNotFoundError:
+        return None
     if done.returncode != 0:
         return None
     try:

@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 CHECKS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, CHECKS_DIR)
@@ -89,6 +90,15 @@ class DecideTests(unittest.TestCase):
         unowned = self.decide(["Scripts/build.sh"])
         self.assertEqual(unowned.kind, "all")
         self.assertIn("belongs to no target", unowned.reason)
+
+    def test_missing_swift_cannot_skip_checks_or_prevent_the_rules_scan(self):
+        with open("Package.swift", "w", encoding="utf-8") as manifest:
+            manifest.write("// swift-tools-version:6.0\n")
+        with patch.dict(os.environ, {"PATH": self.work.name}):
+            result = self.decide(["Sources/App/One.swift"], graph=scope.swiftpm_graph)
+        self.assertEqual((result.kind, result.modules), ("files", False))
+        self.assertEqual(result.files, ["Sources/App/One.swift"])
+        self.assertIn("build and the tests run whole", result.reason)
 
     def test_without_a_graph_code_is_files_but_the_modules_flag_is_off(self):
         answer = self.decide(["Sources/App/One.swift"], graph=None)
