@@ -39,8 +39,10 @@ the builder's decision, recorded.
   rules document. A seed is written when absent. A linter seed that still
   equals a shipped seed (this version's or the one recorded at install) is
   replaced by the current shipped one; a seed the builder edited is left
-  alone with a printed note. ``docs/domain-rules.md`` is never replaced
-  (decision D157: versioned, never auto-updated).
+  alone with a printed note. A new platform release stamp updates
+  ``docs/domain-rules.md`` and preserves local edits in a backup.
+* ``--codex`` adds the managed project section of AGENTS.md. Later runs
+  refresh an existing section without touching surrounding instructions.
 * ``CLAUDE.md``: the block between the ``coast-standards: begin/end``
   markers (the older ``up-coast-standards`` markers are recognised too, so
   a re-adopt replaces that block instead of adding a second) is rewritten

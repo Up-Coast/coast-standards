@@ -10,11 +10,13 @@ Start with a failure the change could cause. A test that submits a form twice an
 
 Reuse existing coverage. One test can prove a criterion across several helpers. Introduce a second test when it catches a distinct failure, such as a denied request making a write. Preserve existing coverage when consolidating similar cases.
 
+A module boundary narrows the search for affected tests. A caller can still depend on a permission decision or an error code. See [Protect module APIs](module-contracts.md) for selecting consumer tests and retaining independent evidence.
+
 ## The five moments
 
 | Moment | What runs | Which machine | How long |
 |---|---|---|---|
-| An AI agent ends its turn | Format, lint, types and the direct tests of the files the agent changed ([the finish-time check](options.md#the-finish-time-check)) | The machine the agent runs on | Seconds for format and lint. A type check loads every file the changed files import. Stopped after `own_checks.seconds` (600 by default). |
+| Claude Code ends its turn with session hooks loaded | Format, lint, types and the direct tests of the files the agent changed ([the finish-time check](options.md#the-finish-time-check)) | The machine the agent runs on | Seconds for format and lint. A type check loads every file the changed files import. Stopped after `own_checks.seconds` (600 by default). |
 | You commit | The scanner on the lines you added, the commit-message check, and the finish-time check on the staged code files | Yours | Seconds when the session's finish-time check already passed those files. Otherwise the same as the finish-time check. |
 | You push to the default branch | With `full_checks.where: push`: every check on what the push changed, build and tests included. With `after-merge`: the quick checks only (below). | The machine that pushes | `push`: the affected build and tests. With `after-merge`, the finish-time check can still run direct tests and the project type check. |
 | After the merge | When a runner is configured, it checks the merged revision ([Checks after the merge](options.md#checks-after-the-merge)) | A self-hosted runner, a GitHub-hosted runner, or Xcode Cloud | The project's full build and test suite. `runs.py report` prints the median and worst seconds per check. |
@@ -28,7 +30,7 @@ Under `full_checks.where: after-merge`, the push to the default branch runs:
 - the formatter and the linter on the changed files
 - the duplicate-code check
 - the protected-branch check
-- `own-checks`: the finish-time check on the changed files whose exact content no finish-time check has already passed
+- `own-checks`: the finish-time check on changed code unless a cached result covers the files and checkout inputs
 
 The build and the tests print `gate: build — runs after the merge (full_checks.where)` and are left to the run after the merge.
 

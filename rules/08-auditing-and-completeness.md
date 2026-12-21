@@ -15,6 +15,7 @@ Read this when a task audits a project or claims work is complete.
    - Every enum role, mode, kind or type: does anything create it?
    - Every user-facing setting or toggle: does anything read it?
    - Every exported public function: does anything outside the tests call it?
+   - For a public API, compare the approved contract and tests against the actual revision. Check the selected callers, denials, error codes and side effects. Inspect changes to mocks, assertions, snapshots, fixtures and the commands that choose tests. Demand the independent result for the exact revision.
    - Every stage or step in the spec: is it in the sequence the runtime runs?
 4. **Check the paths tests never take**: conditions no fixture sets, such as a flag false in every fixture or a branch no sample data reaches.
 5. **File every finding that session** in the pending-work list: what it is, what happens today on that path, severity.

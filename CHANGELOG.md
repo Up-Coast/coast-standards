@@ -4,6 +4,18 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.2.0 — 2026-12-21
+
+Verify module compatibility against independent consumer evidence.
+
+### Added
+
+- **Protect shared module contracts.** A trusted runner can compare designated consumer tests and fixtures between exact revisions and run an independent verifier. The guide and runnable TypeScript example cover permissions, error codes, data exposure, writes and retries. This optional step requires a project-owned reference and runner.
+
+### Fixed
+
+- **Report the limits of test scanning.** The testing and review guides now assign changes to expectations, removed assertions and compatibility decisions to independent review. The scanner catches specific added patterns.
+
 ## 4.1.0 — 2026-12-21
 
 Support project instructions for Codex and make changed-code checks reusable across editors.

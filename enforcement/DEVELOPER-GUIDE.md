@@ -555,15 +555,16 @@ Where each runs, and the setups, are in [Where the checks run](../docs/where-the
 own_checks.py --stop                 the Stop and SubagentStop hook; the event JSON on stdin
 own_checks.py --touched              records the file an edit tool touched (PostToolUse); the event JSON on stdin
 own_checks.py --range <base> <tip>   the push's own-checks seat
+own_checks.py --worktree             uncommitted code, including untracked files, from any editor
 own_checks.py --staged               the pre-commit hook's run on the staged code files
 own_checks.py --status               the last result in this checkout
 ```
 
 - `--touched` appends the edited path to `<git dir>/coast-eng-standards-gate/own/<session_id>[.<agent_id>].touched`.
 - `--stop` takes the touched files that still exist and that `scope.py` calls code. On Stop it takes the session's and its agents' files; on SubagentStop, that agent's only.
-- A fingerprint of the paths and their content hashes is compared with the session's last result. The same passing content exits 0 at once; the same failing content exits 2 with the stored lines.
-- Otherwise it takes the machine lock and runs `pre-push --own` under `own_checks.seconds`. Pass: exit 0, and each file's content hash joins `<git common dir>/coast-eng-standards-gate/own/passed.json`. Fail: exit 2 with the failing pieces and failure lines on stderr. Past the limit: the process group is killed, exit 0, and stdout says `NOT JUDGED`.
-- `--range` passes at once when every changed code file's content at `<tip>` is in `passed.json`, and otherwise runs `pre-push --own` on them. A failure exits 1 with `FAIL own-checks <tip>:0:<piece>: …`.
+- A fingerprint of the paths and their content hashes is compared with the session's last result. A pass requires matching paths, contents and checkout inputs. It exits 0 at once on a hit. The same failing content exits 2 with the stored lines.
+- Otherwise it takes the machine lock and runs `pre-push --own` under `own_checks.seconds`. Pass: exit 0, and each file’s path and content hash join `<git dir>/coast-eng-standards-gate/own/passed.json` for the current inputs. Fail: exit 2 with the failing pieces and failure lines on stderr. Past the limit: the process group is killed, exit 0, and stdout says `NOT JUDGED`.
+- `--range` passes at once when all changed paths and contents at `<tip>` match the cache for the checkout inputs, and otherwise runs `pre-push --own` on them. A failure exits 1 with `FAIL own-checks <tip>:0:<piece>: …`.
 - Every run appends `{"date", "session", "files", "result", "failed", "seconds"}` to `<git common dir>/coast-eng-standards-gate/own-checks.jsonl`. `result` is `pass`, `fail`, `cached-pass`, `cached-fail` or `not-judged`.
 - The machine lock is the directory `<temp prefix>heavy.lock` in the system temp folder, holding the holder's pid. A lock whose pid is dead is broken. The lock wait and the run share the one time limit.
 

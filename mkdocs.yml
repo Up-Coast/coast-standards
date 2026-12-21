@@ -25,6 +25,7 @@ exclude_docs: |
   site/
   mkdocs-venv/
   enforcement/TEMPLATE-PROJECT-CLAUDE.md
+  enforcement/TEMPLATE-PROJECT-AGENTS.md
   rules/platform/shared/
 
 not_in_nav: |
@@ -89,6 +90,7 @@ nav:
       - How it works: docs/how-it-works.md
       - Where the checks run: docs/where-the-checks-run.md
       - What gets checked: docs/what-gets-checked.md
+      - Protect module APIs: docs/module-contracts.md
       - Options: docs/options.md
       - When a check stops you: docs/when-a-check-stops-you.md
       - Working with AI agents: docs/ai-agents.md

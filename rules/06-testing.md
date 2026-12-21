@@ -9,7 +9,7 @@ Read this when a task writes, changes or runs tests. Use the platform’s TEST r
 - **TDD.** Identify the observable behaviour and the failure it would expose. Run the relevant tests. For a changed behaviour, reproduce the failure before the fix. For a refactor, characterize behaviour first. [check: process]
 - **Cover distinct behaviours.** Start at the smallest public boundary that can prove the outcome. One test may cover several helpers or acceptance criteria. Test a helper directly when it has an independent contract or a failure the boundary test cannot isolate. [check: review]
 - **Trace acceptance criteria to evidence.** Reuse existing tests. State each criterion in the test or its adjacent comment. The scanner checks for a reference. Use a criterion reference such as `AC-1` or the word `criterion` beside the test declaration. [check: scan:test-criterion-tag]
-- **Never weaken a test to make it pass. Never mark a failing task complete. Never start the next task with the app broken.** [check: scan:test-weakened]
+- **Never weaken a test to make it pass. Never mark a failing task complete. Never start the next task with the app broken.** The scanner detects common skip, focus and trivial assertion patterns. A reviewer checks removed assertions, changed expectations, snapshots, mocks and test selection. [check: scan:test-weakened, review]
 - **Merge-gating tests are hermetic.** Isolate external services. Run live-service tests separately with explicit opt-in. [check: scan:hermetic-test]
 
 ## What counts as coverage
@@ -52,9 +52,10 @@ Require proof, from an unskippable step, that the build or tests ran and passed;
 
 Never contort code to avoid a needed test edit.
 
-- **Decide test changes when planning the work, not while fighting a red run.** [check: scan:test-weakened]
+- **Plan test changes against the approved behaviour before implementation.** [check: process]
 - **Mid-implementation, a red test is a question, not a licence.** Stop and raise it; change it on purpose and record why. [check: process]
-- **Every test change states the reason.** "It was failing" is not one. [check: scan:test-weakened]
+- **Every test change states the reason.** Explain what behaviour changed or how the replacement still catches the original defect. A failing run alone provides no justification. [check: review]
+- **Use independent evidence for a shared contract.** Check the candidate with previously approved consumer examples. Keep the reference, test selection and verdict outside the implementation author’s control. Review intentional changes against the original requirement. [Protect module APIs](../docs/module-contracts.md) describes the optional guard. [check: process, review]
 
 ## Three nets, each for what only it can catch
 
