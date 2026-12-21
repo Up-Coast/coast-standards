@@ -484,6 +484,9 @@ class Adoption:
                 continue
             self.put(f"{hooks}/{name}", self.render_hook(read_bytes(source)), executable=True)
         self.install_config()
+        if (self.config.get("fixer") or {}).get("command"):
+            self.say("note", self.state(config_table.FILE_NAME),
+                     "fixer.command is configured. Automated fixes can use a model account. Review before scheduling.")
         self.put(self.state("platform"), (self.platform + "\n").encode("utf-8"))
         self.put(self.state("standards-version"), (self.standards_commit + "\n").encode("utf-8"))
         self.install_claude_hooks()
@@ -1188,7 +1191,7 @@ def install_ci(project, platform, dry_run):
             return [f"ci: update {previous} from enforcement/ci/{source} and rename it to {target}. "
                     "No duplicate workflow installed. Check the runner label and runs.branch."]
         then = ("register a self-hosted runner with the label `coast-eng-standards` (Settings > Actions > Runners); "
-                "the file's header lists the rest")
+                "replace the dependency installation step before enabling the workflow")
     with open(os.path.join(CI_DIR, source), "rb") as handle:
         wanted = handle.read()
     path = os.path.join(project, target)

@@ -40,6 +40,18 @@ class DeployTest(unittest.TestCase):
                          ("nightly-deploy", True, "night", repo.head()))
         self.assertEqual(repo.lines("notify"), [])
 
+    def test_a_new_project_reports_red_without_an_agent_or_a_deploy(self):
+        def use_shipped_default(table, repo):
+            table.pop("fixer")
+        repo = self.with_config(use_shipped_default)
+        repo.set_state("red")
+        status, _, _ = repo.run("nightly", "deploy")
+        self.assertEqual(status, 1)
+        self.assertEqual(repo.lines("fixer"), [])
+        self.assertEqual(repo.lines("deploy"), [])
+        self.assertIn("after 0 fix attempt", repo.lines("notify")[0])
+        self.assertEqual(repo.branch_records()[-1]["failed"], ["tests"])
+
     def test_red_runs_the_fixer_then_deploys(self):
         repo = self.make()
         red = repo.set_state("red")
@@ -246,14 +258,13 @@ class TemplatesTest(unittest.TestCase):
         with open(os.path.join(CI_DIR, name), encoding="utf-8") as handle:
             return handle.read()
 
-    def test_the_workflow_runs_check_on_the_self_hosted_runner_and_a_bounded_fallback(self):
+    def test_the_optional_runner_only_checks_on_the_owners_machine(self):
         text = self.read("main-check.yml")
-        for needle in ("runs-on: [self-hosted, coast-eng-standards]", "cancel-in-progress: true", "fetch-depth: 0",
-                       "PLACEHOLDER", "nightly.py check --runner self-hosted", "nightly.py fix",
-                       "contents: write", "runs-on: ubuntu-latest", "timeout-minutes: 20", "gh run cancel",
-                       "nightly.py check --runner github-hosted", "Self-hosted runners are free",
-                       "rounded up to a whole minute", "no payment method"):
-            self.assertIn(needle, text)
+        runners = [line.strip() for line in text.splitlines() if line.strip().startswith("runs-on:")]
+        self.assertEqual(runners, ["runs-on: [self-hosted, coast-eng-standards]"])
+        self.assertIn("nightly.py check --runner self-hosted", text)
+        self.assertNotIn("schedule:", text)
+        self.assertNotIn("nightly.py fix", text)
 
     def test_the_xcode_cloud_script_runs_the_seats_that_need_no_build(self):
         text = self.read("ci_post_clone.sh")

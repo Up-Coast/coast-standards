@@ -25,7 +25,7 @@ Version 4 reserves `.coast-eng-standards/` for Coast Engineering Standards. Coas
 2. Run the same command without `--dry-run`. The installer moves known state files and files listed in the old manifest. It keeps your config, dates, baselines, module declarations and chosen history branch. It leaves unrelated files in `.coast/`. Resolve competing installations or linked state files before retrying.
 3. Review `git diff` and search the project for old paths with `git grep -n -F '.coast/'`. Update your scripts, edited linter exclusions, product integrations and scheduled commands. Regenerate the schedule with `python3 .coast-eng-standards/checks/nightly.py schedule --print launchd` on a Mac and replace the old job. Keep only one job.
 4. The default environment prefix is now `COAST_STANDARDS_`. Update custom environment settings, including `COAST_SCOPE` to `COAST_STANDARDS_SCOPE`. Chained pre-push hooks also receive `COAST_GATE=1` for compatibility. New checks and logs use `coast-eng-standards-gate` in Git’s metadata. Old local logs stay in place.
-5. If using Actions, replace the old workflow with the new template, retain your settings, match `RUNS_BRANCH` to `runs.branch` and register the new runner label. The installer avoids adding a duplicate workflow. Verify the scheduled check on the candidate commit before you rely on it to gate deployment.
+5. If using Actions, replace the old workflow with the new template, retain your settings, review `runs.branch` and register the new runner label. The installer avoids adding a duplicate workflow. Verify the scheduled check on the candidate commit before you rely on it to gate deployment.
 
 ## Installer flags
 
@@ -74,7 +74,7 @@ Everything is on by default. The defaults look like this:
   "own_checks": {"off": [], "seconds": 600},
   "deploy": {"command": "", "nightly": true, "time": "02:30", "ask_words": ["deploy", "release", "ship"], "test_commands": []},
   "versioning": {"scheme": "semver", "custom": ""},
-  "fixer": {"command": "claude -p --permission-mode auto", "attempts": 2},
+  "fixer": {"command": "", "attempts": 2},
   "notify": {"command": ""},
   "runs": {"branch": "coast-eng-standards-runs"},
   "xcode_cloud": {"issuer_id": "", "key_id": "", "key_file": ""},
@@ -125,7 +125,7 @@ An example with some changes:
 | `deploy.test_commands` | list of commands | `[]` | Deploy commands a session may run without being asked, for example `["firebase deploy --only functions"]`. A command matches when it has the same program and its arguments start with the listed ones. For a product that is not live, has no test server and cannot show new work on the builder's device until the server has it. The session runs it straight from its work, before the push checks. Empty the list when the product is live or a test server exists. See [Deploying for device testing](#deploying-for-device-testing). |
 | `versioning.scheme` | `semver`, `calver` or `custom` | `"semver"` | How an agent decides a release's version from what changed since the last one. `semver` is the convention in `rules/07-documentation-git-process.md`: 0.x for betas, 1.0 for the first public launch, minor for new functionality, patch for bug fixes only, major for something significant. `calver` builds the version from the release date. `custom` uses the text in `versioning.custom`. |
 | `versioning.custom` | text | `""` | Your own version scheme, in a sentence or two, for example `major.week.build, as in 1.26.2 for week 2 of 2026`. Required when `versioning.scheme` is `custom`, and an agent follows it instead of the default. With `calver` it may describe the form of the date. |
-| `fixer.command` | text | `"claude -p --permission-mode auto"` | The agent command a failing default branch, or a nightly deploy that failed, is handed to. The failures are appended as its last argument. Blank means no agent is started. |
+| `fixer.command` | text | `""` | The agent command a failing default branch, or a nightly deploy that failed, is handed to. The failures are appended as its last argument. Blank means no agent is started. Review the configured agent’s permissions and billing before enabling it. Upgrades keep an existing command. |
 | `fixer.attempts` | whole number, 0 or more | `2` | How many times the agent may try before the builder is told. A failed nightly deploy gets the same number of attempts, counted separately. |
 | `notify.command` | text | `""` | A command run with one line of text as its last argument when the default branch stays red or a nightly deploy did not happen. Blank means nobody is told. |
 | `runs.branch` | branch name | `"coast-eng-standards-runs"` | The branch the run records are kept on. See [Run records](#run-records). |
@@ -403,7 +403,7 @@ The following options can run the configured checks after a merge. Choosing `aft
 | Platform | Where | Cost |
 |---|---|---|
 | Web, React Native, Python, Android | A GitHub Actions self-hosted runner on a machine the builder owns, from `enforcement/ci/main-check.yml` | Free. GitHub does not bill self-hosted runner minutes. |
-| The same, when that machine is off | The same workflow's daily `fallback` job on a GitHub-hosted Linux runner | Minutes from the plan's included amount: $0.006 a minute for Linux, each job rounded up to a whole minute. With no payment method on the account, GitHub blocks usage when the included amount is used up, so no minute is paid. With a payment method, only the account's own budget stops paid minutes. The workflow's `CAP_MINUTES` (600 by default) is a second stop: the fallback reads GitHub's own job times for this workflow this month and does not start past it. It does not count other repositories. |
+| Any supported platform | A clean local checkout running `nightly.py check --runner local` | Uses your machine. No hosted minutes. |
 | iOS, macOS | Xcode Cloud, with `enforcement/ci/ci_post_clone.sh` as `ci_scripts/ci_post_clone.sh` | 25 compute hours a month come with Apple Developer Program membership. 100 hours a month cost US$49.99. Hours used are in App Store Connect, Users and Access, Xcode Cloud. |
 
 Xcode Cloud runs custom scripts and installs tools with Homebrew, and a script that exits with a nonzero code fails the build. `ci_post_clone.sh` runs the formatter, the linter, the rules scanner and the duplicate-code check there. The build and the tests are the Xcode Cloud workflow's own Build and Test actions.
@@ -413,7 +413,7 @@ Prices from GitHub's [Actions billing](https://docs.github.com/en/billing/concep
 ### When the default branch is red
 
 1. `nightly.py check` records the failure.
-2. `nightly.py fix` hands the failures to the agent in `fixer.command`, up to `fixer.attempts` times. The agent fixes the cause and lands it on the default branch: a push, or a pull request it merges itself when the branch is protected. A fix that does not reach the remote counts as a failed attempt.
+2. Only with a configured command, `nightly.py fix` hands the failures to the agent in `fixer.command`, up to `fixer.attempts` times. The agent fixes the cause and lands it on the default branch: a push, or a pull request it merges itself when the branch is protected. A fix that does not reach the remote counts as a failed attempt.
 3. Each attempt is checked again, running only what failed and the tests related to what changed.
 4. If the branch is still red after the last attempt, `notify.command` gets one line.
 

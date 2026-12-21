@@ -636,7 +636,7 @@ xcode_cloud.py record [--no-push]   this repository's finished Xcode Cloud build
 
 | Template | Installed as | What it does |
 |---|---|---|
-| `ci/main-check.yml` | `.github/workflows/coast-eng-standards-main-check.yml` (web, React Native, Android, Python) | `check`: on every push to the default branch, on a self-hosted runner labelled `coast-eng-standards`, runs `nightly.py check --runner self-hosted`, then `nightly.py fix` on failure. `fallback`: once a day on `ubuntu-latest`, when the default branch's newest commit has no run record and the month's GitHub-hosted minutes on record are under `CAP_MINUTES` (600), cancels the queued `check` runs and runs `nightly.py check --runner github-hosted`. |
+| `ci/main-check.yml` | `.github/workflows/coast-eng-standards-main-check.yml` (web, React Native, Android, Python) | Check the default branch on a self-hosted runner. No hosted fallback or model call. |
 | `ci/ci_post_clone.sh` | `ci_scripts/ci_post_clone.sh` (iOS, macOS) | Installs SwiftLint, swift-format and jscpd when missing, then runs `pre-push --seat lint,format,rules-scan,jscpd` over the whole tree. Xcode Cloud's own Build and Test actions do the rest. |
 | `ci/nightly.launchd.plist.example` | Not installed | The launchd agent `nightly.py schedule --print launchd` fills in, with its placeholders. |
 

@@ -4,15 +4,19 @@
 
 **Will this slow down my commits?**
 
-No. A commit only scans the lines you added, which takes seconds. The build and tests run at push, and only for what the push changed. A push of documents runs no build or tests. To take the build and tests out of the push, run them after the merge instead: see [Where the checks run](where-the-checks-run.md).
+Commits scan the staged diff and check changed code. An unchanged pass may be reused. Type checking can load a whole project. Measure the actual time and select your [local verification setup](where-the-checks-run.md).
+
+**Do I need GitHub Actions or a model account?**
+
+No. Checks can run on your computer. The optional GitHub Actions template for web and other non-Apple projects uses your own runner. A new installation leaves the automatic fixer off.
 
 **Does my code leave my machine?**
 
-Not by default. Every check runs locally, nothing is uploaded and no AI model is called. If you choose to run the checks after the merge, they run in the CI you set up (a self-hosted runner, GitHub Actions or Xcode Cloud). The fixer that repairs a red default branch is an AI agent you name in `fixer.command`.
+The local scanner reads files on disk. Git pushes send commits to your remote, and the wider runner can send run records to the configured Git branch. Release checks, repository protection queries, third-party tools and any model you choose may use the network. Review those settings for confidential projects.
 
 **Will it rewrite my code?**
 
-No. It only refuses. Formatting is checked, not applied.
+Checks report failures. The installer updates governed files. Automatic remediation can change code only when configured. Check `fixer.command` on existing installations.
 
 **Will it replace my linter config?**
 
