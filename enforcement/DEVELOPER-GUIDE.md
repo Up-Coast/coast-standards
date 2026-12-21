@@ -463,7 +463,7 @@ First, `scope.py` decides the scope from the pushed ranges and prints `gate: sco
 | `files` | Code changed. | `lint` and `format` on changed files; `build` and `tests` on the affected targets and their dependants; everything else whole. |
 | `all` | Governing or manifest files changed, a code file has no target, `--measure` was passed, or `COAST_SCOPE=all` is set. | Everything. |
 
-Affected targets come from `swift package describe`, Gradle `project(':x')` edges, npm workspaces (with `--findRelatedTests` / `vitest related` for jest or vitest), or Python imports. Xcode builds, `tsc`, `mypy`, `npm run build` and `detekt` always run whole.
+Affected targets come from `swift package describe`, Gradle `project(':x')` edges, npm workspaces (with `--findRelatedTests` / `vitest related` for jest or vitest), or Python imports. If Swift is missing, the rules scan still runs. Build and test steps still require their tools and run without target filtering. Xcode builds, `tsc`, `mypy`, `npm run build` and `detekt` always run whole.
 
 Then the checks run in this order, and any failure stops the push:
 
