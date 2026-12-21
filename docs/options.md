@@ -425,7 +425,8 @@ Prices from GitHub's [Actions billing](https://docs.github.com/en/billing/concep
 
 `full_check.py run` runs the whole set once per set of commits. After it:
 
-- A commit that passed is not checked again.
+- The first verification after upgrading from a release before 4.4.1 runs the configured checks in full. Older timing records remain available. They cannot establish that the checkout was clean throughout verification.
+- A commit that passed under the revised checks can reuse that result. A refused check or a command reporting no completed checks cannot supply a pass.
 - After a red run, each check that failed runs again on the whole project, because checking only the files changed since cannot prove it fixed. Failed jest or vitest tests are the exception: only those test files run again, with the tests the changes since reach. Tests of other runners record no file names, so they run whole.
 - The checks that passed run only on the files changed since, and not at all when the commit is the same.
 - A session that starts a whole test run or a whole type check on commits that already had one is refused by the `full-run-once` session hook. The refusal names the command that runs only the failed and related tests.
@@ -434,12 +435,14 @@ Prices from GitHub's [Actions billing](https://docs.github.com/en/billing/concep
 
 `nightly.py deploy` runs once a night at `deploy.time` on the machine that holds the project:
 
-1. Pull the default branch.
-2. Run the whole set of checks, once.
-3. If anything fails, hand it to the fixer, as in [When the default branch is red](#when-the-default-branch-is-red).
-4. When everything passes, run `deploy.command`.
-5. If the deploy command fails, hand the failure to the fixer with the end of the command's output. The agent finds the cause and fixes it, in the project or in what the deploy depends on. Then the run starts again from step 1, so a fix that changed the default branch is checked before it is deployed. This happens up to `fixer.attempts` times.
+1. Use a clean checkout of the default branch. Pull it and confirm the local commit matches the fetched revision. A local commit ahead of the remote stops the run.
+2. Verify the commit. Changes to tracked files, new non-ignored files or a change of commit during the checks invalidate the run.
+3. After a failure, use the fixer only if the owner configured one, as in [When the default branch is red](#when-the-default-branch-is-red). A failed pull or a refusal to verify stops the attempt.
+4. Recheck the branch, working tree and commit immediately before running `deploy.command`. With a remote, confirm that it still points at the verified commit. If the branch advanced, check the new revision on the next run.
+5. If the deploy command fails and a fixer is configured, hand it the failure and the end of the command's output. The agent finds the cause and fixes it, in the project or in what the deploy depends on. Then the run starts again from step 1, so a fix that changed the default branch is checked before it is deployed. This happens up to `fixer.attempts` times.
 6. When it cannot reach green, or the deploy still fails after the fixer's attempts, do not deploy, and send one line to `notify.command`.
+
+Use one isolated checkout per runner. Keep ignored build output separate from product inputs. Deploy an immutable artifact from the checked revision. A shell command that fetches a different revision or builds from a shared directory can defeat the comparison. Keep release credentials and [independent contract verification](module-contracts.md) outside the candidate’s control.
 
 Print a schedule for it with `nightly.py schedule --print launchd`, `cron` or `systemd`. Switch the nightly deploy off with `"nightly": false` under `deploy`.
 
@@ -476,6 +479,7 @@ python3 .coast-eng-standards/checks/runs.py report --last 10
 | `failed`, `failed_tests` | The checks and the test files that failed |
 | `seconds` | Seconds per check |
 | `runner`, `date` | Where and when it ran |
+| `checkout_verified` | The runner checked that the source tree stayed on the same clean commit at verification boundaries. Check `failed` for the outcome. Older runs and deployment-only records lack this field. |
 | `deployed`, `fix_attempts` | Whether the nightly run deployed, and how many fixes it took |
 
 The finish-time check keeps its own log in `<git common dir>/coast-eng-standards-gate/own-checks.jsonl`, one line per run, shared by every worktree of the repository.

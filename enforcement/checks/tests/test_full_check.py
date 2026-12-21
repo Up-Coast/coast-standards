@@ -37,6 +37,13 @@ class RunTest(unittest.TestCase):
         self.assertEqual(record["seconds"], {"build": 3, "tests": 5}, "a skipped seat has no time")
         self.assertIsNone(record["since"])
 
+    def test_legacy_green_history_is_kept_but_cannot_skip_verification(self):
+        full_check.runs.record(self.repo.path, {"kind": "main-check", "sha": self.repo.head(),
+                                               "seconds": {"tests": 3}, "failed": []})
+        self.assertEqual(self.run_check(STUB_STATE="red")[0], 1)
+        self.assertEqual([call["args"] for call in self.repo.battery_calls()], [["--full"]])
+        self.assertEqual([row["failed"] for row in self.repo.branch_records()], [[], ["tests"]])
+
     def test_the_same_commit_again_passes_without_running_or_recording(self):
         self.run_check()
         status, out, _ = self.run_check()

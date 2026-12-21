@@ -576,7 +576,8 @@ full_check.py may-run tests|types
 full_check.py status
 ```
 
-- `run` refuses a tree with changed tracked files. It finds the newest run record whose commit is HEAD or an ancestor of it:
+- `run` requires a clean checkout, including non-ignored new files. It rechecks the commit and tree after each invocation. The command must report a completed check. `checkout_verified` marks the new records. Only marked records with results are eligible for reuse. Older records remain available for historical reporting.
+- A result of `(1, None)` means verification could not complete. Only `(0, None)` indicates a cached pass. The runner selects the newest eligible record whose commit is HEAD or an ancestor of it.
 
 | Newest record | What runs |
 |---|---|
@@ -603,7 +604,7 @@ nightly.py red
 |---|---|
 | `check` | `full_check.py run --kind main-check`. Exits 1 when red. |
 | `fix` | Needs a clean checkout on the default branch. Pulls, then hands the newest red record for HEAD to `fixer.command`, with the failure lines and the fixing rules as its last argument. Checks again after each attempt, up to `fixer.attempts`. Sends `notify.command` one line when it stays red. |
-| `deploy` | Stops when `deploy.nightly` is false. Needs a clean checkout on the default branch. Pulls; stops when a deployed record already covers HEAD. Runs the whole set once, fixes when red, then runs `deploy.command` through `sh -c`, with its output in `<git dir>/coast-eng-standards-gate/last-deploy.log`. When the command fails, hands `fixer.command` the command, its exit status, the last lines of that log and the deploy fixing rules, then starts the run again, up to `fixer.attempts` times. Every way it does not deploy sends `notify.command` one line. |
+| `deploy` | Stops when `deploy.nightly` is false. Needs a clean checkout on the default branch. Pulls; stops when a deployed record already covers HEAD. Runs the whole set once, optionally fixes a failure, verifies the clean default branch still points at the checked commit locally and on the remote when configured, then runs `deploy.command` through `sh -c`, with its output in `<git dir>/coast-eng-standards-gate/last-deploy.log`. When the command fails, hands `fixer.command` the command, its exit status, the last lines of that log and the deploy fixing rules, then starts the run again, up to `fixer.attempts` times. Every way it does not deploy sends `notify.command` one line. |
 | `schedule --print` | Prints a launchd agent, a crontab line or systemd units that run `nightly.py deploy` at `deploy.time`. It installs nothing. |
 | `red` | One line when the newest record for the remote's default branch is red; nothing when green. The `rules-at-start` hook prints it. |
 

@@ -166,6 +166,8 @@ Every session that starts while the default branch is red on record opens with a
 
 ### Why didn't tonight's deploy happen?
 
+Use a dedicated checkout. Check for new files with `git status --short` and move generated output outside the source tree. The runner checks the commit and working tree before and after verification and again before deployment. It checks the remote default branch before deploying. A failed check, missing results or a refused attempt must never be treated as success. The first verification after an upgrade from a release before 4.4.1 runs the full configured suite once.
+
 Read the nightly log, `.git/coast-eng-standards-gate/nightly.log` in the nightly clone. The `notify.command` line, when one was sent, says the reason.
 
 | Reason | What you see |
@@ -173,7 +175,8 @@ Read the nightly log, `.git/coast-eng-standards-gate/nightly.log` in the nightly
 | The computer was off, or the schedule is not loaded | No line in the log for that night, and no message |
 | `deploy.nightly` is `false` | `the nightly deploy is switched off (deploy.nightly)` |
 | Nothing merged since the last deploy | `nothing new since the last deploy` |
-| The clone is on a work branch, or has changed tracked files | `not deployed tonight: the checkout is on …` or `tracked files have changes` |
+| The local commit is ahead, or the remote changed during checks | `the checkout does not match the remote's default branch` or `cannot confirm the verified commit at the remote default branch` |
+| The clone is on a work branch, has changed tracked files or has non-ignored untracked files | `not deployed tonight: the checkout is on …` or `tracked files have changes` |
 | `git pull --ff-only` failed | `not deployed tonight: git pull --ff-only failed (…)` |
 | The checks could not run | `not deployed tonight: the checks could not run` |
 | Still red after the fixer's attempts | `not deployed tonight: main is red after N fix attempt(s): …` |

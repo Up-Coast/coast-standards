@@ -8,6 +8,7 @@ Run from the repo root:  python3 tools/run_tests.py test_nightly
 
 import json
 import os
+from pathlib import Path
 import unittest
 
 from team_repo import TeamRepo
@@ -51,6 +52,79 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(repo.lines("deploy"), [])
         self.assertIn("after 0 fix attempt", repo.lines("notify")[0])
         self.assertEqual(repo.branch_records()[-1]["failed"], ["tests"])
+
+    def test_a_fixer_leaving_dirty_files_cannot_turn_a_refused_check_green(self):
+        repo = self.make()
+        repo.set_state("red")
+        Path(repo.scripts["fixer"]).write_text('open("battery-state", "w").write("green")', encoding="utf-8")
+        status, _, _ = repo.run("nightly", "deploy")
+        self.assertEqual(status, 1)
+        self.assertEqual(repo.lines("deploy"), [])
+        self.assertEqual(len(repo.battery_calls()), 1)
+        self.assertTrue(repo.branch_records()[-1]["failed"])
+
+    def test_only_the_remote_default_branch_may_deploy(self):
+        repo = self.make()
+        repo.write("src/b.ts", "local only")
+        repo.commit("not pushed")
+        status, _, _ = repo.run("nightly", "deploy")
+        self.assertEqual(status, 1)
+        self.assertEqual(repo.lines("deploy"), [])
+        self.assertEqual(repo.battery_calls(), [])
+
+    def test_mutations_during_a_check_cannot_authorize_a_release(self):
+        for change in ['open("src/a.ts", "w").write("dirty")',
+                       'open("src/b.ts", "w").write("untracked")',
+                       'import subprocess; subprocess.run(["git", "commit", "--allow-empty", "-qm", "moved"], check=True)']:
+            with self.subTest(change=change):
+                repo = self.make()
+                with open(repo.scripts["battery"], "a", encoding="utf-8") as handle:
+                    handle.write(change + "\n")
+                status, _, _ = repo.run("nightly", "deploy")
+                self.assertEqual(status, 1)
+                self.assertEqual(repo.lines("deploy"), [])
+                self.assertEqual(repo.branch_records(), [])
+
+    def test_moving_off_the_branch_after_the_check_stops_deployment(self):
+        repo = self.make()
+        with open(repo.scripts["battery"], "a", encoding="utf-8") as handle:
+            handle.write('import subprocess; subprocess.run(["git", "switch", "-qc", "other"], check=True)\n')
+        status, _, _ = repo.run("nightly", "deploy")
+        self.assertEqual(status, 1)
+        self.assertEqual(repo.lines("deploy"), [])
+
+    def test_remote_advancing_during_the_check_requires_the_new_revision(self):
+        repo = self.make()
+        with open(repo.scripts["battery"], "a", encoding="utf-8") as handle:
+            handle.write("""
+import subprocess
+tip = subprocess.check_output(["git", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "new"], text=True).strip()
+subprocess.run(["git", "push", "-q", "origin", tip + ":refs/heads/main"], check=True)
+""")
+        status, out, err = repo.run("nightly", "deploy")
+        self.assertEqual(status, 1, out + err)
+        self.assertEqual(repo.lines("deploy"), [])
+        self.assertIn("cannot confirm the verified commit", repo.lines("notify")[0])
+
+    def test_refusal_on_recheck_after_a_committed_fix_cannot_authorize_release(self):
+        repo = self.make()
+        repo.set_state("red")
+        with open(repo.scripts["battery"], "a", encoding="utf-8") as handle:
+            # The red invocation exits in the stub. Only the recheck reaches this line.
+            handle.write('open("src/a.ts", "w").write("changed on recheck")\n')
+        status, _, _ = repo.run("nightly", "deploy")
+        self.assertEqual(status, 1)
+        self.assertEqual(len(repo.battery_calls()), 2)
+        self.assertEqual(repo.lines("deploy"), [])
+        self.assertFalse(any(not row["failed"] for row in repo.branch_records()))
+
+    def test_a_successful_exit_without_a_verification_result_cannot_deploy(self):
+        repo = self.make(fixer={"command": ""})
+        Path(repo.scripts["battery"]).write_text('print("nothing ran")', encoding="utf-8")
+        status, _, _ = repo.run("nightly", "deploy")
+        self.assertEqual(status, 1)
+        self.assertEqual(repo.lines("deploy"), [])
+        self.assertTrue(repo.branch_records()[-1]["failed"])
 
     def test_red_runs_the_fixer_then_deploys(self):
         repo = self.make()
