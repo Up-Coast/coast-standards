@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.4.1 — 2026-12-21
+
+Prevent deployment when verification was refused, empty or performed on a different checkout.
+
+### Fixed
+
+- **Keep a refused check from authorizing deployment.** The local runner now rejects uncommitted changes, a moved checkout, an unpushed default branch and verification without results. A previous fixer could mistake a refused check for a cached pass. The first verification after upgrading runs afresh and keeps the old timing history. Use a dedicated clean checkout and keep generated output out of the source tree.
+
 ## 4.4.0 — 2026-12-21
 
 Generate a private module and function reference and document project workflows.

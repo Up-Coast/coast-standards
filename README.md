@@ -199,7 +199,7 @@ The same file also sets:
 - `ratchet_days`: how far out a new baseline's deadline is (default 90).
 - `full_checks.where`: run the whole set of checks inside the push (`push`, the default) or after the merge on another machine (`after-merge`).
 - `own_checks`: the pieces and time limit of the check that runs when an AI agent ends its turn.
-- `deploy`, `fixer`, `notify`: the nightly deploy, the agent that fixes a red default branch, and who is told.
+- `deploy`, `fixer`, `notify`: the [nightly deploy](docs/options.md#the-nightly-deploy), optional fixer and notifications. Use a dedicated clean checkout. The first check after upgrading from a version before 4.4.1 runs in full.
 
 Details for each are in [Options](docs/options.md#settings-file).
 

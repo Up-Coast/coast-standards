@@ -78,15 +78,13 @@ def notify(table, line):
         print(f"nightly: the notify command did not run ({error})", file=sys.stderr)
 
 
-def not_ready(root, remote):
+def not_ready(root, remote, expected=None):
     """Why the checkout cannot be checked or deployed, or None: it must be on the default branch and clean."""
     branch = runs.default_branch(root, remote)
     current = runs.git_out(root, "symbolic-ref", "-q", "--short", "HEAD")
     if current != branch:
         return f"the checkout is on {current or 'a detached HEAD'}, not {branch}"
-    if full_check.tracked_changes(root):
-        return "tracked files have changes"
-    return None
+    return full_check.checkout_problem(root, expected)
 
 
 def pull(root, remote):
@@ -94,7 +92,23 @@ def pull(root, remote):
     if not remote:
         return None
     status, _, err = runs.git(root, "pull", "--ff-only", "--quiet", remote, runs.default_branch(root, remote), timeout=180)
-    return None if status == 0 else f"git pull --ff-only failed ({err.strip().splitlines()[-1] if err.strip() else 'no reason given'})"
+    if status:
+        return f"git pull --ff-only failed ({err.strip().splitlines()[-1] if err.strip() else 'no reason given'})"
+    # A fast-forward pull also succeeds when the local branch is ahead of the remote.
+    fetched = runs.git_out(root, "rev-parse", "--verify", "FETCH_HEAD")
+    if not fetched or runs.head_sha(root) != fetched:
+        return "the checkout does not match the remote's default branch"
+    return None
+
+
+def release_problem(root, remote, expected):
+    """Recheck the candidate immediately before invoking the release command."""
+    if remote:
+        ref = "refs/heads/" + runs.default_branch(root, remote)
+        status, out, _ = runs.git(root, "ls-remote", "--exit-code", remote, ref, timeout=30)
+        if status or out.split() != [expected, ref]:
+            return "cannot confirm the verified commit at the remote default branch"
+    return not_ready(root, remote, expected or "")
 
 
 def newest_for(all_records, sha, kinds=CHECKED_KINDS):
@@ -152,20 +166,20 @@ def fix_loop(root, table, red, runner):
         attempts += 1
         print(f"nightly: fix attempt {attempts} of {limit}: {command}")
         full_check.stream(root, shlex.split(command) + [fix_prompt(last, root)], FIX_LOG)
-        reason = pull(root, remote)
+        reason = not_ready(root, remote) or pull(root, remote)
         if reason:
-            print(f"nightly: {reason}")
-        tip = runs.git_out(root, "rev-parse", "--verify", "-q",
-                           f"refs/remotes/{remote}/{runs.default_branch(root, remote)}") if remote else None
-        if tip and tip != runs.head_sha(root):
-            # A commit the remote refused is not the default branch: never record it as checked.
-            print("nightly: the fixer's commit is not on the remote's default branch; this attempt counts as red")
-            last = pending = dict(last, fix_attempts=attempts, note="the fix did not reach the remote")
-            continue
-        _, checked = full_check.run(root, kind=last.get("kind") or "main-check", runner=runner, record=False,
-                                    extra={"fix_attempts": attempts})
-        if checked is None:   # the commit had passed already on another record
-            checked = dict(last, failed=[], fix_attempts=attempts, note="passed on another record")
+            print(f"nightly: the fixer's commit is not on the remote's default branch or cannot be checked ({reason})")
+            last = pending = dict(last, fix_attempts=attempts, note=reason)
+            break
+        candidate = runs.head_sha(root)
+        status, checked = full_check.run(root, kind=last.get("kind") or "main-check", runner=runner, record=False,
+                                         extra={"fix_attempts": attempts})
+        if checked is None:
+            if status != 0:
+                last = pending = dict(last, fix_attempts=attempts, note="verification could not run")
+                break
+            checked = {"kind": last.get("kind") or "main-check", "sha": candidate, "runner": runner or "local",
+                       "failed": [], "fix_attempts": attempts, "note": "passed on another record"}
         last = pending = checked
     return last, pending, attempts
 
@@ -190,6 +204,7 @@ def fix(root, runner):
     if reason:
         print(f"nightly: cannot fix: {reason}")
         return 1
+    table = runs.load_config(root)
     head = runs.head_sha(root)
     red = newest_for(runs.records(root, fetch=True, table=table), head)
     if red is None or runs.passed(red):
@@ -220,6 +235,10 @@ def deploy(root, runner, deploy_fixes=0):
     if reason:
         notify(table, f"{project}: not deployed tonight: {reason}")
         return 1
+    table = runs.load_config(root)
+    if not (table.get("deploy") or {}).get("nightly", True):
+        print("nightly: the nightly deploy was switched off in the pulled revision")
+        return 0
     head = runs.head_sha(root)
     deployed = next((record for record in runs.records(root, fetch=True, table=table) if record.get("deployed") is True), None)
     if deployed and (deployed.get("sha") == head or runs.is_ancestor(root, head, deployed["sha"])):
@@ -240,22 +259,33 @@ def deploy(root, runner, deploy_fixes=0):
         notify(table, f"{project}: not deployed tonight: main is red after {attempts} fix attempt(s): "
                       f"{', '.join(checked.get('failed') or [])}")
         return 1
+    table = runs.load_config(root)
+    settings = table.get("deploy") or {}
+    if not settings.get("nightly", True):
+        record_pending(root, pending, deployed=False, note="deploy.nightly switched off")
+        return 0
     command = (settings.get("command") or "").strip()
     if not command:
         record_pending(root, pending, deployed=False, note="deploy.command is blank")
         notify(table, f"{project}: not deployed tonight: deploy.command is blank")
         return 0
-    print(f"nightly: deploying {full_check.short(runs.head_sha(root))}: {command}")
+    verified = checked.get("sha")
+    reason = release_problem(root, remote, verified)
+    if reason:
+        record_pending(root, pending, deployed=False, note=reason)
+        notify(table, f"{project}: not deployed tonight: {reason}")
+        return 1
+    print(f"nightly: deploying {full_check.short(verified)}: {command}")
     status, _ = full_check.stream(root, ["sh", "-c", command], DEPLOY_LOG)
     fixer = table.get("fixer") or {}
     agent, limit = (fixer.get("command") or "").strip(), int(fixer.get("attempts", 2))
     if status != 0 and agent and deploy_fixes < limit:
-        record_pending(root, pending, sha=runs.head_sha(root), deployed=False,
+        record_pending(root, pending, sha=verified, deployed=False,
                        note=f"the deploy command exited {status}; handed to the agent")
         print(f"nightly: deploy fix attempt {deploy_fixes + 1} of {limit}: {agent}")
         full_check.stream(root, shlex.split(agent) + [deploy_fix_prompt(root, command, status)], FIX_LOG)
         return deploy(root, runner, deploy_fixes + 1)
-    record_pending(root, pending, sha=runs.head_sha(root), deployed=status == 0,
+    record_pending(root, pending, sha=verified, deployed=status == 0,
                    note="" if status == 0 else f"the deploy command exited {status}")
     if status != 0:
         notify(table, f"{project}: not deployed tonight: the deploy command exited {status} after {deploy_fixes} "

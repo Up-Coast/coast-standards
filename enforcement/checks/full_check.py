@@ -71,10 +71,16 @@ def describe(record):
     return f"{short(record.get('sha'))} {verdict} ({record.get('date', '?')}, {record.get('runner', '?')})"
 
 
-def tracked_changes(root):
-    """True when tracked files differ from HEAD (untracked files do not count)."""
-    status, out, _ = runs.git(root, "status", "--porcelain", "--untracked-files=no")
-    return status != 0 or bool(out.strip())
+def checkout_problem(root, expected=None):
+    """Reject a different commit or any source outside it, including non-ignored new files."""
+    status, out, _ = runs.git(root, "status", "--porcelain", "--untracked-files=normal")
+    if status:
+        return "could not check the working tree"
+    if out.strip():
+        return "tracked files have changes or untracked files are present"
+    if expected is not None and (not expected or runs.head_sha(root) != expected):
+        return "the checked commit changed or could not be read"
+    return None
 
 
 def excused(root, layout, seat):
@@ -213,18 +219,25 @@ def battery_calls(root, prior, head):
     return calls
 
 
+def verified_prior(root, records, head):
+    """Older runs may have credited an unchecked tree. Keep the history without reusing its verdict."""
+    return runs.covering(root, (entry for entry in records if entry.get("checkout_verified") is True
+                                and isinstance(entry.get("failed"), list)
+                                and (entry["failed"] or entry.get("seconds"))), head)
+
+
 def run(root, kind="local", runner=None, record=True, extra=None):
     """The whole battery under the rule. Returns ``(status, record)``: status 0 green, 1 red;
     the record is None when nothing ran (HEAD had passed already or the tree is not clean).
     ``extra`` fields go into the record; with ``record`` False the caller records it."""
     layout = layout_table.load(root)
-    if tracked_changes(root):
-        print("FAIL full-check HEAD:0:dirty: tracked files have changes — the whole battery judges a commit; "
-              "commit or set the changes aside first", file=sys.stderr)
-        return 1, None
     head = runs.head_sha(root)
+    problem = checkout_problem(root, head or "")
+    if problem:
+        print(f"FAIL full-check HEAD:0:dirty: {problem}", file=sys.stderr)
+        return 1, None
     table = runs.load_config(root)
-    prior = runs.covering(root, runs.records(root, fetch=True, table=table), head)
+    prior = verified_prior(root, runs.records(root, fetch=True, table=table), head)
     since, retry = None, False
     if prior and prior.get("sha") == head and runs.passed(prior):
         print(f"full-check: {short(head)} already passed ({prior.get('date', '?')}, {prior.get('runner', '?')})")
@@ -235,15 +248,23 @@ def run(root, kind="local", runner=None, record=True, extra=None):
               f"running what changed since it and what failed there")
     else:
         print(f"full-check: {short(head)} — no run on record for this commit or its ancestors; the whole battery runs")
-    status, lines = 0, []
+    lines, incomplete = [], False
     for index, args in enumerate(battery_calls(root, prior, head)):
         call_status, call_lines = run_battery(root, layout, args, append=index > 0)
-        status = status or call_status
+        measured, errors, _ = parse_battery(call_lines)
+        if not errors and (call_status or not measured):
+            incomplete = True
+            if not call_status:
+                print("FAIL full-check HEAD:0:empty: the command reported no completed checks", file=sys.stderr)
         lines += call_lines
+        problem = checkout_problem(root, head)
+        if problem:
+            print(f"FAIL full-check HEAD:0:dirty: {problem} during verification", file=sys.stderr)
+            return 1, None
     seconds, failed, failed_tests = parse_battery(lines)
-    if status != 0 and not failed:
-        failed = ["battery"]   # it refused without naming a seat: still red
-    result = {"kind": kind, "sha": head, "since": since, "runner": runner or "local",
+    if incomplete and "battery" not in failed:
+        failed.append("battery")   # Retry in full even if a different invocation named a failure.
+    result = {"kind": kind, "sha": head, "checkout_verified": True, "since": since, "runner": runner or "local",
               "first_try": not failed and not retry, "failed": failed, "seconds": seconds,
               "failed_tests": failed_tests, "deployed": None,
               # Fix attempts belong to one commit: a new commit from the builder gets a fresh set.
@@ -386,9 +407,9 @@ def mark(root, kind, sha):
 
 def status_lines(root):
     head = runs.head_sha(root)
-    record = runs.covering(root, runs.records(root), head)
+    record = verified_prior(root, runs.records(root), head)
     if not record:
-        return [f"full-check: no run on record for {short(head)} or its ancestors.",
+        return [f"full-check: no verified run on record for {short(head)} or its ancestors.",
                 "full-check: the next run of the whole battery runs every seat."]
     distance = runs.git_out(root, "rev-list", "--count", f"{record['sha']}..{head}") or "?"
     where = "this commit" if record["sha"] == head else f"{distance} commit(s) before HEAD"
