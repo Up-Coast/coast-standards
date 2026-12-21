@@ -14,6 +14,8 @@ Read every matching guide in `{{RULES_DIR}}/` before planning the change. Rechec
 
 {{TASK_INDEX}}
 
+Document each module and named function as you work. Follow the [project documentation guide]({{STANDARDS_URL}}/docs/project-documentation.md). Refresh the local reference with `python3 "{{CHECKS_DIR}}/project_docs.py" --write` after source edits. Verify user instructions in the product.
+
 ### Enforcement
 
 This project's checkable rules are in `{{RULES_DOCUMENT}}`. Reviews judge every change against exactly that file.

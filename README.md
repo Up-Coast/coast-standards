@@ -98,6 +98,10 @@ To have an AI agent do the install, give it the skill in [`skills/adopt-coast-st
 
 Every task starts with two documents. The [priority rules](rules/00-priority-rules.md) set the order of decisions. The project's `docs/domain-rules.md` gives the rules for its platform. The installer puts both in the project and lists the other numbered guides by task in `CLAUDE.md`. Read all the guides that apply. An agent can use these files offline in a fresh checkout.
 
+### Project documentation
+
+The installer generates a local [module and function reference](docs/project-documentation.md) in Markdown and JSON. Run `python3 .coast-eng-standards/checks/project_docs.py --write` after editing sources. A successful full verification also refreshes the files. Review them before sharing. Use the module guide and the working product to write user instructions.
+
 ### What the installer adds
 
 | Where | What |
@@ -220,7 +224,7 @@ The same file can also excuse one scanner rule on one file. See [Options](docs/o
 
 ### Who may change these files
 
-`.coast-eng-standards/config.json`, `.coast-eng-standards/rules-exceptions.json` and the installed checks define what is enforced. AI agents are refused when they try to edit them. A switch or an exception is always a person's decision.
+`.coast-eng-standards/config.json`, `.coast-eng-standards/rules-exceptions.json` and the installed checks define what is enforced. A switch or an exception is always a person’s decision. Claude Code session hooks can refuse edits. Protect these files independently if you use [Codex or other editors](docs/ai-agents.md).
 
 When a newer instruction from a project's builder conflicts with a rule here, the newer instruction wins. Update the rules in the same session so they do not stay out of date.
 

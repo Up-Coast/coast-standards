@@ -7,6 +7,10 @@ description: House style for guides, the documentation that tells a reader what 
 
 A guide tells someone who has to use or look after a thing what it is, how it works, how to use it and how to change it. It is short, plain and exact. Someone should be able to read it once, then do the thing.
 
+## Verify the task
+
+Use the module guide to identify the intended role, starting point and likely failure cases. Walk the task in the product. Confirm the visible labels, success state and recovery before writing. Omit private identifiers, internal APIs and unverified options. Keep the generated developer reference internal.
+
 ## Plain writing: read this first
 
 Every sentence has a job: it gives a fact the reader will use, sets context they need, or moves them to the next step. A sentence that is there because documents like this usually have one has no job. Cut every sentence the reader would not miss. Keep the meaning and add nothing.

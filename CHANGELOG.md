@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.4.0 — 2026-12-21
+
+Generate a private module and function reference and document project workflows.
+
+### Added
+
+- **Generate a private project reference.** Installation and successful full verification refresh Markdown and JSON in Git metadata. The project documentation guide explains how to describe modules and functions, check coverage and verify user journeys. The generator also runs directly from any editor.
+
 ## 4.3.0 — 2026-12-21
 
 Make the local verification and release path independent of hosted runners and model accounts.

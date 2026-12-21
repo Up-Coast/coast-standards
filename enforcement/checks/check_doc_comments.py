@@ -1021,13 +1021,17 @@ def joined_decorator(lines, start):
     return text, nxt
 
 
-def ts_declarations(source):
+TS_LOCAL = re.compile(r"^\s*(?:declare\s+)?(?:abstract\s+)?(class|function\*?|async function\*?|const|let|var)\s+([A-Za-z_$][\w$]*)")
+TS_CALLABLE = re.compile(r"=\s*(?:async\s+)?(?:function\b|(?:<[^>]+>\s*)?(?:\([^;]*?\)|[\w$]+)\s*(?::[^;=]+)?=>)")
+
+
+def ts_declarations(source, include_internal=False):
     """Exported top-level declarations and the non-private members of exported classes
     and interfaces. A doc is a ``/** */`` directly above: decorators and ``//`` comments
     may sit between, a blank line may not."""
     lines = sanitize_js(source).split("\n")
     out = []
-    pending = False
+    pending = ""
     depth = 0
     container = None
     container_depth = 0
@@ -1048,11 +1052,16 @@ def ts_declarations(source):
         trimmed = line.strip(" \t")
         next_index = index + 1
         if trimmed.startswith("/**"):
-            _, index = block_doc_comment(lines, index)
-            pending = True
+            doc, index = block_doc_comment(lines, index)
+            pending = "\n".join(doc)
+            # A single-line JSDoc can share its closing line with the declaration.
+            _, _, trailing = lines[index - 1].partition("*/")
+            if trailing.strip():
+                lines[index - 1] = trailing
+                index -= 1
             continue
         if not trimmed:
-            pending = False
+            pending = ""
             index += 1
             continue
         if trimmed == "//":
@@ -1065,23 +1074,35 @@ def ts_declarations(source):
             if not line:
                 index = next_index
                 continue
-        if container is not None and depth == container_depth and not TS_SKIP_MEMBER.match(line):
-            match = TS_MEMBER.match(line)
-            if match and match.group(1) not in ("import", "export", "return", "const", "let", "var", "new", "throw"):
-                member = Declaration("func" if "(" in line.split("=")[0] else "var", match.group(1), "doc" if pending else "",
-                                     True, index + 1)
+        if container is not None and depth == container_depth:
+            private = bool(TS_SKIP_MEMBER.match(line))
+            member_line = re.sub(r"^\s*(?:(?:private|protected)\s+|#)", "", line) if include_internal else line
+            match = TS_MEMBER.match(member_line) if include_internal or not private else None
+            if match and match.group(1) not in ("import", "export", "return", "const", "let", "var", "new", "throw",
+                                               "if", "while", "for", "case", "switch", "this", "super"):
+                callable_member = "(" in member_line.split("=")[0] or (include_internal and TS_CALLABLE.search(member_line))
+                member = Declaration("func" if callable_member else "var", match.group(1), pending, not private, index + 1)
                 container.members.append(member)
         match = TS_EXPORT.match(line) if depth == 0 else None
+        exported = bool(match)
+        if not match and include_internal:
+            match = TS_LOCAL.match(line)
         if match:
-            kind = match.group(1).replace("async ", "")
-            declaration = Declaration(kind, match.group(2), "doc" if pending else "", True, index + 1)
-            out.append(declaration)
-            if kind in ("class", "interface", "namespace") and "{" in line:
-                container = declaration
-                container_depth = depth + 1
+            kind = match.group(1).replace("async ", "").rstrip("*")
+            if include_internal and kind in ("const", "let", "var"):
+                if TS_CALLABLE.search(line):
+                    kind = "function"
+                elif not exported:
+                    kind = None
+            if kind:
+                declaration = Declaration(kind, match.group(2), pending, exported, index + 1)
+                out.append(declaration)
+                if kind in ("class", "interface", "namespace") and "{" in line:
+                    container = declaration
+                    container_depth = depth + 1
         elif depth == 0 and TS_EXPORT_ANON.match(line):
-            out.append(Declaration(TS_EXPORT_ANON.match(line).group(1), "default", "doc" if pending else "", True, index + 1))
-        pending = False
+            out.append(Declaration(TS_EXPORT_ANON.match(line).group(1), "default", pending, True, index + 1))
+        pending = ""
         count_braces(line)
         index = next_index
     return out
@@ -1156,7 +1177,8 @@ def collect_undocumented(declaration, path, out, language):
 
 
 LANGUAGES = {".swift": "swift", ".kt": "kotlin", ".java": "java", ".ts": "typescript", ".tsx": "typescript",
-             ".js": "typescript", ".jsx": "typescript", ".py": "python"}
+             ".js": "typescript", ".jsx": "typescript", ".py": "python",
+             ".mts": "typescript", ".cts": "typescript", ".cjs": "typescript", ".mjs": "typescript"}
 PLATFORM_LANGUAGES = {"ios": {"swift"}, "macos": {"swift"}, "android": {"kotlin", "java"},
                       "react-native": {"typescript"}, "web": {"typescript"}, "python": {"python"}}
 
@@ -1170,7 +1192,7 @@ def language_of(path):
     name = os.path.basename(path)
     for extension, language in LANGUAGES.items():
         if name.endswith(extension):
-            if language == "typescript" and (name.endswith(".d.ts") or any(part in name for part in (".test.", ".spec.", ".stories."))):
+            if language == "typescript" and (name.endswith((".d.ts", ".d.mts", ".d.cts")) or any(part in name for part in (".test.", ".spec.", ".stories."))):
                 return None
             return language
     return None

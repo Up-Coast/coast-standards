@@ -40,6 +40,9 @@ Read this when a task commits, pushes, reviews or writes docs.
 
 ## Documentation
 
+- **Update the sources of the project reference.** Keep module overviews and function documentation beside the code. Refresh the local reference with `project_docs.py --write` from the installed checks folder. Inspect `--check` and reconcile gaps with the public entries. A generated list alone cannot attest to behaviour. [check: process, review]
+- **Verify both audiences.** For developer documentation, run the example against the current revision and check the public contract. For a user guide, walk the actual task with the intended role, check the visible result and a recovery path, and omit confidential details. [check: review]
+
 - **Docs ship WITH the feature, not after.** When a behaviour, command, flag, setting, file location or message changes, update every doc describing it in the same change: README, guides, references, troubleshooting, diagrams, change log. [check: process, review]
 - **Documents follow the project's writing instructions.** Use `write-developer-documentation` and `write-a-guide` in `.claude/skills/`, unless the project replaced them. [check: review]
 - **Prefer diagrams over prose sprawl.** Diagram every significant new class or module. Update diagrams in place; fix your own unasked and say so. [check: process]
