@@ -4,6 +4,18 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 3.1.0 — 2026-12-21
+
+Web and React Native projects can inspect which files the module check covers and enforce public entry points on shared modules.
+
+### Added
+
+- **Inspect the web and React Native module inventory.** Run `python3 .coast/checks/import_matrix.py --platform web --inventory` to see each root, its public entries and files the check leaves unassigned. Use `react-native` for Expo.
+
+### Fixed
+
+- **Shared modules keep their public boundaries on web and React Native.** Replace deep imports with public entries. The check treats `persistence` modules and loose `strings` folders as shared by default.
+
 ## 3.0.1 — 2026-12-20
 
 The 3.0.0 notes now say that projects still below 2.9.0 install it through their old self-update.

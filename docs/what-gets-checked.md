@@ -1,6 +1,6 @@
 # What gets checked
 
-*Last updated: 2026-12-20*
+*Last updated: 2026-12-21*
 
 A summary of what the checks look for. The exact rules for your platform are in your project's `docs/domain-rules.md`. Each rule there names the check that enforces it.
 
@@ -15,7 +15,7 @@ A summary of what the checks look for. The exact rules for your platform are in 
 
 ## Modules
 
-The module check (`import-matrix`) reads every import between your project's modules:
+The module check (`import-matrix`) checks imports it can resolve between the modules it finds.
 
 - A module is used only through its front door: a folder's `index` or `server` file, a package's `exports`, a Python package itself. Importing a file inside another module is refused.
 - An implementation never imports another module's implementation where that module has an interface (a Swift `<Name>Interface` target, a Gradle `api` module). Only the app does.
@@ -26,6 +26,33 @@ The module check (`import-matrix`) reads every import between your project's mod
 It reads relative imports, `tsconfig` `paths` aliases such as `@/`, workspace package names, Swift packages, Xcode app projects, Gradle modules and Python packages. Module kinds come from conventions (folders under `modules/` or `features/`, workspace packages, Swift targets, Gradle module paths); `.coast/module-kinds.json` corrects them ([Options](options.md#other-project-files)).
 
 A project with no feature module is not judged. Every push prints an advisory (`no-modules`) instead, never a refusal. The reasons behind these rules, with every source: [Research: modular architecture](research/modular-architecture.md).
+
+### Check which files the module check sees
+
+On web or React Native, run this from the project root. Replace `web` with `react-native` for Expo.
+
+```bash
+python3 .coast/checks/import_matrix.py --platform web --inventory
+```
+
+Compare the JSON with your module map before relying on a passing check.
+
+| Field | What to check |
+|---|---|
+| `judged` | `false` means no feature module or interface was found. The module check is advisory only. |
+| `unassigned` | These source files have no owner in the scan. The check misses imports to and from them. |
+| `modules` | Each root lists its `kind` and `files`. The check cannot detect a cycle between two folders grouped under one root. |
+| `front_doors` | Other modules may import these entry files. An empty list means no entry was found. `null` means the root has no entry restriction. |
+
+Shared modules under `modules/` or `features/`, shared workspace packages and explicitly declared shared roots have public entry points. Other modules must use those entries. A shared module also cannot import a feature. The name `persistence` defaults to shared.
+
+The check groups loose source folders such as `src/lib`, `src/strings` and `src/components` as shared. Their files can be imported individually. If `src/lib` contains separate modules, a person can declare their roots in [module-kinds.json](options.md#declare-module-roots-on-web-and-react-native). Check the inventory again.
+
+The inventory reports file ownership only. It excludes tests, declarations ending in `.d.ts` and other files outside the scan. A computed import path can still escape detection. Run the import check separately.
+
+```bash
+python3 .coast/checks/import_matrix.py --platform web
+```
 
 ## Design consistency
 
