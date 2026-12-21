@@ -101,6 +101,22 @@ def overview(root, files):
     return None
 
 
+def product_source(path):
+    """Omit build output and tool configuration, including the installer’s ESLint seed."""
+    if not comments.is_product_source(path):
+        return False
+    parts = path.split("/")
+    if any(part in matrix.HEAVY_DIRECTORIES for part in parts[:-1]):
+        return False
+    if path.endswith(matrix.NODE_EXTENSIONS):
+        if parts[0] in ("coverage", "out"):
+            return False
+        if parts[-1].rsplit(".", 1)[0] in ("eslint.config", "prettier.config", "jest.config",
+                                          "vitest.config", "playwright.config"):
+            return False
+    return True
+
+
 def collect(platform):
     settings = layout.load()
     paths = set(git("ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0")) - {""}
@@ -110,7 +126,7 @@ def collect(platform):
     owners = {file: module for module in modules.values() for file in module.files}
     groups, missing, problems = {}, [], []
     for path in sorted(paths):
-        if path.startswith(ignores) or not comments.is_product_source(path):
+        if path.startswith(ignores) or not product_source(path):
             continue
         language = comments.language_of(path)
         if language not in comments.PLATFORM_LANGUAGES[platform]:

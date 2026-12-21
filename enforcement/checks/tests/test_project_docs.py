@@ -34,8 +34,12 @@ class ReferenceTest(unittest.TestCase):
         self.write(folder + "/index.ts", "/** Place an order. */\nexport function place() { return reserve(); }\n"
                    "const reserve = () => 1;\nclass Ledger {\n/** Read <private> state. */\nprivate read() {}\n}\n")
         self.write("tests/ignored.test.ts", "function ignoreMe() {}")
+        self.write("eslint.config.mjs", "export default [];")
+        self.write(".next/server/app/page.js", "function bundled() {}")
+        self.write("coverage/highlight.js", "function highlight() {}")
         self.write(".coast-eng-standards/checks/sample.ts", "function tool() {}")
         report = json.loads(self.run_docs("web", "--json", "--check", expected=1))
+        self.assertEqual(list(report["modules"]), [folder])
         module = report["modules"][folder]
         self.assertEqual(module["entries"], [folder + "/index.ts"])
         self.assertEqual(module["guide"]["summary"], "Reserve stock for a customer.")
