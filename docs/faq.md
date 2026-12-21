@@ -1,6 +1,6 @@
 # FAQ
 
-*Last updated: 2026-12-03*
+*Last updated: 2026-12-20*
 
 **Will this slow down my commits?**
 
@@ -52,7 +52,7 @@ Languages: Swift, Kotlin, Java, TypeScript, JavaScript, Python. Platforms: iOS, 
 
 **Which version do I have, and how do I upgrade?**
 
-Your installed release is in `.coast/standards-version`. A project upgrades itself at the start of every Claude Code session unless `auto_update` is off ([Automatic updates](options.md#automatic-updates)). To upgrade by hand, run the installer with `--release latest`, or with a version number. It keeps your edits and updates the file. See [Quickstart](quickstart.md#updating-later).
+Your installed release is in `.coast/standards-version`. A project upgrades itself at the start of every Claude Code session unless `auto_update` is off, but never across a major version ([Automatic updates](options.md#automatic-updates)). To upgrade by hand, run the installer with `--release latest`, or with a version number. It keeps your edits and updates the file. See [Quickstart](quickstart.md#updating-later).
 
 **Where do I report a wrong check?**
 

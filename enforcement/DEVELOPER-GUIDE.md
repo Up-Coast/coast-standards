@@ -1,6 +1,6 @@
 # Coast Standards Enforcement — Developer Guide
 
-*Last updated: 2026-12-03*
+*Last updated: 2026-12-20*
 
 The technical reference for developers who adopt or maintain the enforcement layer: the scanner, the hooks and the installer. The current release number is in the root `CHECKS-VERSION`. The design and build plan are in [README.md](README.md).
 
@@ -813,7 +813,7 @@ What holds this:
 - When `main` moves, CI tags the commit `v<version>` and publishes the release. This does not wait for CI's test run: the pre-push hook already ran the full suite. It fails if that tag already marks another commit.
 - An edit made on the GitHub website skips the pre-push hook. If it did not raise the version, CI fails; raise the version in a follow-up commit.
 
-Do not re-adopt projects by hand as part of a merge. A project with `auto_update` on installs the new version at its next session start, and fixes its code for the new rules there.
+Do not re-adopt projects by hand as part of a merge. A project with `auto_update` on installs the new version at its next session start, and fixes its code for the new rules there. A major version is the exception: the self-update never installs one, and each project adopts it on purpose with `adopt.py <project> --release <version>`.
 
 ### 12.2 Publishing a missing release
 

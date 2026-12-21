@@ -1608,15 +1608,33 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def release_tarball(path, number):
-    """A release tarball of the working tree (what GitHub serves for a tag), named and prefixed as GitHub does."""
+def release_tarball(path, number, replaced=None):
+    """A release tarball of the working tree (what GitHub serves for a tag), named and prefixed as GitHub does.
+    ``replaced`` maps a root file's name to the text the tarball carries instead of the tree's."""
+    import io
     import tarfile
+    replaced = replaced or {}
     with tarfile.open(path, "w:gz") as tar:
         for name in sorted(os.listdir(REPO_ROOT)):
             if name in (".git", ".pytest_cache"):
                 continue
+            if name in replaced:
+                data = replaced[name].encode("utf-8")
+                member = tarfile.TarInfo(f"coast-standards-{number}/{name}")
+                member.size = len(data)
+                tar.addfile(member, io.BytesIO(data))
+                continue
             tar.add(os.path.join(REPO_ROOT, name), arcname=f"coast-standards-{number}/{name}",
                     filter=lambda m: None if "__pycache__" in m.name else m)
+
+
+def later_release(folder, number):
+    """A release tarball of the working tree published under ``number`` (its CHECKS-VERSION and a changelog
+    section say so), and the path of a file holding that number, as main's CHECKS-VERSION would."""
+    with open(os.path.join(REPO_ROOT, "CHANGELOG.md"), encoding="utf-8") as handle:
+        changelog = handle.read().replace("## Unreleased\n", f"## Unreleased\n\n## {number} — 2026-01-01\n\nA later release.\n", 1)
+    release_tarball(os.path.join(folder, f"v{number}.tar.gz"), number,
+                    replaced={"CHECKS-VERSION": number + "\n", "CHANGELOG.md": changelog})
 
 
 class ReleaseTests(unittest.TestCase):
@@ -1680,10 +1698,14 @@ class SelfUpdateTests(unittest.TestCase):
         self.work = tempfile.TemporaryDirectory()
         self.addCleanup(self.work.cleanup)
         with open(os.path.join(REPO_ROOT, "CHECKS-VERSION"), encoding="utf-8") as handle:
-            self.number = handle.read().strip()
+            self.older = handle.read().strip()
+        # The newest release is the next patch of the one this tree carries: an update never crosses a major.
+        major, minor, patch = (int(part) for part in self.older.split("."))
+        self.major = major
+        self.number = f"{major}.{minor}.{patch + 1}"
         self.releases = os.path.join(self.work.name, "releases")
         os.makedirs(self.releases)
-        release_tarball(os.path.join(self.releases, f"v{self.number}.tar.gz"), self.number)
+        later_release(self.releases, self.number)
         self.version_file = os.path.join(self.work.name, "CHECKS-VERSION")
         with open(self.version_file, "w", encoding="utf-8") as handle:
             handle.write(self.number + "\n")
@@ -1697,7 +1719,7 @@ class SelfUpdateTests(unittest.TestCase):
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
         # An older release: the version file says so, and one check the new release carries is missing.
-        self.project.write(".coast/standards-version", "1.0.0\n")
+        self.project.write(".coast/standards-version", self.older + "\n")
         signatures = json.loads(self.project.read(".coast/checks/rules_signatures.json"))
         self.dropped = signatures["signatures"].pop(0)["id"]
         self.project.write(".coast/checks/rules_signatures.json", json.dumps(signatures, indent=2) + "\n")
@@ -1711,9 +1733,9 @@ class SelfUpdateTests(unittest.TestCase):
 
     def test_an_older_project_updates_commits_and_is_told_what_to_fix(self):
         out = self.run_update()
-        self.assertIn(f"Coast Standards updated itself: 1.0.0 → {self.number}.", out)
+        self.assertIn(f"Coast Standards updated itself: {self.older} → {self.number}.", out)
         self.assertEqual(self.project.read(".coast/standards-version").strip(), self.number)
-        self.assertEqual(sh(self.project.path, "git", "log", "-1", "--format=%s"), f"Coast Standards 1.0.0 → {self.number} (self-update)")
+        self.assertEqual(sh(self.project.path, "git", "log", "-1", "--format=%s"), f"Coast Standards {self.older} → {self.number} (self-update)")
         self.assertEqual(sh(self.project.path, "git", "status", "--porcelain"), "", "the update is committed, nothing left over")
         self.assertIn(f"New or changed checks: {self.dropped}", out)
         self.assertIn("a 3 or less", out)
@@ -1729,8 +1751,8 @@ class SelfUpdateTests(unittest.TestCase):
         self.project.write(".coast/config.json", json.dumps(config, indent=2) + "\n")
         self.project.commit("auto_update off")
         out = self.run_update()
-        self.assertIn("auto_update is off (config): this session follows 1.0.0.", out)
-        self.assertEqual(self.project.read(".coast/standards-version").strip(), "1.0.0")
+        self.assertIn(f"auto_update is off (config): this session follows {self.older}.", out)
+        self.assertEqual(self.project.read(".coast/standards-version").strip(), self.older)
 
     def test_when_the_remote_already_carries_it_the_session_merges_instead(self):
         origin = os.path.join(self.work.name, "origin.git")
@@ -1743,19 +1765,59 @@ class SelfUpdateTests(unittest.TestCase):
         out = self.run_update()
         self.assertIn(f"Coast Standards {self.number} is already on origin/main", out)
         self.assertIn("Do not re-apply the new rules here", out)
-        self.assertEqual(self.project.read(".coast/standards-version").strip(), "1.0.0", "nothing installed here")
+        self.assertEqual(self.project.read(".coast/standards-version").strip(), self.older, "nothing installed here")
 
     def test_offline_it_says_so_and_moves_on(self):
         self.env["COAST_STANDARDS_VERSION_URL"] = "file://" + os.path.join(self.work.name, "missing")
         out = self.run_update()
         self.assertIn("could not check for a newer release", out)
-        self.assertIn("this session follows 1.0.0", out)
+        self.assertIn(f"this session follows {self.older}", out)
 
     def test_a_missing_tag_falls_back_to_main_when_main_is_that_version(self):
         os.rename(os.path.join(self.releases, f"v{self.number}.tar.gz"), os.path.join(self.releases, "main.tar.gz"))
         self.env["COAST_STANDARDS_MAIN_ARCHIVE"] = "file://" + os.path.join(self.releases, "main.tar.gz")
         out = self.run_update()
-        self.assertIn(f"updated itself: 1.0.0 → {self.number}", out)
+        self.assertIn(f"updated itself: {self.older} → {self.number}", out)
+
+    def publish(self, number):
+        """Make ``number`` the newest release."""
+        later_release(self.releases, number)
+        with open(self.version_file, "w", encoding="utf-8") as handle:
+            handle.write(number + "\n")
+
+    def test_a_new_major_version_is_never_installed_by_the_update(self):
+        newest = f"{self.major + 1}.0.0"
+        self.publish(newest)
+        before = sh(self.project.path, "git", "rev-parse", "HEAD")
+        out = self.run_update()
+        self.assertIn(f"Coast Standards {newest} is a new major version (this project carries {self.older}).", out)
+        self.assertIn(f"this session follows {self.older}", out)
+        self.assertIn(f"--release {newest}", out)
+        self.assertNotIn("updated itself", out)
+        self.assertEqual(self.project.read(".coast/standards-version").strip(), self.older, "nothing installed")
+        self.assertEqual(sh(self.project.path, "git", "rev-parse", "HEAD"), before, "nothing committed")
+        self.assertEqual(sh(self.project.path, "git", "status", "--porcelain"), "", "nothing written")
+        self.assertFalse(os.path.isdir(os.path.join(self.work.name, "cache", newest)), "the major is not even fetched")
+
+    def test_a_later_major_is_held_however_far_ahead_it_is(self):
+        newest = f"{self.major + 2}.4.1"
+        self.publish(newest)
+        self.assertIn(f"Coast Standards {newest} is a new major version", self.run_update())
+        self.assertEqual(self.project.read(".coast/standards-version").strip(), self.older)
+
+    def test_a_major_the_remote_already_carries_is_merged_not_held(self):
+        newest = f"{self.major + 1}.0.0"
+        self.publish(newest)
+        origin = os.path.join(self.work.name, "origin.git")
+        sh(self.work.name, "git", "init", "-q", "--bare", "-b", "main", origin)
+        sh(self.project.path, "git", "remote", "add", "origin", origin)
+        self.project.write(".coast/standards-version", newest + "\n")
+        self.project.commit("the major, adopted on purpose")
+        sh(self.project.path, "git", "-c", "core.hooksPath=.git/hooks", "push", "-q", "origin", "main")
+        sh(self.project.path, "git", "reset", "-q", "--hard", "HEAD~1")
+        out = self.run_update()
+        self.assertIn(f"Coast Standards {newest} is already on origin/main", out)
+        self.assertNotIn("is a new major version", out)
 
 
 class ReleasesModuleTests(unittest.TestCase):

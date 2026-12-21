@@ -4,6 +4,18 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 2.9.0 — 2026-12-20
+
+The self-update never crosses a major version on its own; a major is adopted on purpose, per project.
+
+### Changed
+
+- **The self-update never installs a new major version.** A session start that finds a release with a higher major version than the project's installs nothing and says so; the session follows the release the project carries. Adopt a major on purpose, per project, with `adopt.py <project> --release <version>` after reading its changelog.
+
+### Upgrading
+
+Nothing to do: a project with `auto_update` on installs this release at its next session start. Every project should reach this release before a 3.0.0 is published, because older releases' self-update would install a new major.
+
 ## 2.8.3 — 2026-12-20
 
 The finish-time check runs an agent worktree's files in that worktree instead of linting them from the main folder.

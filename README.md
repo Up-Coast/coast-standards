@@ -114,7 +114,7 @@ An existing project does not have to fix everything first. The installer counts 
 
 ## Update to a newer release
 
-Projects update themselves. At the start of every Claude Code session, a project installs the newest release and commits it. The session is then told what changed and to fix the existing code for any new rule: small fixes right away, larger ones only after the builder says yes. Set `auto_update` to `false` in `.coast/config.json` to turn this off. Details: [Automatic updates](docs/options.md#automatic-updates).
+Projects update themselves. At the start of every Claude Code session, a project installs the newest release and commits it. A new major version is never installed automatically: you adopt it on purpose with `--release`. The session is then told what changed and to fix the existing code for any new rule: small fixes right away, larger ones only after the builder says yes. Set `auto_update` to `false` in `.coast/config.json` to turn this off. Details: [Automatic updates](docs/options.md#automatic-updates).
 
 To update by hand:
 

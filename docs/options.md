@@ -1,6 +1,6 @@
 # Options
 
-*Last updated: 2026-12-03*
+*Last updated: 2026-12-20*
 
 Every setting you can change, and where it lives. The installer creates all of these files in a `.coast/` folder in your project.
 
@@ -101,7 +101,7 @@ An example with some changes:
 | `session_hooks.off` | list of names | `[]` | AI agent guard-rails that do not run. Names are in the table below. |
 | `linters.off` | list of names | `[]` | Linters and formatters the pre-push hook skips. The installer adds no config file for them. Names are in the table below. |
 | `writing_guides.off` | list of names | `[]` | Writing guides the installer does not add to `.claude/skills/`. Names are in the table below. Switch them off if your project already has its own documentation instructions. |
-| `auto_update` | `true` or `false` | `true` | Keeps the project on the newest release. At the start of every Claude Code session, the project installs the newest release and commits it on its own. Set `false` to stay on the installed release until a person runs the installer. See [Automatic updates](#automatic-updates). |
+| `auto_update` | `true` or `false` | `true` | Keeps the project on the newest release of its major version. At the start of every Claude Code session, the project installs the newest release and commits it on its own. A new major version is never installed this way. Set `false` to stay on the installed release until a person runs the installer. See [Automatic updates](#automatic-updates). |
 | `ratchet_days` | whole number, 1 or more | `90` | Days from today to the deadline the installer writes on a new baseline. |
 | `full_checks.where` | `"push"` or `"after-merge"` | `"push"` | Where the whole set of checks runs. `push`: inside the push to the default branch, on the machine that pushes. `after-merge`: somewhere else, after the merge (see [Checks after the merge](#checks-after-the-merge)); the push then runs only the quick checks. |
 | `own_checks.off` | list of names | `[]` | Pieces of the finish-time check that do not run: `format`, `lint`, `types`, `tests`. See [The finish-time check](#the-finish-time-check). |
@@ -310,9 +310,10 @@ With `auto_update` on (the default), every Claude Code session start does this b
 1. Reads the newest version. The answer is reused for 5 minutes, so several sessions starting together ask once.
 2. Compares it with `.coast/standards-version`. When the project is on the newest release, nothing else happens.
 3. Checks the remote's default branch. When it already has the newest release, nothing is installed. The session is told to merge or rebase onto that branch first, because the session that installed it there also fixed the code for the new rules.
-4. Otherwise downloads the release, runs its installer with `--yes`, and commits only the files the installer wrote, as one commit on the current branch: `Coast Standards <old> → <new> (self-update)`. Nothing is pushed.
-5. Tells the session what changed: the changelog sections between the two releases, and what the new or changed checks find in the existing code (findings, files and folders).
-6. Tells the session how to apply the new rules to the existing code, sized in story points:
+4. When the newest release is a new major version (`3.0.0` for a project on `2.9.0`), nothing is installed. The session is told the major exists and follows the release the project carries. A major version changes what a project must do, so it is adopted on purpose, per project: read its changelog, then run the installer with `--release <version>`.
+5. Otherwise downloads the release, runs its installer with `--yes`, and commits only the files the installer wrote, as one commit on the current branch: `Coast Standards <old> → <new> (self-update)`. Nothing is pushed.
+6. Tells the session what changed: the changelog sections between the two releases, and what the new or changed checks find in the existing code (findings, files and folders).
+7. Tells the session how to apply the new rules to the existing code, sized in story points:
 
 | Size | What the session does |
 |---|---|

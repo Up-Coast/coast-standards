@@ -9,10 +9,13 @@ one in ``<state_dir>/standards-version`` exists:
 1. If the remote's default branch already carries that release, nothing is installed here: the
    session is told to merge it, because the session that put it there also applied its new rules
    (two sessions must not pay for the same fix).
-2. Otherwise the release is fetched (releases.py), its own adopt.py installs it with ``--yes``,
+2. A release with a higher major version than the project's is never installed here: the session
+   is told the major exists and follows the release the project carries. A major is adopted on
+   purpose, per project, by running the installer with ``--release``.
+3. Otherwise the release is fetched (releases.py), its own adopt.py installs it with ``--yes``,
    and the files it wrote are committed on their own, as one commit on the current branch. Nothing
    is pushed: the push gate runs when the session pushes.
-3. The session is told what changed (the changelog sections between the two releases) and what
+4. The session is told what changed (the changelog sections between the two releases) and what
    the new or changed checks find in the existing code (findings, files, areas), with the rule
    that sizes the fix: a 3 or less in story points is fixed in this session; a 5 or more waits
    for the builder's yes.
@@ -49,6 +52,12 @@ SIZING = ("Apply the new and changed rules to the existing code. Size that work 
           "show nothing broke) is done in this session, in its own commit, before other work. A 5 or more "
           "(many files, more than one module or feature, real unknowns, or regression testing beyond the "
           "existing tests) is not started: ask the builder in one line, with the size and why, and wait for a yes.")
+
+
+# A major version changes what an adopted project must do, so no session crosses one on its own.
+MAJOR_HELD = ("Coast Standards {newest} is a new major version (this project carries {installed}). A major version is "
+              "never installed automatically: this session follows {installed}. To adopt it on purpose, read its "
+              "changelog, then run the installer with --release {newest}.")
 
 
 def git(root, *args, timeout=60, strip=True):
@@ -153,6 +162,9 @@ def _update(root):
         return [f"Coast Standards {newest} is already on {head} (this checkout carries {installed}). "
                 f"Merge or rebase onto {head} before other work: it brings the new release and the fixes the "
                 "session that installed it made. Do not re-apply the new rules here."]
+    newest_major, installed_major = releases.parse(newest), releases.parse(installed)
+    if newest_major and installed_major and newest_major[0] > installed_major[0]:
+        return [MAJOR_HELD.format(newest=newest, installed=installed)]
     checks = os.path.join(root, layout["checks_dir"])
     before_rows = signature_rows(os.path.join(checks, SIGNATURES_FILE))
     before_dirty = dirty_paths(root)

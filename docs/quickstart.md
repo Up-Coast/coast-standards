@@ -1,6 +1,6 @@
 # Quickstart
 
-*Last updated: 2026-09-16*
+*Last updated: 2026-12-20*
 
 About ten minutes from an existing project to live checks. You need macOS or Linux, `git`, and Python 3.10 or newer.
 
@@ -83,7 +83,7 @@ Most existing projects already have warnings, style findings and some duplicated
 
 ## Updating later
 
-A project updates itself at the start of every Claude Code session while `auto_update` is on (the default). See [Automatic updates](options.md#automatic-updates). To update by hand:
+A project updates itself at the start of every Claude Code session while `auto_update` is on (the default). A new major version is never installed automatically. See [Automatic updates](options.md#automatic-updates). To update by hand:
 
 ```bash
 python3 ~/.cache/coast-standards/$v/enforcement/adopt.py /path/to/your/project --release latest
