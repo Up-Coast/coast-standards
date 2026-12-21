@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 3.0.1 — 2026-12-20
+
+The 3.0.0 notes now say that projects still below 2.9.0 install it through their old self-update.
+
+### Changed
+
+- **The 3.0.0 notes now say which projects install 3.0.0 on their own.** A project still below 2.9.0 with `auto_update` on installs it at its next session start, because older self-updates had no major-version guard.
+
 ## 3.0.0 — 2026-12-20
 
 Modules connect only through designed interfaces, the module check is rebuilt to hold that on every platform, and the standards are renamed Coast Engineering Standards.
@@ -29,7 +37,7 @@ Modules connect only through designed interfaces, the module check is rebuilt to
 
 ### Upgrading
 
-This is a major version: the self-update does not install it. To adopt it, run `adopt.py <project> --release 3.0.0`, then read what the module check reports. A project with no modules only gets the advisory. A project with modules may see new refusals for deep imports and cycles; fix them through each module's front door, or name module kinds in `.coast/module-kinds.json`.
+This is a major version. A project on 2.9.0 or later does not install it on its own. A project still below 2.9.0 with `auto_update` on installs it at its next session start, because older self-updates had no major-version guard; a project with no modules then gets only the advisory. To adopt it on purpose, run `adopt.py <project> --release 3.0.0`, then read what the module check reports. A project with no modules only gets the advisory. A project with modules may see new refusals for deep imports and cycles; fix them through each module's front door, or name module kinds in `.coast/module-kinds.json`.
 
 ## 2.9.0 — 2026-12-20
 
