@@ -23,6 +23,7 @@ CHECKS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO_ROOT = os.path.dirname(os.path.dirname(CHECKS_DIR))
 sys.path.insert(0, CHECKS_DIR)
 
+import config as cfg
 import verify_rules as vr  # noqa: E402
 
 
@@ -79,7 +80,7 @@ class Fixture:
 
     def run(self, **kwargs):
         manifest_path = self.write("enforcement/checks/battery.json", self.manifest)
-        return vr.run(self.root, manifest_path, kwargs.get("documents"), kwargs.get("platforms"))
+        return vr.run(self.root, manifest_path, kwargs.get("documents"), kwargs.get("platforms"), kwargs.get("config"))
 
     def main(self, *argv):
         self.write("enforcement/checks/battery.json", self.manifest)
@@ -304,6 +305,29 @@ class ResolutionTests(unittest.TestCase):
         report = self.fx.run()
         return rule(report["documents"][report_index], rule_id)["gaps"], report
 
+    def test_effective_severity_and_group_switches_are_reflected_in_the_count(self):
+        self.doc("- **X-1** [check: scan:one]\n- **X-2** [check: scan:widgets]\n")
+        self.fx.write("enforcement/checks/check_rules.py", "")
+        self.fx.write("enforcement/checks/rules_signatures.json", {"signatures": [
+            {"id": key, "group": "widgets", "severity": "block", "platforms": {"ios": {}}}
+            for key in ("one", "two")]})
+        config = cfg.defaults()
+
+        def categories():
+            report = self.fx.run(config=config)
+            self.assertEqual(report["gap_count"], 0)
+            return [r["category"] for r in report["documents"][0]["rules"]]
+
+        self.assertEqual(categories(), ["machine", "machine"])
+        config["rules"]["severity"] = {"one": "advisory"}
+        self.assertEqual(categories(), ["advisory", "partly"])
+        config["rules"]["off"] = ["two"]
+        self.assertEqual(categories(), ["advisory", "advisory"])
+        config["rules"]["off"] = ["one"]
+        self.assertEqual(categories(), ["off", "partly"])
+        config["rules"]["off"] = ["widgets"]
+        self.assertEqual(categories(), ["off", "off"])
+
     def test_untagged_and_empty_tags(self):
         self.doc("- **X-1** No tag.\n- **X-2** Empty. [check: ]\n")
         report = self.fx.run()
@@ -491,7 +515,7 @@ class OutputTests(unittest.TestCase):
         self.assertIn("FAIL verify-rules docs/rules.md:6:X-2: no check tag", out)
         self.assertIn("docs/rules.md [ios]: enforced by a check 0 of 2 · partly 0 · advisory 0 · reviewer 1 · process 0 · open 1", out)
         self.assertIn("TOTAL: enforced by a check 0 of 2", out)
-        self.assertTrue(out.strip().endswith("FAIL verify-rules: 1 gaps — every rule names its check and every check runs, or this fails"))
+        self.assertTrue(out.strip().endswith("FAIL verify-rules: 1 gaps — unresolved check references or missing rule tags"))
 
     def test_summary_mode_drops_the_per_rule_lines(self):
         code, out = self.fx.main("--summary")
@@ -512,7 +536,7 @@ class OutputTests(unittest.TestCase):
         self.fx.document("docs/green.md", "# T\n\n## S\n\n- **X-1** [check: review]\n", ["ios"])
         code, out = self.fx.main()
         self.assertEqual(code, 0)
-        self.assertIn("OK verify-rules: every rule names its check and every check runs", out)
+        self.assertIn("OK verify-rules: all check references resolved", out)
 
     def test_missing_manifest_fails_in_the_line_format(self):
         out = io.StringIO()
@@ -555,8 +579,10 @@ class RatchetTests(unittest.TestCase):
     def test_zero_gaps_past_the_deadline_still_passes(self):
         self.fx.manifest["documents"] = []
         self.fx.document("docs/green.md", "# T\n\n## S\n\n- **X-1** [check: review]\n", ["ios"])
-        code, _ = self.fx.main("--baseline", self.baseline(0), "--today", "2027-01-01")
+        code, out = self.fx.main("--baseline", self.baseline(0), "--today", "2027-01-01")
         self.assertEqual(code, 0)
+        self.assertIn("0 gaps", out)
+        self.assertNotIn("days until", out)
 
     def test_malformed_baseline_fails(self):
         path = self.fx.write("baseline.json", {"count": "two", "deadline": "2026-12-03"})

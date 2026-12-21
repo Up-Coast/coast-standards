@@ -1,6 +1,6 @@
 # How it works
 
-*Last updated: 2026-12-03*
+*Last updated: 2026-12-21*
 
 ## When the checks run
 
@@ -84,7 +84,7 @@ Every rule in your `docs/domain-rules.md` is labelled with what enforces it:
 | Process | Held by the workflow or by a person. |
 | Switched off | A person turned its check off in `.coast/config.json`. Nothing enforces it until they turn it back on. |
 
-The installer counts the enforced rules (for example "rules enforced by a check: 24 of 74") and writes the number into your `CLAUDE.md`. A rule counts only if the check it names exists and runs.
+The installer counts the enforced rules (for example "rules enforced by a check: 24 of 74") and writes the number into your `CLAUDE.md`. The count includes rules that name only enabled machine checks. A warning alone never counts. If only some checks in a group can block a change, the rule counts as partly enforced. The verifier checks references against the shipped configuration and project switches. It does not run the checks or establish which files they cover.
 
 ## Guard-rails for AI agents
 

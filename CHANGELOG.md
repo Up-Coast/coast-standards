@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 3.1.3 — 2026-12-21
+
+Report effective rule coverage and distinguish resolved references from execution.
+
+### Fixed
+
+- **The verifier reports enabled checks accurately.** It uses the scanner’s severity and group settings. A warning or a disabled check no longer inflates the count of fully enforced rules. The verdict states what the verifier established and the rules index points to the live counts.
+
 ## 3.1.2 — 2026-12-21
 
 Web route checks follow the same local imports as module checks.

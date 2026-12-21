@@ -196,7 +196,9 @@ A rule whose references are all machine checks is `machine`. A machine check com
 | `tool:<name>` | The manifest's runner file mentions the tool. |
 | `session:<id>` | A session-hook file in the manifest mentions the id. |
 
-A signature that no rule names is also a gap.
+A signature that no rule names is also a gap. A passing verifier confirms that the references resolve. It does not run the referenced tools. Compare the check logs and test results before reporting coverage.
+
+The verifier resolves references against the shipped signatures before applying the project’s switches and severity settings. A group with both blocking and disabled or advisory members counts as partly enforced. If every active member is advisory, the group counts as advisory.
 
 ### 4.4 Which documents apply to which platform
 
