@@ -574,6 +574,103 @@ class ImportMatrixTests(unittest.TestCase):
         self.assertEqual([words.split(" — ")[0] for _, words in failures],
                          ["src/modules/orders imports src/server/payments/stripe.ts from inside src/server/payments"])
 
+    def test_web_shared_modules_keep_their_front_doors_and_direction(self):
+        # MOD-3 and MOD-8 both apply. A kind override must never trade one check for the other.
+        repo = self.web()
+        repo.write(".coast/module-kinds.json", {"version": 2, "shared": ["src/adapters/*"]})
+        roots = ("src/modules/core", "src/modules/ui", "src/modules/persistence", "src/adapters/storage")
+        for root in roots:
+            repo.write(root + "/index.ts", 'export { value } from "./private";\n')
+            repo.write(root + "/server.ts", 'import "server-only";\nexport const read = () => 1;\n')
+            repo.write(root + "/private.ts", "export const value = 1;\n")
+            alias = root.replace("src/", "@/", 1)
+            caller = "src/modules/orders/" + root.split("/")[-1] + ".ts"
+            repo.write(caller, f'import {{ value }} from "{alias}";\nimport {{ read }} from "{alias}/server";\n')
+        repo.write("src/app/page.tsx", 'import { Button } from "@/components/ui/button";\n')
+        self.assertEqual(self.failures(repo, "web")[0], [])
+        for root in roots:
+            repo.write(root + "/leak.ts", 'import type { bill } from "@/modules/billing";\n')
+        repo.write("src/app/deep.ts", 'import "@/modules/core/private";\nexport * from "@/modules/ui/private";\n'
+                   'import "@/modules/persistence/private";\nconst lazy = import("@/adapters/storage/private");\n')
+        failures, _, _ = self.failures(repo, "web")
+        self.assertEqual(len(failures), 2 * len(roots), failures)
+        self.assertCountEqual([path for path, words in failures if "[shared-never-depends-on-features]" in words],
+                              [root + "/leak.ts" for root in roots])
+        for root in roots:
+            self.assertTrue(any(path == "src/app/deep.ts" and "[front-door]" in words
+                                and root + "/private.ts" in words for path, words in failures), root)
+
+    def inventory(self, repo):
+        return json.loads(sh(repo.path, sys.executable, im.__file__, "--platform", "web", "--inventory"))
+
+    def test_web_inventory_exposes_coverage_and_distinguishes_missing_and_unrestricted_entries(self):
+        repo = self.web()
+        repo.write("src/modules/core/private.ts", "export const hidden = 1;\n")
+        repo.write("src/strings/label.ts", 'import "@/app/actions";\n')
+        repo.write("src/app/actions.ts", "export const save = 1;\n")
+        repo.write("src/elsewhere/unassigned.ts", "export const value = 1;\n")
+        repo.write("src/elsewhere/helper.test.ts", "export const fixture = 1;\n")
+        report = self.inventory(repo)
+        self.assertTrue(report["judged"])
+        self.assertEqual(report["unassigned"], ["src/elsewhere/unassigned.ts"])
+        modules = report["modules"]
+        self.assertEqual(modules["src/modules/core"], {
+            "kind": "shared", "files": ["src/modules/core/private.ts"], "front_doors": []})
+        self.assertIsNone(modules["src/components"]["front_doors"])
+        self.assertEqual(modules["src/modules/billing"]["front_doors"],
+                         ["src/modules/billing/index.ts", "src/modules/billing/server.ts"])
+        failures, _, _ = self.failures(repo, "web")
+        self.assertEqual([path for path, _ in failures], ["src/strings/label.ts"])
+        self.assertIn("[app-is-the-composition-root]", failures[0][1])
+        repo.write("src/modules/orders/flow.ts", 'import "../core/private";\n')
+        self.assertIn("[front-door]", dict(self.failures(repo, "web")[0])["src/modules/orders/flow.ts"])
+
+    def test_web_shared_only_project_remains_advisory_and_inventory_says_so(self):
+        repo = self.repo()
+        repo.write("src/app/page.ts", 'import "../modules/core/inner";\n')
+        repo.write("src/modules/core/inner.ts", "export const n = 1;\n")
+        self.assertEqual(self.failures(repo, "web"), ([], "node", False))
+        self.assertFalse(self.inventory(repo)["judged"])
+
+    def test_inventory_rejects_non_node_platforms_and_advisory_mode(self):
+        repo = self.repo()
+        for args in (["--platform", "python"], ["--platform", "web", "--advisory"]):
+            result = subprocess.run([sys.executable, im.__file__, "--inventory", *args],
+                                    cwd=repo.path, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("--inventory", result.stderr)
+            self.assertEqual(result.stdout, "")
+
+    def test_web_inventory_explains_which_edges_can_form_a_cycle(self):
+        repo = self.web()
+        left, right = "src/lib/invoices", "src/lib/payments"
+        repo.write(left + "/index.ts", 'import "../payments";\n')
+        repo.write(right + "/index.ts", 'import "../invoices";\n')
+        self.assertEqual(self.inventory(repo)["modules"]["src/lib"]["files"],
+                         [left + "/index.ts", right + "/index.ts"])
+        self.assertEqual(self.failures(repo, "web")[0], [])
+        repo.write(".coast/module-kinds.json", {"version": 2, "shared": ["src/lib/*"]})
+        modules = self.inventory(repo)["modules"]
+        for root in (left, right):
+            self.assertEqual(modules[root]["front_doors"], [root + "/index.ts"])
+        failures, _, _ = self.failures(repo, "web")
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("[no-cycles]", failures[0][1])
+
+    def test_shared_workspace_exports_are_public_on_web_and_react_native(self):
+        repo = self.repo()
+        repo.write("package.json", {"workspaces": ["packages/*"]})
+        repo.write("packages/ui/package.json", {"name": "@acme/ui", "exports": {"./button": "./src/button.ts"}})
+        repo.write("packages/ui/src/button.ts", 'export { Button } from "./private";\n')
+        repo.write("packages/ui/src/private.ts", "export const Button = 1;\n")
+        repo.write("packages/orders/package.json", {"name": "@acme/orders"})
+        repo.write("packages/orders/index.ts", 'import "@acme/ui/button";\nimport "@acme/ui/src/private";\n')
+        for platform in ("web", "react-native"):
+            failures, _, _ = self.failures(repo, platform)
+            self.assertEqual(len(failures), 1, failures)
+            self.assertIn("packages/ui/src/private.ts", failures[0][1])
+            self.assertIn("[front-door]", failures[0][1])
+
     # ---- React Native, Expo workspaces
 
     def test_react_native_workspace_packages_come_in_through_their_exports(self):

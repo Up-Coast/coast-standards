@@ -1,6 +1,6 @@
 # Coast Engineering Standards Enforcement — Developer Guide
 
-*Last updated: 2026-12-20*
+*Last updated: 2026-12-21*
 
 The technical reference for developers who adopt or maintain the enforcement layer: the scanner, the hooks and the installer. The current release number is in the root `CHECKS-VERSION`. The design and build plan are in [README.md](README.md).
 
@@ -967,7 +967,7 @@ Run from the standards repo root. The whole suite takes two to three minutes. `-
 ## 16. Limits, stated plainly
 
 - The scanner reads lines, not program structure. Rules that need a syntax tree are deferred.
-- The module check finds modules by convention (folders under `modules/` or `features/`, workspace packages, Swift targets, Gradle module paths, Python packages). A folder outside those conventions is not a module until `.coast/module-kinds.json` names it. It reads static imports, `require` and `import()` with a literal path; a computed path is not seen.
+- The module check discovers roots by convention or from `.coast/module-kinds.json`. On web and React Native, `import_matrix.py --inventory` shows [file ownership and public entries](../docs/what-gets-checked.md#check-which-files-the-module-check-sees). A shared module has a public boundary. A loose source group has only a direction check. The scanner reads static imports, `require` and `import()` with literal paths. It misses computed paths.
 - Kotlin/Java nested members and accessors are not checked for doc comments.
 - Warning, lint and format ratchets exist only for Swift. Other platforms run strict.
 - The number is computed at adoption. The session-start hook does not recompute it.

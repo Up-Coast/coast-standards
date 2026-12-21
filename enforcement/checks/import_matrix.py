@@ -8,7 +8,8 @@ The model, one for every platform (docs/research/modular-architecture.md has the
     come in only through it (web and React Native: the module folder's ``index`` or ``server``
     entry, or what a workspace package's package.json exports; Python: the package itself,
     never a submodule or an underscore name; Swift and Kotlin: the compiler's access control,
-    plus the next rule). A shared module may be imported file by file;
+    plus the next rule). On web and React Native this includes shared modules. Conventional
+    loose source folders such as src/components have no entry restriction unless declared;
   - one implementation never imports another implementation: where a module has an interface
     (a Swift ``<Name>Interface`` target, a Gradle ``api``/``public`` module beside ``impl``),
     only the app imports the implementation;
@@ -50,9 +51,10 @@ Tests, generated trees and dependencies are never product code.
 A project with no feature module (no ``module`` or ``interface`` kind) is not judged: it gets
 ``modules_advisory(platform)``, the advisory shown on every push (``no-modules``), never a refusal.
 
-Usage: import_matrix.py [--platform <name>] [--advisory]   (run from the repository root;
+Usage: import_matrix.py [--platform <name>] [--advisory | --inventory]   (run from the repository root;
        the platform also comes from COAST_PLATFORM)
 """
+import argparse
 import ast
 import collections
 import fnmatch
@@ -75,9 +77,10 @@ SHARED_NAMES = {"domain", "data", "designsystem", "strings", "appfoundation", "s
 GRADLE_INTERFACE_SEGMENTS = ("api", "public", "interface")
 GRADLE_IMPLEMENTATION_SEGMENTS = {"impl", "impl-real", "impl-fake", "real", "fake", "implementation"}
 NODE_MODULE_PARENTS = {"modules", "features"}
+NODE_SHARED_NAMES = SHARED_NAMES | {"persistence"}
 NODE_APP_FOLDERS = ("app", "pages", "src/app", "src/pages")
 NODE_SHARED_FOLDERS = ("lib", "shared", "components", "ui", "utils", "hooks", "styles", "theme", "i18n",
-                       "locales", "types", "config", "design-system", "designsystem")
+                       "locales", "strings", "types", "config", "design-system", "designsystem")
 NODE_EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
 NODE_FRONT_DOOR_STEMS = ("index", "server", "index.server")
 NODE_ROOT_NAME = "the root files"
@@ -92,7 +95,7 @@ LAYOUT_OF_PLATFORM = {"ios": "swift", "macos": "swift", "android": "gradle",
                       "react-native": "node", "web": "node", "python": "python"}
 # The layouts whose build refuses a cycle between modules: the check does not search them.
 BUILD_REFUSES_CYCLES = {"swift", "gradle"}
-# The kinds whose front door is the only way in; a shared module may be imported file by file.
+# These kinds activate the check. Node shared modules also have front doors once it is active.
 FRONT_DOOR_KINDS = {"module", "interface"}
 
 
@@ -362,7 +365,7 @@ class Module:
     def __init__(self, name, kind, root):
         self.name, self.kind, self.root = name, kind, root
         self.files = []
-        self.front_doors = set()
+        self.front_doors = None  # unrestricted; an empty set means a module has no public entry
         self.interface = None
 
     @property
@@ -607,7 +610,7 @@ def package_roots():
 
 
 def node_module_roots(table, packages, files):
-    """{root folder: kind} of every module root: the kinds file's patterns, then the conventions."""
+    """Return each root's kind and the roots with a public boundary, before grouping loose files."""
     folders = set(p for p in packages if p)
     for path in files:
         parts = path.split("/")[:-1]
@@ -621,14 +624,16 @@ def node_module_roots(table, packages, files):
     for folder in sorted(folders - declared):
         parts = folder.split("/")
         if len(parts) >= 2 and parts[-2] in NODE_MODULE_PARENTS:
-            roots[folder] = "shared" if squashed(parts[-1]) in SHARED_NAMES else "module"
+            roots[folder] = "shared" if squashed(parts[-1]) in NODE_SHARED_NAMES else "module"
         elif len(parts) >= 2 and parts[-2] == "Modules":
             roots[folder] = "module"
     for folder, data in packages.items():
         if folder and folder not in declared and folder not in roots:
             name = (data.get("name") or folder).split("/")[-1]
             roots[folder] = "app" if folder.split("/")[0] == "apps" else (
-                "shared" if squashed(name) in SHARED_NAMES else "module")
+                "shared" if squashed(name) in NODE_SHARED_NAMES else "module")
+    # A shared module has both constraints. The convenience groups below have direction only.
+    boundaries = {root for root, kind in roots.items() if kind != "app"}
     for base in {""} | {folder for folder, kind in roots.items() if kind == "app" and folder in packages}:
         for name in NODE_APP_FOLDERS:
             folder = joined(base, name)
@@ -638,7 +643,7 @@ def node_module_roots(table, packages, files):
             for folder in (joined(base, name), joined(base, "src", name)):
                 if folder in folders and folder not in declared:
                     roots.setdefault(folder, "shared")
-    return roots
+    return roots, boundaries
 
 
 def node_root_of(path, roots, packages):
@@ -785,7 +790,7 @@ def walk_node(table):
     files = [p for p in tree_files(NODE_EXTENSIONS, lambda parts: parts[-1] in NODE_TEST_DIRECTORIES
                                    or (len(parts) == 1 and parts[0] in ("dist", "build", "coverage", "out")))
              if not p.endswith(".d.ts") and not any(m in p.rsplit("/", 1)[-1] for m in (".test.", ".spec.", ".stories."))]
-    roots = node_module_roots(table, packages, files)
+    roots, boundaries = node_module_roots(table, packages, files)
     modules = {}
     for path in files:
         root = node_root_of(path, roots, packages)
@@ -796,9 +801,28 @@ def walk_node(table):
         modules[root].files.append(path)
     present = set(files)
     for root, module in modules.items():
-        if root != ".":
+        if root in boundaries:
             module.front_doors = node_front_doors(root, packages.get(root, {}), present)
     return modules, packages, present
+
+
+def has_feature_module(modules):
+    """Whether the project has a feature module or interface that activates the check."""
+    return any(m.kind in FRONT_DOOR_KINDS for m in modules.values())
+
+
+def node_inventory():
+    """Describe the same file ownership and public entries used for web and React Native imports."""
+    modules, _, present = walk_node(read_kinds_file())
+    entries = {}
+    for root, module in modules.items():
+        entries[root] = {
+            "kind": module.kind,
+            "files": sorted(module.files),
+            "front_doors": sorted(module.front_doors) if module.front_doors is not None else None,
+        }
+        present.difference_update(module.files)
+    return {"judged": has_feature_module(modules), "modules": entries, "unassigned": sorted(present)}
 
 
 # ---- Python
@@ -1010,7 +1034,7 @@ def failures_for(platform):
                     imported = owner.get(target) if target else modules.get(package_folder)
                     if imported is None or imported is module:
                         continue
-                    if target and imported.kind in FRONT_DOOR_KINDS and target not in imported.front_doors:
+                    if target and imported.front_doors is not None and target not in imported.front_doors:
                         doors = ", ".join(sorted(imported.front_doors)) or f"an index file in {imported.root}"
                         failures.append((path, f"{module.name} imports {target} from inside {imported.name} — come in "
                                                f"through its front door ({doors}) [front-door]"))
@@ -1040,7 +1064,7 @@ def failures_for(platform):
             failures.append((first_edge[(cycle[0], cycle[1])],
                              f"{' → '.join(cycle)} is a dependency cycle — break it with a lower shared module or an "
                              "interface the app wires in [no-cycles]"))
-    judged = any(m.kind in FRONT_DOOR_KINDS for m in modules.values())
+    judged = has_feature_module(modules)
     # A project not yet split into modules is advised, never refused (modules_advisory).
     return (failures if judged else []), layout, judged
 
@@ -1055,19 +1079,23 @@ def modules_advisory(platform):
 
 
 def main():
-    args = sys.argv[1:]
-    platform = os.environ.get("COAST_PLATFORM") or None
-    advisory = "--advisory" in args
-    args = [a for a in args if a != "--advisory"]
-    if len(args) == 2 and args[0] == "--platform":
-        platform = args[1]
-    elif args:
-        print("usage: import_matrix.py [--platform <name>] [--advisory]")
-        return 2
-    if platform is None:
+    parser = argparse.ArgumentParser(description="Check imports between modules.", allow_abbrev=False)
+    parser.add_argument("--platform", choices=LAYOUT_OF_PLATFORM, default=os.environ.get("COAST_PLATFORM"))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--advisory", action="store_true", help="only report projects without feature modules")
+    mode.add_argument("--inventory", action="store_true",
+                      help="print web or React Native file ownership as JSON without checking imports")
+    args = parser.parse_args()
+    platform = args.platform
+    if not platform:
         raise SystemExit("import_matrix.py: the project's platform is not known — set COAST_PLATFORM "
                          "or pass --platform <name>; expected one of " + ", ".join(sorted(LAYOUT_OF_PLATFORM)))
-    if advisory:
+    if args.inventory:
+        if LAYOUT_OF_PLATFORM.get(platform) != "node":
+            parser.error("--inventory requires --platform web or react-native")
+        print(json.dumps(node_inventory(), indent=2, sort_keys=True))
+        return 0
+    if args.advisory:
         words = modules_advisory(platform)
         if words:
             print(f"ADVISORY no-modules: {words}")
