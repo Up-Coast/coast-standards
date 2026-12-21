@@ -537,6 +537,18 @@ class ImportMatrixTests(unittest.TestCase):
             "FAIL import-matrix src/modules/orders/flow.ts:0:import-matrix: src/modules/orders imports src/modules/billing/internal/charge.ts from inside src/modules/billing — come in through its front door (src/modules/billing/index.ts, src/modules/billing/server.ts) [front-door] [A-2]",
         ], out)
 
+    def test_web_resolves_the_same_alias_precedence_as_routes_and_keeps_type_edges(self):
+        repo = self.web()
+        repo.write("tsconfig.json", {"compilerOptions": {"paths": {
+            "~/*": ["src/*"], "~/store/*": ["src/modules/billing/internal/*"],
+            "~/store/public": ["src/modules/billing/index.ts"]}}})
+        repo.write("src/store/bill.ts", "export const value = 1;\n")
+        repo.write("src/modules/billing/internal/public.ts", "export const other = 1;\n")
+        repo.write("src/modules/orders/index.ts", 'import "~/store/public";\nimport type { value } from "~/store/bill";\n')
+        failures, _, _ = self.failures(repo, "web")
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("billing/internal/bill.ts", failures[0][1])
+
     def test_web_finds_a_cycle_the_build_does_not_refuse(self):
         repo = self.web()
         repo.write("src/modules/billing/index.ts", 'import { order } from "@/modules/orders";\nexport const bill = 1;\n')

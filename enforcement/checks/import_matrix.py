@@ -82,6 +82,7 @@ NODE_APP_FOLDERS = ("app", "pages", "src/app", "src/pages")
 NODE_SHARED_FOLDERS = ("lib", "shared", "components", "ui", "utils", "hooks", "styles", "theme", "i18n",
                        "locales", "strings", "types", "config", "design-system", "designsystem")
 NODE_EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
+NODE_ENTRY_FIELDS = ("source", "module", "main", "react-native", "types")
 NODE_FRONT_DOOR_STEMS = ("index", "server", "index.server")
 NODE_ROOT_NAME = "the root files"
 DECLARATION_WORDS = {"struct", "class", "enum", "protocol", "typealias", "func", "let", "var"}
@@ -278,7 +279,7 @@ NAMED_LIST_OPEN = re.compile(r"^(?:import|export)\s+(?:type\s+)?(?:[\w$]+\s*,\s*
 DYNAMIC_IMPORT = re.compile(r"""\bimport\(\s*(["'])([^"']+)\1\s*\)""")
 
 
-def typescript_imports(text):
+def typescript_imports(text, *, include_types=True):
     """The module specifiers of the real import forms: static imports and re-exports (a named
     list broken over lines read as one statement), ``require("…")`` and ``import("…")``."""
     def quoted(fragment):
@@ -301,6 +302,8 @@ def typescript_imports(text):
             line, pending = pending, None
         elif NAMED_LIST_OPEN.match(line):
             pending = line
+            continue
+        if not include_types and line.startswith(("import type ", "export type ")):
             continue
         if line.startswith("import ") or line.startswith("export "):
             at = line.rfind(" from ")
@@ -697,7 +700,7 @@ def node_front_doors(root, data, present):
             for extension in NODE_EXTENSIONS:
                 if joined(base, stem + extension) in present:
                     doors.add(joined(base, stem + extension))
-    targets = [data.get(key) for key in ("main", "module", "types", "react-native", "source")]
+    targets = [data.get(key) for key in NODE_ENTRY_FIELDS]
     for target in targets + list(export_targets(data.get("exports"))):
         if isinstance(target, str):
             found = probe(os.path.normpath(joined(root, target)), present)
@@ -757,31 +760,56 @@ class TsConfigs:
         return self.cache[config]
 
 
+def workspace_names(packages):
+    """Named local packages, indexed once per scan."""
+    return {data["name"]: (folder, data) for folder, data in packages.items()
+            if folder and isinstance(data.get("name"), str)}
+
+
+def package_entry(folder, data, subpath, present):
+    """Resolve the requested workspace entry without visiting unrelated exports."""
+    exports = data.get("exports")
+    if isinstance(exports, dict) and any(key.startswith(".") for key in exports):
+        exports = exports.get("./" + subpath if subpath else ".")
+    elif subpath:
+        exports = None
+    candidates = list(export_targets(exports))
+    if not subpath:
+        candidates.extend(data.get(key) for key in NODE_ENTRY_FIELDS)
+    candidates.extend((subpath or "index", joined("src", subpath or "index")))
+    for candidate in candidates:
+        if isinstance(candidate, str):
+            target = probe(os.path.normpath(joined(folder, candidate)), present)
+            if target:
+                return target
+    return None
+
+
 def node_resolve(specifier, path, present, tsconfigs, package_names):
-    """(file, workspace package folder) an import specifier reaches inside the tree: the file it
-    lands on, or the package it names when it names a package's front door; (None, None) for
-    anything outside the tree."""
+    """Resolve a local import to its source file and optional workspace root."""
     if specifier.startswith("."):
         target = os.path.normpath(joined(os.path.dirname(path), specifier))
         return (None if target.startswith("..") else probe(target, present)), None
-    for key, targets in tsconfigs.aliases_for(path):
-        if key.endswith("*") and specifier.startswith(key[:-1]):
-            rest = specifier[len(key) - 1:]
-            for target in targets:
-                found = probe(os.path.normpath(target.replace("*", rest, 1)), present)
-                if found:
-                    return found, None
-        elif specifier == key:
-            for target in targets:
-                found = probe(target, present)
-                if found:
-                    return found, None
-    for name, folder in package_names.items():
-        if specifier == name:
-            return None, folder
-        if specifier.startswith(name + "/"):
-            sub = specifier[len(name) + 1:]
-            return probe(joined(folder, sub), present) or probe(joined(folder, "src", sub), present), folder
+    aliases = tsconfigs.aliases_for(path)
+    # TypeScript prefers an exact key, then the wildcard with the longest prefix.
+    match = next(((key, targets) for key, targets in aliases if key == specifier), None)
+    if match is None:
+        match = max(((key, targets) for key, targets in aliases
+                     if key.endswith("*") and specifier.startswith(key[:-1])),
+                    key=lambda item: len(item[0]), default=None)
+    if match:
+        key, targets = match
+        rest = specifier[len(key) - 1:] if key.endswith("*") else ""
+        for target in targets:
+            found = probe(os.path.normpath(target.replace("*", rest, 1)), present)
+            if found:
+                return found, None
+    elif specifier.startswith("@/"):
+        rest = specifier[2:]
+        return probe(joined("src", rest), present) or probe(rest, present), None
+    for name, (folder, data) in package_names.items():
+        if specifier == name or specifier.startswith(name + "/"):
+            return package_entry(folder, data, specifier[len(name) + 1:], present), folder
     return None, None
 
 
@@ -1024,8 +1052,7 @@ def failures_for(platform):
     elif layout == "node":
         modules, packages, present = walk_node(table)
         tsconfigs = TsConfigs()
-        package_names = {data["name"]: folder for folder, data in packages.items()
-                         if folder and isinstance(data.get("name"), str)}
+        package_names = workspace_names(packages)
         owner = {path: module for module in modules.values() for path in module.files}
         for module in sorted(modules.values(), key=lambda m: m.name):
             for path in sorted(module.files):
