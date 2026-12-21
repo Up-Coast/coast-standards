@@ -27,6 +27,12 @@ It reads relative imports, `tsconfig` `paths` aliases such as `@/`, workspace pa
 
 A project with no feature module is not judged. Every push prints an advisory (`no-modules`) instead, never a refusal. The reasons behind these rules, with every source: [Research: modular architecture](research/modular-architecture.md).
 
+### Web routes and imports
+
+The web route and module checks follow relative paths, TypeScript aliases and local workspace package entries. An exact alias takes precedence over a wildcard. Among wildcard prefixes, the longest match wins. The conventional `@/` fallback checks `src/` and then the project root when no alias matches.
+
+An `import type` or `export type` statement creates a module dependency. It cannot make a component reachable from a route. A reachable file still needs a product walkthrough to confirm that the component appears.
+
 ### Check which files the module check sees
 
 On web or React Native, run this from the project root. Replace `web` with `react-native` for Expo.

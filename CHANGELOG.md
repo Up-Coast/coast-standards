@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 3.1.2 — 2026-12-21
+
+Web route checks follow the same local imports as module checks.
+
+### Fixed
+
+- **Web routes and module checks resolve imports together.** A custom alias or workspace export could hide a real route. An import used only for types could make an unused view appear reachable.
+
 ## 3.1.1 — 2026-12-21
 
 The rules scan can run on machines without Swift.

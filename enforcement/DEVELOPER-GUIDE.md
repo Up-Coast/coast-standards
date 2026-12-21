@@ -314,7 +314,7 @@ Each signature needs fixtures in `checks/tests/plants/<platform>/`: `<id>.fail.<
 | `type-size` | `type_size.py` | Types over 300 lines or files over 400 (advisory). |
 | `view-model-in-presentation` (ios, macos) | `view_model_ownership.py` | An observable view model built inside a `.sheet`, `.fullScreenCover`, `.popover`, `.navigationDestination` or `NavigationLink`. |
 | `view-model-in-let` (ios, macos) | `view_model_ownership.py` | A SwiftUI view that builds its own observable view model into a `let` or plain `var` instead of `@State`. |
-| `unreached-view` | `unreached_views.py` | Public views or components no route constructs. Previews, galleries and tests do not count as routes. A `not-mounted-yet: <task>` comment above the declaration passes. |
+| `unreached-view` | `unreached_views.py` | Public views or components no route constructs. Web routes and module checks share import resolution. Type-only statements count for module dependencies only. Previews, galleries and tests do not count as routes. A `not-mounted-yet: <task>` comment above the declaration passes. |
 | `secret-file` | `check_rules.py` | New, renamed or copied files named like secrets. |
 | `plaintext-http` | `check_rules.py` | `http://` URLs, `usesCleartextTraffic="true"`, and `NSAllowsArbitraryLoads` set to `<true/>`. |
 | `exported-component` (android) | `check_rules.py` | Manifest components exported with no permission and no LAUNCHER category. |

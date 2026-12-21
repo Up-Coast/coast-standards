@@ -33,7 +33,7 @@ Web file-based routing: a file is a route (a root the framework reaches) when it
 ``pages/`` or ``src/pages/`` (Pages Router); when it is a Remix or React Router route module
 (``routes/`` under ``app/`` or ``src/``, or ``root``/``routes`` in ``app/``); or when it is a
 Vite entry (``main``/``index`` directly under ``src/``). Reachability follows the module import
-graph from those roots (relative imports and the ``@/`` alias to ``src/``, re-exports and
+graph from those roots (relative imports, configured aliases, workspace entries, re-exports and
 dynamic imports included), so a view in any file on that graph is reached, whether it is built
 directly, through a registry constant or through a library module. A view in a file no root
 reaches, and that nothing constructs, is still reported.
@@ -51,6 +51,8 @@ unreached view, at its declaration. ``paths`` is the scanner's ``PathClasses``.
 from __future__ import annotations
 
 import re
+
+import import_matrix
 
 TAG = re.compile(r"not-mounted-yet\s*:\s*(\S.*)")
 TAG_LOOKBACK = 6   # the comment lines above a declaration that may carry the tag
@@ -75,8 +77,6 @@ PAGES_DIRS = ("pages/", "src/pages/")
 REMIX_DIRS = ("app/routes/", "src/routes/", "routes/")
 REMIX_FILES = {"app/root", "app/routes", "src/root", "src/routes"}
 VITE_ENTRIES = {"src/main", "src/index"}
-IMPORT_SPECIFIER = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"]([^'"]+)['"]""")
-RESOLVE_SUFFIXES = ("", ".ts", ".tsx", ".js", ".jsx", "/index.ts", "/index.tsx", "/index.js", "/index.jsx")
 
 
 def _stem(path):
@@ -95,37 +95,17 @@ def is_web_route(path):
     return stem in REMIX_FILES or stem in VITE_ENTRIES
 
 
-def _resolve(importer, specifier, known):
-    """The tracked file a relative or ``@/`` import names, or None."""
-    if specifier.startswith("."):
-        parts = importer.split("/")[:-1]
-        for piece in specifier.split("/"):
-            if piece == "..":
-                if parts:
-                    parts.pop()
-            elif piece != ".":
-                parts.append(piece)
-        bases = ["/".join(parts)]
-    elif specifier.startswith("@/"):
-        bases = ["src/" + specifier[2:], specifier[2:]]
-    else:
-        return None
-    for base in bases:
-        for suffix in RESOLVE_SUFFIXES:
-            if base + suffix in known:
-                return base + suffix
-    return None
-
-
 def web_reachable_files(texts):
     """Every file reachable from a framework route over the import graph (``texts``: path -> source)."""
     known = set(texts)
+    configs = import_matrix.TsConfigs()
+    names = import_matrix.workspace_names(import_matrix.package_roots())
     seen = {path for path in texts if is_web_route(path)}
     queue = list(seen)
     while queue:
         path = queue.pop()
-        for specifier in IMPORT_SPECIFIER.findall(texts[path]):
-            target = _resolve(path, specifier, known)
+        for specifier in import_matrix.typescript_imports(texts[path], include_types=False):
+            target, _ = import_matrix.node_resolve(specifier, path, known, configs, names)
             if target and target not in seen:
                 seen.add(target)
                 queue.append(target)

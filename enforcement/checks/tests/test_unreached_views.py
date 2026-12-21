@@ -147,6 +147,46 @@ class KotlinAndWebUnreachedViewTests(unittest.TestCase):
         paths = self.Paths(classes)
         return [p for p, _, _ in uv.failures_for("web", paths, list(texts), dict(texts))]
 
+    def web_project(self):
+        repo = Repo()
+        self.addCleanup(repo.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(repo.path)
+        return repo
+
+    def test_web_route_follows_inherited_alias_and_prefers_the_specific_mapping(self):
+        repo = self.web_project()
+        repo.write("tsconfig.json", {"extends": "./tsconfig.base"})
+        repo.write("tsconfig.base.json", {"compilerOptions": {"paths": {
+            "~/*": ["src/*"], "~/ui/*": ["src/components/*"], "~menu": ["src/menu/index.ts"]}}})
+        texts = {
+            "src/app/page.tsx": "export { default } from '~menu'\n",
+            "src/menu/index.ts": "const lazy = () => import('~/ui/Panel.js')\n",
+            "src/components/Panel.tsx": "export function Panel() { return null }\n",
+            "src/ui/Panel.tsx": "export function OtherPanel() { return null }\n",
+        }
+        self.assertEqual(uv.web_reachable_files(texts), set(texts) - {"src/ui/Panel.tsx"})
+
+    def test_web_route_follows_workspace_exports_without_marking_the_whole_package_reached(self):
+        repo = self.web_project()
+        repo.write("packages/ui/package.json", {"name": "@demo/ui", "exports": {
+            ".": "./src/root.ts", "./panel": "./src/Card.tsx"}})
+        texts = {
+            "src/app/page.tsx": "import '@demo/ui'\nimport '@demo/ui/panel'\n",
+            "packages/ui/src/root.ts": "export const value = 1\n",
+            "packages/ui/src/Card.tsx": "export function Card() { return null }\n",
+            "packages/ui/src/Orphan.tsx": "export function Orphan() { return null }\n",
+        }
+        self.assertEqual(uv.web_reachable_files(texts), set(texts) - {"packages/ui/src/Orphan.tsx"})
+
+    def test_web_type_only_imports_and_comments_do_not_mount_components(self):
+        texts = {
+            "src/app/page.tsx": "import type { Model } from '../OnlyType'\n// import '../Comment'\n",
+            "src/OnlyType.tsx": "export function OnlyType() { return null }\n",
+            "src/Comment.tsx": "export function Comment() { return null }\n",
+        }
+        self.assertEqual(uv.web_reachable_files(texts), {"src/app/page.tsx"})
+
     def test_criterion_app_router_page_reaches_a_component_two_hops_away(self):
         texts = {
             "src/app/page.tsx": "import { cards } from '@/lib/registry'\nexport default function Page() { return cards.length }\n",
