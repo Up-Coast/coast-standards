@@ -9,6 +9,7 @@ Every setting you can change, and where it lives. The installer creates all of t
 | `.coast/config.json` | Switches and settings | [Settings file](#settings-file) |
 | `.coast/rules-exceptions.json` | Temporary excuses for a check | [Exceptions file](#exceptions-file) |
 | `.coast/paths.json` | Which of your files are which | [Paths file](#paths-file) |
+| `.coast/rules/` | The installer keeps the numbered rule files and the license here. The task index in the context file lists the local guides. |
 | `.coast/xcode-scheme` | The Xcode scheme to build | [Other project files](#other-project-files) |
 | `.coast/module-kinds.json` | Which folders and targets are modules, and of what kind | [Other project files](#other-project-files) |
 | `.coast/ratchet-baseline.json` | Baseline counts | [Baselines](#baselines) |
@@ -274,6 +275,7 @@ The classes you will set most often:
 
 | File | What it does |
 |---|---|
+| `.coast/rules/` | The installer keeps the numbered rule files and the license here. The task index in the context file lists the local guides. |
 | `.coast/xcode-scheme` | For an Xcode project: the scheme name to build and test. Without it, the first scheme Xcode lists is used. |
 | `.coast/module-kinds.json` | Names a module's kind when the module check's conventions get it wrong: `app` (the composition root), `module`, `interface` or `shared`. An entry with a `/` or `*` is a folder pattern (`src/modules/*`, one module per folder); any other entry is a name (a Swift target, a Gradle module, a Python package). Example: `{"version": 2, "app": ["MyApp"], "module": ["src/modules/*"], "interface": ["JournalInterface"], "shared": ["DesignKit"]}`. The installer rewrites an older file (`feature` instead of `module`) in this shape. See [What gets checked](what-gets-checked.md#modules). |
 | Linter and formatter configs | `.swiftlint.yml`, `eslint.config.mjs`, `detekt.yml`, `ruff.toml` and so on. The installer adds one only if you have none. They are yours to edit. The installer does not touch a file you changed. |

@@ -1,21 +1,12 @@
 # <Project name> — Agent Context
 
+*Last updated: 2026-12-21*
+
 <!-- Starter CLAUDE.md for a new project that follows Coast Engineering Standards. Copy it into the project's CLAUDE.md, fill in the blanks, and delete these comments. -->
 
 ## Standing rules (read before any work)
 
-This project follows the Coast Engineering Standards repo, cloned at `<path to your clone>` (GitHub: Up-Coast/coast-engineering-standards).
-
-Read `rules/00-priority-rules.md` first. Its most important rules:
-
-- **Keep the project DRY.** This rule comes before all others.
-- **Put every user-facing string in the localization files.**
-- **Create each design component once and reuse it.**
-- **Follow the OWASP rules.**
-
-Always read `01-working-style.md`. Read the others when the work touches their area: `02-architecture-and-code.md`, `03-security-owasp.md`, `04-localization.md`, `05-design-and-ui.md`, `06-testing.md`, `07-documentation-git-process.md`.
-
-This project's checkable rules are in `docs/domain-rules.md`, copied from `rules/platform/domain-rules-<PLATFORM>.md`. Reviews check every change against exactly that file.
+Use the two local documents and the task index in the installer’s block below. Read every guide that applies to this task. Consult the project's module map and recorded decisions before changing a boundary.
 
 `enforcement/adopt.py` writes and updates a block in this file between the `coast-standards: begin` and `end` markers. That block lists what the git and Claude Code hooks refuse, the "rules enforced by a check: N of M" number, and the files agents may not edit. Do not write it by hand. Only edit this file outside those markers.
 

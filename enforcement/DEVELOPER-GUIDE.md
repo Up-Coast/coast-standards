@@ -108,7 +108,7 @@ Pinned versions are in [TOOLCHAIN.md](TOOLCHAIN.md).
 
 A first adoption:
 
-1. Copies the checks to `.coast/checks/` and the git hooks to `.githooks/`.
+1. Copies the checks to `.coast/checks/`, the numbered rules and license to `.coast/rules/`, and the git hooks to `.githooks/`.
 2. Installs the session hook and its keys in `.claude/settings.json`.
 3. Writes `.coast/config.json` and `.coast/layout.sh`.
 4. Writes linter configs and `docs/domain-rules.md` if missing.
@@ -156,6 +156,8 @@ python3 enforcement/checks/verify_rules.py --document /path/to/project/docs/doma
 ---
 
 ## 4. The rule documents and the check tag
+
+The installer maintains the numbered guides alongside the other governed files. It renders relative imports for the priority and platform documents from the context file’s directory. Paths with spaces appear as explicit read instructions. It generates a task index from each guide’s “Read this when” line. Source links use the release tag or the checkout commit. Session start checks the local files against the installation manifest and reports missing inputs.
 
 ### 4.1 What is a rule
 

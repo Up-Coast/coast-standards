@@ -40,6 +40,14 @@ class Layout(dict):
     """The table with its derived names and the few renderings the layer needs."""
 
     @property
+    def rules_dir(self):
+        return self.state_file("rules")
+
+    @property
+    def priority_document(self):
+        return f"{self.rules_dir}/00-priority-rules.md"
+
+    @property
     def session_hook_dir(self):
         return os.path.dirname(self.expand(self["session_hook"]))
 

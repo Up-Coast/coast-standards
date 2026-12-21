@@ -276,6 +276,53 @@ class AdoptTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(self.project.snapshot(), before, "a second run changes nothing")
 
+    def test_project_context_travels_with_the_rules_and_respects_the_layout(self):
+        self.project.write(".coast/config.json", json.dumps({"layout": {
+            "checks_dir": "tools/checks", "context_file": "guide/CLAUDE.md",
+            "rules_document": "guide/web-rules.md"}}))
+        self.project.write("guide/CLAUDE.md", "# Local project decisions\n")
+        code, out = self.project.adopt()
+        self.assertEqual(code, 0, out)
+        block = self.project.read("guide/CLAUDE.md")
+        self.assertIn("# Local project decisions", block)
+        self.assertNotIn(REPO_ROOT, block)
+        self.assertIn("@../.coast/rules/00-priority-rules.md", block)
+        self.assertIn("@./web-rules.md", block)
+        manifest = json.loads(self.project.read(".coast/installed.json"))["files"]
+        for name in os.listdir(os.path.join(REPO_ROOT, "rules")):
+            if not re.fullmatch(r"\d\d-.*\.md", name):
+                continue
+            relative = ".coast/rules/" + name
+            self.assertIn(relative, manifest)
+            with open(os.path.join(REPO_ROOT, "rules", name), encoding="utf-8") as handle:
+                original = handle.read()
+            local = self.project.read(relative)
+            self.assertIn(original.splitlines()[0], local)
+            self.assertNotIn("](../docs/", local)
+            if not name.startswith("00-"):
+                self.assertIn(name, block)
+                self.assertIn(next(line.split(". ")[0] for line in original.splitlines()
+                                   if line.startswith("Read this when")), block)
+                self.assertNotIn("@" + "../" + relative, block)
+        self.assertIn("Copyright", self.project.read(".coast/rules/LICENSE.md"))
+
+    def test_installed_hook_reports_missing_rule_inputs_after_a_move(self):
+        code, out = self.project.adopt()
+        self.assertEqual(code, 0, out)
+        event = json.dumps({"cwd": self.project.path, "hook_event_name": "SessionStart"})
+
+        def start():
+            return subprocess.run([sys.executable, ".coast/hooks/claude-hook.py", "rules-at-start"],
+                                  cwd=self.project.path, input=event, text=True, capture_output=True,
+                                  check=True, env=clean_env()).stdout
+
+        self.assertIn("Read .coast/rules/00-priority-rules.md and docs/domain-rules.md", start())
+        os.remove(os.path.join(self.project.path, ".coast/rules/03-security-owasp.md"))
+        self.assertIn("missing rule files: .coast/rules/03-security-owasp.md", start())
+        code, out = self.project.adopt()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("missing rule files:", start())
+
     def test_session_start_reads_the_number_adopt_wrote_into_claude_md(self):
         # The verifier is not installed into a project (it reads the standards repo), so the
         # session-start hook used to say "unknown" in every adopted repository. adopt.py writes
@@ -1753,6 +1800,10 @@ class ReleaseTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(cache, number, "enforcement", "adopt.py")))
         self.assertEqual(project.read(".coast/standards-version").strip(), number, "a tarball copy is the release itself")
         self.assertTrue(os.path.isfile(os.path.join(project.path, ".githooks", "pre-push")))
+        context = project.read("CLAUDE.md")
+        self.assertNotIn(cache, context)
+        self.assertIn(f"/blob/v{number}/", context)
+        self.assertIn("@./.coast/rules/00-priority-rules.md", context)
         # Fetched once: a second run with the tarball gone still installs from the cache.
         os.remove(os.path.join(releases, f"v{number}.tar.gz"))
         again = subprocess.run([sys.executable, os.path.join(REPO_ROOT, "enforcement", "adopt.py"), project.path,
