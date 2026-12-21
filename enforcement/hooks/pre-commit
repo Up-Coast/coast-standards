@@ -87,4 +87,4 @@ if [ -f "$state/previous-hooks-path" ]; then
   fi
 fi
 
-printf 'gate: every pre-commit check green\n'
+printf 'gate: pre-commit finished\n'

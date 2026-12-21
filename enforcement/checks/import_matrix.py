@@ -172,10 +172,11 @@ def string_opener(text, i):
     return ('"' + "#" * hashes, (j - i) + 1, "\\" + "#" * hashes)
 
 
-def strip_comments(text):
+def strip_comments(text, *, keep_paths=False):
     """Swift text with comments removed. A character scan, not a regex: string literals are
     tracked (plain, multiline and raw), and Swift's nested block comments close where Swift
-    closes them. Newlines survive so nothing shifts lines. String contents are blanked."""
+    closes them. Newlines survive so nothing shifts lines. Only the manifest reader keeps
+    plain path literals. Other strings cannot inject declarations or example imports."""
     out = []
     i, n = 0, len(text)
     depth = 0
@@ -205,7 +206,8 @@ def strip_comments(text):
             if text.startswith(escape, i):
                 i += len(escape) + 1
             elif text.startswith(closing, i):
-                out.append('""')
+                literal = text[begin:i] if keep_paths and plain else ""
+                out.append('"' + (literal if re.fullmatch(r"[a-zA-Z0-9_./-]+", literal) else "") + '"')
                 i += len(closing)
                 closing = None
             else:
@@ -214,7 +216,9 @@ def strip_comments(text):
                 i += 1
         elif (c == '"' or c == "#") and string_opener(text, i):
             closing, opener_len, escape = string_opener(text, i)
+            plain = opener_len == 1
             i += opener_len
+            begin = i
         elif c == "/" and nxt == "/":
             in_line = True
             i += 2
@@ -409,13 +413,35 @@ def joined(*parts):
 
 # ---- Swift
 
-def swift_location(parts, app_folders):
+def swift_source_targets(files):
+    """Recognize SwiftPM targets that own a whole Modules/<name>/Sources directory.
+
+    A conventional package with separate targets immediately below Sources still uses the
+    directory convention. Reading manifests as text keeps discovery offline.
+    """
+    targets = {}
+    for path in files:
+        if os.path.basename(path) != "Package.swift":
+            continue
+        manifest = strip_comments(read_text(path), keep_paths=True)
+        for target in re.split(r"\.(?:target|executableTarget)\s*\(", manifest)[1:]:
+            name = re.match(r'\s*name\s*:\s*"([\w.-]+)"', target)
+            root = re.search(r'\bpath\s*:\s*"(?:\./)?(Modules/[\w.-]+/Sources)/?"', target)
+            if name and root and root[1].split("/")[1] == name[1]:
+                targets[joined(os.path.dirname(path), root[1])] = name[1]
+    return targets
+
+
+def swift_location(parts, app_folders, targets=None):
     """(module name, root) of a Swift file, or None: a package target, else an app folder."""
     if any(p.endswith("Tests") for p in parts[:-1]):
         return None
     for index in range(len(parts) - 2, -1, -1):
         if parts[index] != "Sources":
             continue
+        root = "/".join(parts[:index + 1])
+        if targets and root in targets:
+            return targets[root], root
         if index + 2 < len(parts):
             return parts[index + 1], "/".join(parts[:index + 2])
         if index >= 1:   # legacy: Modules/<M>/Sources/<file> is one module M
@@ -511,8 +537,9 @@ def walk_swift(table):
     app_folders = [list(f) for f in sorted(project_folders, key=len, reverse=True)]
     app_names = {folder[-1] for folder, kind in project_folders.items() if kind == "app"}
     modules = {}
+    targets = swift_source_targets(files)
     for path in files:
-        found = swift_location(path.split("/"), app_folders)
+        found = swift_location(path.split("/"), app_folders, targets)
         if not found:
             continue
         name, root = found
