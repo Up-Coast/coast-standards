@@ -337,6 +337,47 @@ class AdoptTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(self.project.snapshot(), before, "a second run changes nothing")
 
+    def test_codex_uses_the_same_local_rules_and_preserves_project_instructions_on_update(self):
+        project = self.project
+        project.write("AGENTS.md", "# Keep these decisions\n")
+        self.assertEqual(project.adopt()[0], 0)
+        self.assertEqual(project.read("AGENTS.md"), "# Keep these decisions\n")
+        project.write("AGENTS.override.md", "Local override\n")
+        before = project.snapshot()
+        self.assertEqual(project.adopt("--codex", "--dry-run")[0], 0)
+        self.assertEqual(project.snapshot(), before)
+        code, out = project.adopt("--codex", "--checks-dir", "tools/checks")
+        self.assertEqual(code, 0, out)
+        self.assertIn("AGENTS.override.md takes precedence", out)
+        text = project.read("AGENTS.md")
+        self.assertTrue(text.startswith("# Keep these decisions\n"))
+        for path in (".coast-eng-standards/rules/00-priority-rules.md", "docs/domain-rules.md", "06-"):
+            self.assertIn(path, text)
+            self.assertIn(path, project.read("CLAUDE.md"))
+        self.assertIn('"tools/checks/own_checks.py" --worktree', text)
+        self.assertNotIn("{{", text)
+        project.write("AGENTS.md", text.replace("tools/checks", "obsolete") + "\nMy notes below.\n")
+        self.assertEqual(project.adopt()[0], 0)
+        self.assertEqual(project.read("AGENTS.md"), text + "\nMy notes below.\n")
+        self.assertEqual(project.read("AGENTS.override.md"), "Local override\n")
+
+    def test_codex_refuses_an_incomplete_block_or_a_link_before_installing(self):
+        project = self.project
+        project.write(".coast/standards-version", "2.9.0")
+        project.write(".coast/config.json", "{}")
+        project.write(".coast/platform", "ios")
+        project.write(".coast/installed.json", '{"files":[]}')
+        project.write("AGENTS.md", "<!-- coast-standards: begin (incomplete) -->\nKeep this\n")
+        before = project.snapshot()
+        with self.assertRaisesRegex(SystemExit, "AGENTS.md"):
+            project.adopt("--codex")
+        self.assertEqual(project.snapshot(), before)
+        os.rename(os.path.join(project.path, "AGENTS.md"), os.path.join(project.path, "personal.md"))
+        os.symlink("personal.md", os.path.join(project.path, "AGENTS.md"))
+        with self.assertRaisesRegex(SystemExit, "regular file"):
+            project.adopt("--codex")
+        self.assertIn("Keep this", project.read("personal.md"))
+
     def test_project_context_travels_with_the_rules_and_respects_the_layout(self):
         self.project.write(".coast-eng-standards/config.json", json.dumps({"layout": {
             "checks_dir": "tools/checks", "context_file": "guide/CLAUDE.md",
@@ -840,7 +881,7 @@ class AdoptTests(unittest.TestCase):
             self.assertRegex(out, rf"(?m)^gate-time {piece} \d+ {result}$")
             self.assertEqual(len(re.findall(rf"(?m)^gate-time {piece} ", out)), 1, f"one line for {piece}")
         self.assertEqual(self._calls(record), [
-            "npx --no-install prettier --check src/one.ts",
+            "npx --no-install prettier --check --ignore-unknown src/one.ts",
             "npx --no-install eslint --max-warnings 0 src/one.ts",
             "npx --no-install tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/coast-eng-standards/own.tsbuildinfo",
             "npx --no-install vitest run --passWithNoTests tests/one.test.ts"])

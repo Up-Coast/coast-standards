@@ -4,6 +4,19 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.1.0 — 2026-12-21
+
+Support project instructions for Codex and make changed-code checks reusable across editors.
+
+### Added
+
+- **Use Codex directly.** Run the installer with `--codex` to add a maintained section to the project's AGENTS.md. Both editors use the same local rule files. The new `own_checks.py --worktree` command runs the configured checks for changed code without staging anything. Claude Code session hooks remain specific to Claude Code.
+
+### Fixed
+
+- **Reuse checks only for matching inputs.** Identical text in a different file can select different tests. The cache now checks the path, content and checkout metadata. It reuses unchanged work through staging and commit, and discards stale results after other changes.
+- **Handle files without a Prettier parser.** A format check on changed files now respects Prettier's supported formats, including when the change contains a Git ignore file.
+
 ## 4.0.0 — 2026-12-21
 
 Give Coast Engineering Standards a dedicated project directory and report push timings.

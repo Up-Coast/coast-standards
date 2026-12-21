@@ -32,6 +32,8 @@ Run the next steps in the same shell, so `$v` is still set. To change the rules 
 
 ## 3. Preview the changes
 
+Using Codex? Add `--codex` to both installer commands below. It installs project instructions alongside those for Claude Code. See [Codex setup](ai-agents.md#codex-setup).
+
 This lists every file the installer would add or replace. It writes nothing.
 
 ```bash
@@ -58,13 +60,14 @@ What it adds:
 |---|---|
 | `.coast-eng-standards/checks/` | The checks |
 | `.githooks/` | The git hooks (`pre-commit`, `commit-msg`, `pre-push`) |
-| `.coast-eng-standards/hooks/`, `.claude/settings.json` | Guard-rails for AI coding agents |
+| `.coast-eng-standards/hooks/`, `.claude/settings.json` | Claude Code session checks |
 | `.coast-eng-standards/config.json` | Your settings (see [Options](options.md)) |
 | `.coast-eng-standards/ratchet-baseline.json` | Baselines (see below) |
 | `.coast-eng-standards/standards-version` | The installed version |
 | `docs/domain-rules.md` | The rules for your platform, if you had no copy |
 | Linter config | For your platform, if you had none |
-| `CLAUDE.md` | A short block so AI agents know the rules |
+| `CLAUDE.md` | Instructions for Claude Code |
+| `AGENTS.md` | Instructions for Codex when you use `--codex` |
 
 ## 5. Commit and push
 

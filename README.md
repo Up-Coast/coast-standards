@@ -8,7 +8,11 @@ Install it into a project and every commit and push is checked against the rules
 
 Supported platforms: iOS, macOS, Android, React Native, web (TypeScript) and Python services. Full documentation with search: [up-coast.github.io/coast-engineering-standards](https://up-coast.github.io/coast-engineering-standards/).
 
+Use [Codex or Claude Code](docs/ai-agents.md). Add `--codex` to the installer command for project-level `AGENTS.md` instructions. Both use the same local rules and Git hooks. The session hooks below run in Claude Code only.
+
 ## How this repo came to be
+
+*Original author’s account from the Claude-only period. For current agent support see [Working with AI coding agents](docs/ai-agents.md).*
 
 [Scroll past this section for installation info...]
 
@@ -108,7 +112,8 @@ Every task starts with two documents. The [priority rules](rules/00-priority-rul
 | `docs/domain-rules.md` | Your project’s platform rules. The installer updates them when the source release stamp advances and saves local edits in a backup. |
 | Linter and formatter configs | For example `.swiftlint.yml` or `eslint.config.mjs`. Only added when you do not have one. |
 | `.claude/skills/` | Two writing guides that AI agents follow when they write documentation. You can switch them off. |
-| `CLAUDE.md` | A block that tells AI agents the rules and how many are enforced by a check. |
+| `CLAUDE.md` | The Claude Code instructions, local rule imports and task index. |
+| `AGENTS.md` | With `--codex`, the Codex instructions, local rule paths, task index and verification commands. |
 | `.github/workflows/coast-eng-standards-main-check.yml` or `ci_scripts/ci_post_clone.sh` | Only with `--ci`: the template that runs the whole set of checks after each merge. See [Where the checks run](docs/where-the-checks-run.md). |
 
 On a first install the installer also builds the project once and scans every tracked file for secrets. It stops if it finds a secret.
@@ -119,7 +124,7 @@ An existing project does not have to fix everything first. The installer counts 
 
 **Already using version 2 or 3?** Read the [version 4 migration steps](docs/options.md#upgrade-from-version-2-or-3) before installing. The project directory, environment prefix and scheduled commands change.
 
-Projects update themselves. At the start of every Claude Code session, a project installs the newest release and commits it. A new major version is never installed automatically: you adopt it on purpose with `--release`. The session is then told what changed and to fix the existing code for any new rule: small fixes right away, larger ones only after the builder says yes. Set `auto_update` to `false` in `.coast-eng-standards/config.json` to turn this off. Details: [Automatic updates](docs/options.md#automatic-updates).
+Claude Code checks for updates when a session starts. Codex users run the installer explicitly. A new major version is never installed automatically: you adopt it on purpose with `--release`. The session is then told what changed and to fix the existing code for any new rule: small fixes right away, larger ones only after the builder says yes. Set `auto_update` to `false` in `.coast-eng-standards/config.json` to turn this off. Details: [Automatic updates](docs/options.md#automatic-updates).
 
 To update by hand:
 
@@ -244,7 +249,7 @@ Never skip the hooks with `--no-verify`. More cases are in [When a check stops y
 | [Where the checks run](docs/where-the-checks-run.md) | You want to know which machine runs each check, what it costs, or why a deploy did not happen. |
 | [What gets checked](docs/what-gets-checked.md) | You want to know which mistakes it catches. |
 | [When a check stops you](docs/when-a-check-stops-you.md) | Something was refused. |
-| [Working with AI coding agents](docs/ai-agents.md) | You use Claude Code or a similar tool. |
+| [Working with AI coding agents](docs/ai-agents.md) | You use Claude Code, Codex or another editor. |
 | [FAQ](docs/faq.md) | You want short answers to common questions. |
 | [The rules](rules/README.md) | You want to read the rules. Start with [`00-priority-rules.md`](rules/00-priority-rules.md): DRY is the rule above all others. |
 | [Enforcement](enforcement/README.md) | You want the design of the checks. |

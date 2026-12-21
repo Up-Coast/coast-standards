@@ -239,11 +239,33 @@ class Stop(OwnChecksCase):
         self.assertEqual(p.stop().returncode, 0)
         self.assertEqual(p.call_count(), 2, "an unchanged pass is not run again")
         self.assertEqual([entry["result"] for entry in p.log()], ["fail", "pass", "cached-pass"])
-        import hashlib
-        with open(os.path.join(p.path, "src/a.ts"), "rb") as handle:
-            digest = hashlib.sha256(handle.read()).hexdigest()
-        with open(os.path.join(p.git_dir, "coast-eng-standards-gate", "own", "passed.json"), encoding="utf-8") as handle:
-            self.assertIn(digest, json.load(handle))
+
+    def test_equal_bytes_at_another_path_cannot_borrow_a_pass(self):
+        p = self.project
+        p.write("src/b.ts", "export const a = 1;\n")
+        p.touch("src/a.ts")
+        self.assertEqual(p.stop().returncode, 0)
+        git(p.path, "add", "src/b.ts")
+        p.failing()
+        self.assertEqual(p.own("--staged").returncode, 1)
+        self.assertEqual(p.last_files(), ["src/b.ts"])
+
+    def test_worktree_checks_code_once_across_editors_and_git_until_inputs_change(self):
+        p = self.project
+        p.write("src/a.ts", "export const a = 3;\n")
+        git(p.path, "add", "src/a.ts")
+        p.write("src/b.ts", "export const b = 4;\n")
+        p.write("src/new.ts", "export const c = 5;\n")
+        self.assertEqual(p.own("--worktree").returncode, 0)
+        self.assertEqual(sorted(p.last_files()), ["src/a.ts", "src/b.ts", "src/new.ts"])
+        self.assertEqual(git(p.path, "diff", "--cached", "--name-only"), "src/a.ts")
+        self.assertEqual(p.own("--staged").returncode, 0)
+        self.assertEqual(p.call_count(), 1)
+        p.write("package.json", "{}\n")
+        p.failing()
+        self.assertEqual(p.own("--staged").returncode, 1)
+        self.assertEqual(p.own("--worktree").returncode, 1)
+        self.assertEqual(p.call_count(), 3)
 
     def test_a_stored_failure_runs_again_once_anything_else_in_the_tree_changed(self):
         p = self.project
