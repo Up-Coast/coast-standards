@@ -4,6 +4,15 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.0.0 — 2026-12-21
+
+Give Coast Engineering Standards a dedicated project directory and report push timings.
+
+### Changed
+
+- **Use a distinct project directory.** Version 4 moves the standards to `.coast-eng-standards/`. Run the installer explicitly. Review the migration instructions in docs/options.md for project scripts, runner labels, workflows, environment settings and scheduled jobs. Configured history branches stay intact. New installations use `coast-eng-standards-runs`.
+- **See where a push spends time.** The pre-push log includes the seconds spent waiting for a lock, selecting the scope, running each command and completing the hook, including refusals. The troubleshooting guide starts with measurements.
+
 ## 3.4.0 — 2026-12-21
 
 Test distinct behaviours and follow the configured verification schedule.

@@ -1278,7 +1278,7 @@ def tree_files():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Every public declaration carries a doc comment.")
-    parser.add_argument("--platform", default=os.environ.get("COAST_PLATFORM") or None)
+    parser.add_argument("--platform", default=os.environ.get("COAST_STANDARDS_PLATFORM") or None)
     parser.add_argument("--files", nargs="+")
     parser.add_argument("--all", action="store_true")
     parser.add_argument("--rule", default="DOC-1", help=argparse.SUPPRESS)

@@ -51,7 +51,7 @@ or with one of ``prose_extensions`` is not code. A path in one of ``full_run_cla
 
 An Xcode project has none the hook reads, so its build and tests run whole when code
 changed while its lint and format seats still take the file list. ``<prefix>SCOPE=all``
-in the environment (the layout's prefix, ``COAST_`` by default) forces everything —
+in the environment (the layout's prefix, ``COAST_STANDARDS_`` by default) forces everything —
 CI's word, or a person's. GOVERNING: agents never edit the files that define their own checks.
 """
 

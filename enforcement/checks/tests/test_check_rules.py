@@ -186,7 +186,7 @@ class DiffModeTests(unittest.TestCase):
 
     def test_a_governed_exception_covers_the_hatch(self):
         self.repo.write("Sources/App/StatusPanel.swift", SCRIM)
-        self.repo.write(".coast/rules-exceptions.json", {"exceptions": [
+        self.repo.write(".coast-eng-standards/rules-exceptions.json", {"exceptions": [
             {"id": "scrim-modal", "path": "Sources/App/StatusPanel.swift", "reason": "legacy", "who": "Pat Lee", "when": "2026-09-04"}]})
         head = self.repo.commit("excepted")
         self.assertEqual(self.repo.run(self.base, head, "--platform", "ios")[0], 0)
@@ -266,7 +266,7 @@ class TreeRatchetAndAdvisoryTests(unittest.TestCase):
         cr.SIGNATURES_FILE, cr.PATHS_FILE = self.original
 
     def baseline(self, count, deadline="2026-12-03"):
-        self.repo.write(".coast/ratchet-baseline.json", {"baselines": [
+        self.repo.write(".coast-eng-standards/ratchet-baseline.json", {"baselines": [
             {"id": "inline-comment", "count": count, "deadline": deadline, "written": "2026-09-04", "by": "adopt.py", "moves": []}]})
 
     def test_ratchet_equal_passes_rise_and_fall_fail_and_the_deadline_flips_it(self):
@@ -387,7 +387,7 @@ class WaveOneThroughTheRunnerTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("styling-literal", out)
         os.remove(os.path.join(self.repo.path, "Modules/Shared/Sources/Theme/Theme.swift"))  # or it is the second theme file
-        self.repo.write(".coast/paths.json", {"classes": {"theme": ["App/DesignSystem/Theme.swift"]}})
+        self.repo.write(".coast-eng-standards/paths.json", {"classes": {"theme": ["App/DesignSystem/Theme.swift"]}})
         head = self.repo.commit("override")
         code, out = self.repo.run(self.base, head, "--platform", "ios")
         self.assertEqual(code, 0, out)
@@ -430,7 +430,7 @@ class BuiltinSeverityTests(unittest.TestCase):
         self.repo.commit("a private import and an unused component")
 
     def configure(self, severity):
-        self.repo.write(".coast/config.json", {"rules": {"severity": severity}})
+        self.repo.write(".coast-eng-standards/config.json", {"rules": {"severity": severity}})
 
     def scan(self, only, *args):
         return self.repo.run("--platform", "web", "--only", only, "--today", "2026-12-01", *args)
@@ -449,7 +449,7 @@ class BuiltinSeverityTests(unittest.TestCase):
 
     def test_tree_builtin_ratchet_keeps_the_deadline_and_requires_a_lower_count(self):
         self.configure({"import-matrix": "ratchet"})
-        self.repo.write(".coast/ratchet-baseline.json", {"baselines": [
+        self.repo.write(".coast-eng-standards/ratchet-baseline.json", {"baselines": [
             {"id": "import-matrix", "count": 1, "deadline": "2026-12-02"}]})
         code, out = self.scan("import-matrix", "--tree")
         self.assertEqual(code, 0, out)
@@ -683,7 +683,7 @@ class ImportMatrixTests(unittest.TestCase):
         repo.write("src/modules/orders/index.ts", 'import { stripe } from "@/server/payments/stripe";\n')
         repo.commit("an undeclared folder is no module")
         self.assertEqual(self.failures(repo, "web")[0], [])
-        repo.write(".coast/module-kinds.json", {"version": 2, "module": ["src/server/*"]})
+        repo.write(".coast-eng-standards/module-kinds.json", {"version": 2, "module": ["src/server/*"]})
         failures, _, _ = self.failures(repo, "web")
         self.assertEqual([words.split(" — ")[0] for _, words in failures],
                          ["src/modules/orders imports src/server/payments/stripe.ts from inside src/server/payments"])
@@ -691,7 +691,7 @@ class ImportMatrixTests(unittest.TestCase):
     def test_web_shared_modules_keep_their_front_doors_and_direction(self):
         # MOD-3 and MOD-8 both apply. A kind override must never trade one check for the other.
         repo = self.web()
-        repo.write(".coast/module-kinds.json", {"version": 2, "shared": ["src/adapters/*"]})
+        repo.write(".coast-eng-standards/module-kinds.json", {"version": 2, "shared": ["src/adapters/*"]})
         roots = ("src/modules/core", "src/modules/ui", "src/modules/persistence", "src/adapters/storage")
         for root in roots:
             repo.write(root + "/index.ts", 'export { value } from "./private";\n')
@@ -763,7 +763,7 @@ class ImportMatrixTests(unittest.TestCase):
         self.assertEqual(self.inventory(repo)["modules"]["src/lib"]["files"],
                          [left + "/index.ts", right + "/index.ts"])
         self.assertEqual(self.failures(repo, "web")[0], [])
-        repo.write(".coast/module-kinds.json", {"version": 2, "shared": ["src/lib/*"]})
+        repo.write(".coast-eng-standards/module-kinds.json", {"version": 2, "shared": ["src/lib/*"]})
         modules = self.inventory(repo)["modules"]
         for root in (left, right):
             self.assertEqual(modules[root]["front_doors"], [root + "/index.ts"])
@@ -881,7 +881,7 @@ class ImportMatrixTests(unittest.TestCase):
         repo.write("Sources/Journal/J.swift", "import Insights\n")
         repo.write("Sources/Insights/I.swift", "struct I {}\n")
         repo.write("Sources/Kit/K.swift", "import Journal\n")
-        repo.write(".coast/module-kinds.json", {"app": ["App"], "feature": ["Journal", "Insights"], "shared": ["Kit"]})
+        repo.write(".coast-eng-standards/module-kinds.json", {"app": ["App"], "feature": ["Journal", "Insights"], "shared": ["Kit"]})
         repo.commit("an old kinds file")
         failures, _, _ = self.failures(repo, "ios")
         self.assertEqual(failures, [("Sources/Kit/K.swift", "Kit (shared) imports Journal — a shared module never depends on "
@@ -996,12 +996,12 @@ class PushPathCorrectnessTests(unittest.TestCase):
 
     def test_a_baseline_entry_without_a_deadline_is_refused(self):
         self.repo.write("Sources/App/A.swift", "let a = 1 // one\n")
-        self.repo.write(".coast/ratchet-baseline.json", {"baselines": [
+        self.repo.write(".coast-eng-standards/ratchet-baseline.json", {"baselines": [
             {"id": "inline-comment", "count": 1, "written": "2026-09-04", "by": "adopt.py", "moves": []}]})
         self.repo.commit("undated")
         code, out = self.repo.run("--tree", "--platform", "ios")
         self.assertEqual(code, 1)
-        self.assertIn("FAIL ratchet .coast/ratchet-baseline.json:0:inline-comment: the baseline entry for inline-comment has no deadline", out)
+        self.assertIn("FAIL ratchet .coast-eng-standards/ratchet-baseline.json:0:inline-comment: the baseline entry for inline-comment has no deadline", out)
         self.assertEqual(self.repo.run("--has-baseline", "inline-comment")[0], 1)
         code, out = self.repo.run("--ratchet", "build-warnings", "--count", "0", "--platform", "ios")
         self.assertEqual(code, 1)
@@ -1223,7 +1223,7 @@ class WebPrecisionTests(unittest.TestCase):
         _, out = self.repo.run("--tree", "--platform", "web")
         self.assertEqual([line.split(" ")[2].split(":")[0] for line in self.hits_of(out, "one-catalog-per-locale")],
                          ["src/features/billing/messages.json"])
-        self.repo.write(".coast/paths.json", {"classes": {"strings": ["src/features/**/messages.json"]}})
+        self.repo.write(".coast-eng-standards/paths.json", {"classes": {"strings": ["src/features/**/messages.json"]}})
         self.repo.commit("the project binds its strings home elsewhere")
         _, out = self.repo.run("--tree", "--platform", "web")
         flagged = sorted(line.split(" ")[2].split(":")[0] for line in self.hits_of(out, "one-catalog-per-locale"))
@@ -1266,7 +1266,7 @@ class ToolLogAndPerFileRatchetTests(unittest.TestCase):
         entry = {"id": signature_id, "count": count, "deadline": "2026-12-03", "written": "2026-09-04", "by": "adopt.py", "moves": []}
         if files is not None:
             entry["files"] = files
-        self.repo.write(".coast/ratchet-baseline.json", {"baselines": [entry]})
+        self.repo.write(".coast-eng-standards/ratchet-baseline.json", {"baselines": [entry]})
 
     def test_warnings_are_distinct_lines_and_findings_are_every_line(self):
         log = self.log("build.log", "Sources/App/A.swift:1:1: warning: w\nSources/App/A.swift:1:1: warning: w\n"

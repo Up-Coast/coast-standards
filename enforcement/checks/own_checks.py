@@ -12,7 +12,7 @@ The checks themselves are the pre-push hook's ``--own`` mode (one home for each 
 commands); this file decides WHAT is checked and WHEN, and keeps the results.
 
 ``--touched`` appends the edited file's repo-relative path to
-``<git dir>/coast-gate/own/<session_id>[.<agent_id>].touched``. Claude Code gives every hook
+``<git dir>/coast-eng-standards-gate/own/<session_id>[.<agent_id>].touched``. Claude Code gives every hook
 ``session_id``, ``transcript_path``, ``cwd`` and ``hook_event_name`` on stdin, and inside a
 subagent also ``agent_id`` and ``agent_type``; the edit tools give ``tool_input.file_path``.
 
@@ -45,10 +45,10 @@ several sessions on one machine run one at a time.
 way. When every one's content at the tip is in ``passed.json`` the seat passes at once;
 otherwise it runs ``pre-push --own`` on them (same lock, same limit) and exits 1 on a failure.
 
-Every run appends one JSON line to ``<git common dir>/coast-gate/own-checks.jsonl``:
+Every run appends one JSON line to ``<git common dir>/coast-eng-standards-gate/own-checks.jsonl``:
 ``{"date", "session", "files", "result": pass|fail|cached-pass|cached-fail|not-judged, "failed", "seconds"}``.
 
-``<prefix>OWN_COMMAND`` (the layout's env prefix, ``COAST_`` by default) replaces the battery
+``<prefix>OWN_COMMAND`` (the layout's env prefix, ``COAST_STANDARDS_`` by default) replaces the battery
 command ``sh <hooks dir>/pre-push`` (the tests use it). GOVERNING: agents never edit the files
 that define their own checks. Stdlib only.
 """
@@ -109,8 +109,8 @@ class Checkout:
         self.root = root
         self.layout = _layout.load(root)
         self.git_dir, self.common_dir = git_dirs(root)
-        self.own_dir = os.path.join(self.git_dir, "coast-gate", "own")
-        self.shared_dir = os.path.join(self.common_dir, "coast-gate")
+        self.own_dir = os.path.join(self.git_dir, "coast-eng-standards-gate", "own")
+        self.shared_dir = os.path.join(self.common_dir, "coast-eng-standards-gate")
         try:
             table = _config.load(root)
         except _config.ConfigError:

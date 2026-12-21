@@ -9,7 +9,7 @@ set -u
 export PYTHONDONTWRITEBYTECODE=1
 file=$1
 # The layout (the state dir's name is the one the hook carries; the rest is the table adopt.py rendered).
-state=${COAST_STATE_DIR:-.coast}
+state=${COAST_STANDARDS_STATE_DIR:-.coast-eng-standards}
 if [ ! -f "$state/layout.sh" ]; then
   echo "FAIL commit-msg $state/layout.sh:0:missing: the layout file is not written — run enforcement/adopt.py from the standards repo" >&2
   exit 1

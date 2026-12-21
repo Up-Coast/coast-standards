@@ -3,7 +3,7 @@ re-run takes only what failed and what changed since, and ``may-run`` lets a who
 type check through once and refuses it after, unless the builder excused the rule.
 
 The battery is a stub (team_repo.py) put in place of the pre-push hook through
-COAST_FULL_COMMAND; no real test runner or type checker runs.
+COAST_STANDARDS_FULL_COMMAND; no real test runner or type checker runs.
 
 Run from the repo root:  python3 tools/run_tests.py test_full_check
 """
@@ -176,12 +176,12 @@ class MayRunTest(unittest.TestCase):
         self.may_run()
         tomorrow = (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
         excuse = {"seat": "full-run-once", "reason": "the runner is down", "who": "the builder", "when": "2026-01-01", "until": tomorrow}
-        self.repo.write(".coast/rules-exceptions.json", json.dumps({"exceptions": [excuse]}))
+        self.repo.write(".coast-eng-standards/rules-exceptions.json", json.dumps({"exceptions": [excuse]}))
         status, out, _ = self.may_run()
         self.assertEqual(status, 0)
         self.assertIn("excused by the builder until", out)
         excuse["until"] = "2001-01-01"
-        self.repo.write(".coast/rules-exceptions.json", json.dumps({"exceptions": [excuse]}))
+        self.repo.write(".coast-eng-standards/rules-exceptions.json", json.dumps({"exceptions": [excuse]}))
         status, _, err = self.may_run()
         self.assertEqual(status, 2)
         self.assertIn("expired 2001-01-01", err)

@@ -52,7 +52,7 @@ A project with no feature module (no ``module`` or ``interface`` kind) is not ju
 ``modules_advisory(platform)``, the advisory shown on every push (``no-modules``), never a refusal.
 
 Usage: import_matrix.py [--platform <name>] [--advisory | --inventory]   (run from the repository root;
-       the platform also comes from COAST_PLATFORM)
+       the platform also comes from COAST_STANDARDS_PLATFORM)
 """
 import argparse
 import ast
@@ -1138,7 +1138,7 @@ def modules_advisory(platform):
 
 def main():
     parser = argparse.ArgumentParser(description="Check imports between modules.", allow_abbrev=False)
-    parser.add_argument("--platform", choices=LAYOUT_OF_PLATFORM, default=os.environ.get("COAST_PLATFORM"))
+    parser.add_argument("--platform", choices=LAYOUT_OF_PLATFORM, default=os.environ.get("COAST_STANDARDS_PLATFORM"))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--advisory", action="store_true", help="only report projects without feature modules")
     mode.add_argument("--inventory", action="store_true",
@@ -1146,7 +1146,7 @@ def main():
     args = parser.parse_args()
     platform = args.platform
     if not platform:
-        raise SystemExit("import_matrix.py: the project's platform is not known — set COAST_PLATFORM "
+        raise SystemExit("import_matrix.py: the project's platform is not known — set COAST_STANDARDS_PLATFORM "
                          "or pass --platform <name>; expected one of " + ", ".join(sorted(LAYOUT_OF_PLATFORM)))
     if args.inventory:
         if LAYOUT_OF_PLATFORM.get(platform) != "node":

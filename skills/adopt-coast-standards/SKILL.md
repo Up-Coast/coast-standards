@@ -31,14 +31,14 @@ This skill says where the releases are and how to run the installer. The install
    | Question | When to ask | Where the answer goes |
    |---|---|---|
    | Which platform? | The installer could not tell | `--platform ios\|macos\|android\|react-native\|web\|python` |
-   | Where is the theme file (colours, fonts, spacing)? | The dry run did not find one | The `theme` entry in `.coast/paths.json` (the user's file to edit) |
+   | Where is the theme file (colours, fonts, spacing)? | The dry run did not find one | The `theme` entry in `.coast-eng-standards/paths.json` (the user's file to edit) |
    | Whose name goes on the baselines? | The git user name is wrong | `--by <name>` |
    | The builder's name and the product's name | Always | `--owner <name>`, `--product <name>` (used in every refusal message and the `CLAUDE.md` block) |
    | Should any rule, pre-push check or session hook be off? | Always | See below |
-   | Is there a check this machine cannot run yet (for example, a build that needs secrets)? | Always | A dated skip in `.coast/rules-exceptions.json`, never a permanent switch-off |
+   | Is there a check this machine cannot run yet (for example, a build that needs secrets)? | Always | A dated skip in `.coast-eng-standards/rules-exceptions.json`, never a permanent switch-off |
 
    The installer asks the on/off questions itself when run in a terminal. From an agent session, either:
-   - pass `--yes` (everything on), then have the user put their answers in `.coast/config.json`, or
+   - pass `--yes` (everything on), then have the user put their answers in `.coast-eng-standards/config.json`, or
    - have the user run `adopt.py <project> --init` in a terminal themselves.
 
 4. **Install.** Then commit the files it wrote and push. The first push runs every check.
@@ -51,11 +51,11 @@ This skill says where the releases are and how to run the installer. The install
    - the files added,
    - the "rules enforced by a check" number the installer printed,
    - the baselines (counts of existing problems that may only go down) and their deadline, 90 days out,
-   - the version now recorded in `.coast/standards-version`.
+   - the version now recorded in `.coast-eng-standards/standards-version`.
 
 ## Upgrading
 
-A project upgrades itself at the start of every Claude Code session while `auto_update` is on in `.coast/config.json` (the default). To upgrade by hand, run the installer again with a newer release:
+A project upgrades itself at the start of every Claude Code session while `auto_update` is on in `.coast-eng-standards/config.json` (the default). To upgrade by hand, run the installer again with a newer release:
 
 ```bash
 python3 ~/.cache/coast-standards/<any version>/enforcement/adopt.py <project> --release <new version>
@@ -65,6 +65,6 @@ It replaces its own files, keeps anything the project edited, and lowers any bas
 
 ## Rules for the agent
 
-- **Never edit these by hand:** `.coast/` (the checks, the session hook, the config, the baselines), `.githooks/`, `.claude/settings.json`, or the rules document. They define the project's checks. Change the checks by upgrading.
+- **Never edit these by hand:** `.coast-eng-standards/` (the checks, the session hook, the config, the baselines), `.githooks/`, `.claude/settings.json`, or the rules document. They define the project's checks. Change the checks by upgrading.
 - **The config and the exceptions file belong to the user.** Tell them what to write; do not write it yourself.
 - **Never pass `--no-verify`.** When a check stops you, read the refusal line: it names the rule and what to do. For more, read `docs/when-a-check-stops-you.md` in the release.

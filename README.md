@@ -98,18 +98,18 @@ Every task starts with two documents. The [priority rules](rules/00-priority-rul
 
 | Where | What |
 |---|---|
-| `.coast/checks/` | The rules scanner and the other checks. |
-| `.coast/rules/` | The priority rules, numbered task guides and license from the installed release. The installer maintains these files. |
+| `.coast-eng-standards/checks/` | The rules scanner and the other checks. |
+| `.coast-eng-standards/rules/` | The priority rules, numbered task guides and license from the installed release. The installer maintains these files. |
 | `.githooks/` | Three git hooks: `pre-commit`, `commit-msg` and `pre-push`. The installer sets `core.hooksPath` to this folder. |
-| `.coast/hooks/claude-hook.py` and `.claude/settings.json` | The Claude Code session hooks (guard-rails for AI agents). |
-| `.coast/config.json` | Your settings. See [Customize](#customize). |
-| `.coast/ratchet-baseline.json` | The baselines: counts of problems the project already had. Duplicated code has none: every copy refuses. |
-| `.coast/standards-version` | The release your project carries. |
+| `.coast-eng-standards/hooks/claude-hook.py` and `.claude/settings.json` | The Claude Code session hooks (guard-rails for AI agents). |
+| `.coast-eng-standards/config.json` | Your settings. See [Customize](#customize). |
+| `.coast-eng-standards/ratchet-baseline.json` | The baselines: counts of problems the project already had. Duplicated code has none: every copy refuses. |
+| `.coast-eng-standards/standards-version` | The release your project carries. |
 | `docs/domain-rules.md` | Your project’s platform rules. The installer updates them when the source release stamp advances and saves local edits in a backup. |
 | Linter and formatter configs | For example `.swiftlint.yml` or `eslint.config.mjs`. Only added when you do not have one. |
 | `.claude/skills/` | Two writing guides that AI agents follow when they write documentation. You can switch them off. |
 | `CLAUDE.md` | A block that tells AI agents the rules and how many are enforced by a check. |
-| `.github/workflows/coast-main-check.yml` or `ci_scripts/ci_post_clone.sh` | Only with `--ci`: the template that runs the whole set of checks after each merge. See [Where the checks run](docs/where-the-checks-run.md). |
+| `.github/workflows/coast-eng-standards-main-check.yml` or `ci_scripts/ci_post_clone.sh` | Only with `--ci`: the template that runs the whole set of checks after each merge. See [Where the checks run](docs/where-the-checks-run.md). |
 
 On a first install the installer also builds the project once and scans every tracked file for secrets. It stops if it finds a secret.
 
@@ -117,7 +117,9 @@ An existing project does not have to fix everything first. The installer counts 
 
 ## Update to a newer release
 
-Projects update themselves. At the start of every Claude Code session, a project installs the newest release and commits it. A new major version is never installed automatically: you adopt it on purpose with `--release`. The session is then told what changed and to fix the existing code for any new rule: small fixes right away, larger ones only after the builder says yes. Set `auto_update` to `false` in `.coast/config.json` to turn this off. Details: [Automatic updates](docs/options.md#automatic-updates).
+**Already using version 2 or 3?** Read the [version 4 migration steps](docs/options.md#upgrade-from-version-2-or-3) before installing. The project directory, environment prefix and scheduled commands change.
+
+Projects update themselves. At the start of every Claude Code session, a project installs the newest release and commits it. A new major version is never installed automatically: you adopt it on purpose with `--release`. The session is then told what changed and to fix the existing code for any new rule: small fixes right away, larger ones only after the builder says yes. Set `auto_update` to `false` in `.coast-eng-standards/config.json` to turn this off. Details: [Automatic updates](docs/options.md#automatic-updates).
 
 To update by hand:
 
@@ -132,7 +134,7 @@ To update by hand:
 What an update does:
 
 - It replaces its own files and keeps files you edited.
-- It keeps your settings in `.coast/config.json`.
+- It keeps your settings in `.coast-eng-standards/config.json`.
 - It lowers any baseline count that fell.
 - When the release has newer platform rules, it replaces `docs/domain-rules.md`. If you had edited it, your copy is kept as `docs/domain-rules.v<release>.md`.
 - It changes nothing when nothing changed.
@@ -141,11 +143,11 @@ Each project holds its own copy of the rules and checks, like a dependency. Ever
 
 ## Customize
 
-All settings live in one file in your project: **`.coast/config.json`**. The full list of settings is in [Options](docs/options.md).
+All settings live in one file in your project: **`.coast-eng-standards/config.json`**. The full list of settings is in [Options](docs/options.md).
 
 ### Create the settings file
 
-The installer writes `.coast/config.json` on the first install.
+The installer writes `.coast-eng-standards/config.json` on the first install.
 
 | You run | What happens |
 |---|---|
@@ -158,7 +160,7 @@ After that, edit the file by hand. The next commit, push or agent action reads i
 
 ### Switch something off
 
-Add its name to the matching `off` list in `.coast/config.json`:
+Add its name to the matching `off` list in `.coast-eng-standards/config.json`:
 
 ```json
 {
@@ -194,7 +196,7 @@ Details for each are in [Options](docs/options.md#settings-file).
 
 ### Excuse a check for a while
 
-To skip one step of the pre-push hook until a date, add an entry to **`.coast/rules-exceptions.json`**:
+To skip one step of the pre-push hook until a date, add an entry to **`.coast-eng-standards/rules-exceptions.json`**:
 
 ```json
 {
@@ -213,7 +215,7 @@ The same file can also excuse one scanner rule on one file. See [Options](docs/o
 
 ### Who may change these files
 
-`.coast/config.json`, `.coast/rules-exceptions.json` and the installed checks define what is enforced. AI agents are refused when they try to edit them. A switch or an exception is always a person's decision.
+`.coast-eng-standards/config.json`, `.coast-eng-standards/rules-exceptions.json` and the installed checks define what is enforced. AI agents are refused when they try to edit them. A switch or an exception is always a person's decision.
 
 When a newer instruction from a project's builder conflicts with a rule here, the newer instruction wins. Update the rules in the same session so they do not stay out of date.
 

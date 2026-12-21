@@ -85,7 +85,7 @@ class DecideTests(unittest.TestCase):
 
     def test_a_manifest_a_governing_file_and_an_unowned_file_run_everything(self):
         self.assertEqual(self.decide(["Package.swift"]).kind, "all")
-        self.assertIn("the checks themselves changed", self.decide([".coast/config.json", "docs/x.md"]).reason)
+        self.assertIn("the checks themselves changed", self.decide([".coast-eng-standards/config.json", "docs/x.md"]).reason)
         self.assertEqual(self.decide([".swiftlint.yml"]).kind, "all")
         unowned = self.decide(["Scripts/build.sh"])
         self.assertEqual(unowned.kind, "all")

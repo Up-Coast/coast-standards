@@ -58,7 +58,7 @@
 # jscpd, the whole-tree scan and the doc-comment count run whenever code changed:
 # a clone pairs a changed file with an unchanged one, so the tree is their unit.
 # A refused push ends with the failure lines and the path of its whole output
-# (<git dir>/coast-gate/last-push.log); a retry of refused jest or vitest tests runs only the
+# (<git dir>/coast-eng-standards-gate/last-push.log); a retry of refused jest or vitest tests runs only the
 # failed test files plus what the changes since reach (see retry_listing below).
 # A push that updates only work branches (no default branch, no tag) runs NO check: a work
 # branch is a backup of work in progress, pushed as often as it is committed, compiling or
@@ -96,7 +96,7 @@ set -u
 # THE WHOLE OUTPUT IS KEPT. A refused push used to scroll its failing test names off the
 # screen, and a session that kept only the last lines had to run the whole suite again to
 # learn which test failed. The hook runs itself once more under tee: everything it prints
-# goes to the terminal and to <git dir>/coast-gate/last-push.log, and a refusal ends with
+# goes to the terminal and to <git dir>/coast-eng-standards-gate/last-push.log, and a refusal ends with
 # the failure lines gathered from that log and the log's path.
 failure_lines() {  # <log> [<most>]: one line per failure, colour codes stripped, in the order printed
   tr -d '\033' < "$1" | sed 's/\[[0-9;]*m//g' \
@@ -112,11 +112,21 @@ fi
 # --own and --full are run by a program that keeps their output itself, so they are not teed into the
 # push's log.
 case "${1-}" in --own|--full) gate_tee=0 ;; *) gate_tee=1 ;; esac
-if [ "$gate_tee" = 1 ] && [ -z "${COAST_GATE_TEED:-}" ]; then
+if [ "$gate_tee" = 1 ] && [ -z "${COAST_STANDARDS_GATE_TEED:-}" ]; then
   gate_self=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$0")
-  gate_dir=$(git rev-parse --absolute-git-dir 2>/dev/null)/coast-gate
+  gate_dir=$(git rev-parse --absolute-git-dir 2>/dev/null)/coast-eng-standards-gate
   if mkdir -p "$gate_dir" 2>/dev/null && gate_tmp=$(mktemp "$gate_dir/push.XXXXXX"); then
-    { COAST_GATE_TEED=1 sh "$gate_self" "$@" 2>&1; echo $? > "$gate_tmp.status"; } | tee "$gate_tmp"
+    {
+      push_started=$(date +%s)
+      COAST_STANDARDS_GATE_TEED=1 sh "$gate_self" "$@" 2>&1
+      push_status=$?
+      echo "$push_status" > "$gate_tmp.status"
+      if [ "${1-}" != --measure ]; then
+        push_result=ok
+        [ "$push_status" = 0 ] || push_result=failed
+        printf 'push-time total %s %s\n' "$(( $(date +%s) - push_started ))" "$push_result"
+      fi
+    } | tee "$gate_tmp"
     gate_status=$(cat "$gate_tmp.status" 2>/dev/null)
     gate_status=${gate_status:-1}
     rm -f "$gate_tmp.status"
@@ -131,12 +141,12 @@ if [ "$gate_tee" = 1 ] && [ -z "${COAST_GATE_TEED:-}" ]; then
 fi
 
 cd "$(git rev-parse --show-toplevel)" || exit 1
-gate_dir=$(git rev-parse --absolute-git-dir)/coast-gate
+gate_dir=$(git rev-parse --absolute-git-dir)/coast-eng-standards-gate
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_PREFIX
 export PYTHONDONTWRITEBYTECODE=1   # the checks leave no __pycache__ in the project
 export SWT_SF_SYMBOLS_ENABLED=0   # Swift Testing's marks paste as plain text
 
-state=${COAST_STATE_DIR:-.coast}
+state=${COAST_STANDARDS_STATE_DIR:-.coast-eng-standards}
 if [ ! -f "$state/layout.sh" ]; then
   echo "FAIL pre-push $state/layout.sh:0:missing: the layout file is not written — run enforcement/adopt.py from the standards repo" >&2
   exit 1
@@ -403,7 +413,9 @@ if [ ! -t 0 ] && { [ "$mode" = push ] || [ "$mode" = seat ]; }; then
 fi
 
 if [ "$seats" = all ] && [ "$keep_going" = 0 ]; then
-  take_push_lock || exit 1
+  lock_started=$(date +%s)
+  take_push_lock || { printf 'push-time lock %s failed\n' "$(( $(date +%s) - lock_started ))"; exit 1; }
+  printf 'push-time lock %s ok\n' "$(( $(date +%s) - lock_started ))"
   remote_still_ours || exit 1
 fi
 
@@ -497,8 +509,12 @@ else
   scope_args=$ranges
 fi
 # shellcheck disable=SC2086
+scope_started=$(date +%s)
 scope=$(python3 "$checks/scope.py" --platform "$platform" --files-to "$scope_files_listing" --measured-to "$scope_measured_listing" --tests-to "$scope_tests_listing" --only-testing-to "$scope_only_testing_listing" --direct-tests-to "$scope_direct_tests_listing" ${scope_paths_from:+--paths-from "$scope_paths_from"} $scope_args) \
   || { echo "FAIL pre-push $checks/scope.py:0:scope: what this push changed could not be read — see the lines above" >&2; exit 1; }
+if [ "$mode" = push ] || [ "$mode" = seat ]; then
+  printf 'push-time scope %s ok\n' "$(( $(date +%s) - scope_started ))"
+fi
 eval "$scope"
 if [ "$mode" = own ]; then
   # Every changed file is read by the linter and the formatter, whatever the scope says of the build.
@@ -522,10 +538,11 @@ previous_hooks() {
   # An executable hook runs as itself (its shebang may say python or bash); one that
   # is not executable is handed to sh.
   if [ -x "$previous/pre-push" ]; then set -- "$previous/pre-push"; else set -- sh "$previous/pre-push"; fi
+  # Only the chained hook receives the legacy signal. Older projects use it to skip duplicate tests.
   if [ -n "$refs_file" ]; then
-    "$@" "$push_remote" "$push_url" < "$refs_file"
+    COAST_GATE=1 "$@" "$push_remote" "$push_url" < "$refs_file"
   else
-    "$@" "$push_remote" "$push_url" < /dev/null
+    COAST_GATE=1 "$@" "$push_remote" "$push_url" < /dev/null
   fi
 }
 
@@ -568,8 +585,13 @@ running_deferred=1 run $(quote_args "$name" "$@")
     note_seat_time "$run_seat" $(( $(date +%s) - run_started )) "$run_result"
     return 0
   fi
-  if ! "$@"; then
-    printf 'gate: %s failed — the push was refused. Fix what it printed, then push again.\n' "$name" >&2
+  push_seat=$gate_seat; push_label=$name; seat_started=$(date +%s)
+  if "$@"; then push_outcome=ok; else push_outcome=failed; fi
+  if [ "$mode" != measure ]; then
+    printf 'push-time %s %s %s\n' "$push_seat" "$(( $(date +%s) - seat_started ))" "$push_outcome"
+  fi
+  if [ "$push_outcome" = failed ]; then
+    printf 'gate: %s failed — the push was refused. Fix what it printed, then push again.\n' "$push_label" >&2
     exit 1
   fi
 }
@@ -815,7 +837,7 @@ xcode_tests() {  # <scheme> [<xcodebuild argument>…] (the finish-time check pa
   return $status
 }
 # A RETRY RUNS ONLY WHAT FAILED (jest and vitest). A refused push records which test files
-# failed, at which commit, against which remote tip (<git dir>/coast-gate/failed-tests).
+# failed, at which commit, against which remote tip (<git dir>/coast-eng-standards-gate/failed-tests).
 # The next push to the same remote tip, from a descendant of that commit, runs those test
 # files plus the tests related to every file changed since, not the whole related set
 # again: the rest passed on the recorded commit and nothing they import has changed. Any
@@ -1072,9 +1094,9 @@ if [ "$mode" = own ]; then
           # The whole project, incrementally, with a build-info file of its own: tsc loads everything
           # a file imports, so a check of a few files costs nearly the whole project, while a repeat
           # run with the build-info file re-checks only what changed. Every error refuses.
-          mkdir -p node_modules/.cache/coast 2>/dev/null
+          mkdir -p node_modules/.cache/coast-eng-standards 2>/dev/null
           run "types (tsc --noEmit --incremental, the whole project)" npx --no-install tsc --noEmit \
-            --incremental --tsBuildInfoFile node_modules/.cache/coast/own.tsbuildinfo
+            --incremental --tsBuildInfoFile node_modules/.cache/coast-eng-standards/own.tsbuildinfo
         else
           own_skip types "no tsconfig.json"
         fi
@@ -1515,10 +1537,13 @@ PYTHON
 }
 wants gh-ruleset && run "gh-ruleset (protected main)" gh_ruleset_seat
 
-# The project's own hook runs before the test seats; COAST_GATE tells it the gate
+# The project's own hook runs before the test seats; COAST_STANDARDS_GATE tells it the gate
 # runs the tests, so a hook that also runs them can leave them to the gate.
-export COAST_GATE=1
-[ "$seats" = all ] && [ "$keep_going" = 0 ] && run "the hooks this project already had" previous_hooks
+export COAST_STANDARDS_GATE=1
+if [ "$seats" = all ] && [ "$keep_going" = 0 ] && [ -f "$state/previous-hooks-path" ]; then
+  gate_seat=project-hook
+  run "the hooks this project already had" previous_hooks
+fi
 
 # ------------------------------------------------------------------ own-checks: proven at finish time
 # Under full_checks.where = after-merge the build and the tests run after the merge, and the push

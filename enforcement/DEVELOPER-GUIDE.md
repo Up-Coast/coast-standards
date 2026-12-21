@@ -69,7 +69,7 @@ It is Python 3 (standard library only) and POSIX `sh`. It also needs the platfor
 | **Scope** | What a push changed: `none` (prose only), `files` (code), or `all` (the checks themselves). |
 | **Governing file** | A file that defines the checks. The installer replaces it, and agents may not edit it. |
 | **Seed** | A file the installer writes once; the builder controls it afterwards. |
-| **Exception** | A person's entry in `.coast/rules-exceptions.json` that excuses a signature on a path, or a seat until a date. |
+| **Exception** | A person's entry in `.coast-eng-standards/rules-exceptions.json` that excuses a signature on a path, or a seat until a date. |
 | **The number** | "Rules enforced by a check N of M", shown in `CLAUDE.md`, the verifier output, the session-start context and Coast's Rules tab. |
 
 The number's wording lives in `enforcement/checks/vocabulary.json`. To rename it, change `label`, add the old wording to `retired`, and run the tests. `test_vocabulary.py` lists every page still using the old wording.
@@ -108,13 +108,13 @@ Pinned versions are in [TOOLCHAIN.md](TOOLCHAIN.md).
 
 A first adoption:
 
-1. Copies the checks to `.coast/checks/`, the numbered rules and license to `.coast/rules/`, and the git hooks to `.githooks/`.
+1. Copies the checks to `.coast-eng-standards/checks/`, the numbered rules and license to `.coast-eng-standards/rules/`, and the git hooks to `.githooks/`.
 2. Installs the session hook and its keys in `.claude/settings.json`.
-3. Writes `.coast/config.json` and `.coast/layout.sh`.
+3. Writes `.coast-eng-standards/config.json` and `.coast-eng-standards/layout.sh`.
 4. Writes linter configs and `docs/domain-rules.md` if missing.
-5. Records the theme file in `.coast/paths.json`.
-6. Measures existing problems and writes `.coast/ratchet-baseline.json`, with a deadline `ratchet_days` (default 90) away.
-7. Reports how many duplicated blocks the tree has outside tests (the push refuses every one), and removes a `.coast/jscpd-baseline.json` an earlier release wrote.
+5. Records the theme file in `.coast-eng-standards/paths.json`.
+6. Measures existing problems and writes `.coast-eng-standards/ratchet-baseline.json`, with a deadline `ratchet_days` (default 90) away.
+7. Reports how many duplicated blocks the tree has outside tests (the push refuses every one), and removes a `.coast-eng-standards/jscpd-baseline.json` an earlier release wrote.
 8. Rewrites the marked block in `CLAUDE.md`.
 9. Sets `core.hooksPath` to `.githooks`, remembering any previous hooks path.
 10. Scans tracked files for secrets, and exits 1 if it finds any.
@@ -139,10 +139,10 @@ A re-run replaces governing files, keeps seeds you edited, lowers baselines whos
 From the project root:
 
 ```bash
-python3 .coast/checks/check_rules.py --tree --platform ios
-python3 .coast/checks/check_rules.py --staged --platform ios
-python3 .coast/checks/check_rules.py origin/main HEAD --platform ios
-python3 .coast/checks/check_rules.py --files Sources/App/HomeView.swift --platform ios
+python3 .coast-eng-standards/checks/check_rules.py --tree --platform ios
+python3 .coast-eng-standards/checks/check_rules.py --staged --platform ios
+python3 .coast-eng-standards/checks/check_rules.py origin/main HEAD --platform ios
+python3 .coast-eng-standards/checks/check_rules.py --files Sources/App/HomeView.swift --platform ios
 sh .githooks/pre-push --seat lint
 sh .githooks/pre-push --seat build,tests
 ```
@@ -150,7 +150,7 @@ sh .githooks/pre-push --seat build,tests
 The number, from the standards repo, with the project's switches:
 
 ```bash
-python3 enforcement/checks/verify_rules.py --document /path/to/project/docs/domain-rules.md --platform ios --config /path/to/project/.coast/config.json
+python3 enforcement/checks/verify_rules.py --document /path/to/project/docs/domain-rules.md --platform ios --config /path/to/project/.coast-eng-standards/config.json
 ```
 
 ---
@@ -169,7 +169,7 @@ The H1 and any "Sources" section are not rules.
 ### 4.2 The tag grammar
 
 ```
-[Coast standard; check: scan:ui-string-literal]
+[Coast Engineering Standards; check: scan:ui-string-literal]
 [Swift practice; check: swiftlint:force_unwrapping, swiftlint:force_try]
 [SRP; check: advisory:type-size, review]
 ```
@@ -228,8 +228,8 @@ check_rules.py --has-baseline <id> [--per-file] exit 0 if the baseline has an en
 | Option | What it does |
 |---|---|
 | `--only id[,id]` | Runs only these signatures (used by the secret scan). |
-| `--paths-override <file>` | The project's path-class file; default `.coast/paths.json`. |
-| `COAST_PLATFORM` | Sets the platform instead of `--platform`. |
+| `--paths-override <file>` | The project's path-class file; default `.coast-eng-standards/paths.json`. |
+| `COAST_STANDARDS_PLATFORM` | Sets the platform instead of `--platform`. |
 
 Run it from the repository root. It applies the project's config on every run, and refuses a config that raises a severity.
 
@@ -311,7 +311,7 @@ Each signature needs fixtures in `checks/tests/plants/<platform>/`: `<id>.fail.<
 |---|---|---|
 | `ui-string-literal` | `literals.py` | User-facing text written inline (Swift, Kotlin/XML, TSX/JSX, Python). |
 | `doc-comments` | `check_doc_comments.py` | Public declarations with no doc comment (§6). |
-| `import-matrix` | `import_matrix.py` | Imports between modules: only through a module's front door, never one implementation from another, no cycles (web, React Native, Python), nothing imports the app, shared modules never import a feature. Public Next.js server entries need a side-effect import of `server-only`. Kinds come from conventions or `.coast/module-kinds.json`. |
+| `import-matrix` | `import_matrix.py` | Imports between modules: only through a module's front door, never one implementation from another, no cycles (web, React Native, Python), nothing imports the app, shared modules never import a feature. Public Next.js server entries need a side-effect import of `server-only`. Kinds come from conventions or `.coast-eng-standards/module-kinds.json`. |
 | `no-modules` | `import_matrix.py` | `advisory`: the project has no feature module. Printed on every push; never a refusal. |
 | `blocking-call` (python) | `async_blocking.py` | Blocking calls inside `async def`. |
 | `test-criterion-tag` | `test_criteria.py` | Tests with no `AC-<n>` or "criterion" in the name, the three lines above, or the first body line. |
@@ -327,7 +327,7 @@ Added-scope built-ins read the whole file but report only added lines.
 
 ### 5.5 Ratchets and baselines
 
-`.coast/ratchet-baseline.json`:
+`.coast-eng-standards/ratchet-baseline.json`:
 
 ```json
 {
@@ -357,7 +357,7 @@ Added-scope built-ins read the whole file but report only added lines.
 - Only a person moves a deadline, recorded under `moves`.
 - Nothing raises a count.
 
-### 5.6 Path classes: `paths.json` and `.coast/paths.json`
+### 5.6 Path classes: `paths.json` and `.coast-eng-standards/paths.json`
 
 Each platform has `extensions` (source file types), `order` (which class wins) and `classes` (name → globs). A file belongs to the first matching class in `order`.
 
@@ -366,7 +366,7 @@ Shipped classes: `git`, `governing`, `plans`, `generated`, `schema`, `theme`, `u
 - `gallery` holds previews and component catalogues. They are not routes, and the string-literal check ignores them.
 - `strings` is the only allowed home for string catalogs (`one-catalog-per-locale`).
 
-A project overrides classes in `.coast/paths.json`. A named class replaces the shipped globs for that class:
+A project overrides classes in `.coast-eng-standards/paths.json`. A named class replaces the shipped globs for that class:
 
 ```json
 {
@@ -386,7 +386,7 @@ The installer writes it first when it finds a theme file outside the default pat
 
 ### 5.7 Exceptions
 
-`.coast/rules-exceptions.json` excuses one signature on one path (exact path or `dir/**`):
+`.coast-eng-standards/rules-exceptions.json` excuses one signature on one path (exact path or `dir/**`):
 
 ```json
 {
@@ -443,7 +443,7 @@ The verifier and `battery.json` are not installed into projects. The installer r
 
 The three hooks are POSIX `sh` in `.githooks/`. Each one:
 
-- reads `.coast/layout.sh` and the config (a switched-off check prints `gate: <name> OFF (config)`);
+- reads `.coast-eng-standards/layout.sh` and the config (a switched-off check prints `gate: <name> OFF (config)`);
 - prints refusals as `FAIL` lines on stderr;
 - clears git's `GIT_DIR` variables and sets `PYTHONDONTWRITEBYTECODE=1`.
 
@@ -465,7 +465,7 @@ First, `scope.py` decides the scope from the pushed ranges and prints `gate: sco
 |---|---|---|
 | `none` | Only docs, plans, design, generated, git or prose files changed. | The diff scan, `gh-ruleset`, and the project's own hooks. |
 | `files` | Code changed. | `lint` and `format` on changed files; `build` and `tests` on the affected targets and their dependants; everything else whole. |
-| `all` | Governing or manifest files changed, a code file has no target, `--measure` was passed, or `COAST_SCOPE=all` is set. | Everything. |
+| `all` | Governing or manifest files changed, a code file has no target, `--measure` was passed, or `COAST_STANDARDS_SCOPE=all` is set. | Everything. |
 
 Affected targets come from `swift package describe`, Gradle `project(':x')` edges, npm workspaces (with `--findRelatedTests` / `vitest related` for jest or vitest), or Python imports. If Swift is missing, the rules scan still runs. Build and test steps still require their tools and run without target filtering. Xcode builds, `tsc`, `mypy`, `npm run build` and `detekt` always run whole.
 
@@ -483,10 +483,10 @@ Then the checks run in this order, and any failure stops the push:
 | `gh-ruleset` | read-only `gh api` check that the default branch has an active ruleset with `pull_request`, `deletion`, `non_fast_forward` and no bypass actors. Zero required approvals and zero required hosted checks are valid. If the API hides required details, the hook reports the check as unverified. | same | same | same |
 
 - **No time limit on tests.** A test run is never stopped for taking long. A Ctrl-C on the push stops the run and its helpers.
-- **The whole output is kept.** Everything the hook prints also goes to `<git dir>/coast-gate/last-push.log` (in a worktree, that worktree's own git dir). A refused push ends with `gate: REFUSED. What failed:`, the failure lines found in the log (failing tests, type errors, the refusing seat), and the log's path.
-- **A retry runs only what failed** (jest and vitest). When the related-tests run fails, the hook writes the failing test files to `<git dir>/coast-gate/failed-tests` with the pushed commit and the remote tip. The next push to the same remote tip, from a descendant of that commit, runs those test files plus the tests that the files changed since then reach, and prints `gate: tests: a retry of <sha> …`. If the remote tip moved or history was rewritten, the full related set runs. A passing run deletes the record.
+- **The whole output is kept.** Everything the hook prints also goes to `<git dir>/coast-eng-standards-gate/last-push.log` (in a worktree, that worktree's own git dir). A refused push ends with `gate: REFUSED. What failed:`, the failure lines found in the log (failing tests, type errors, the refusing seat), and the log's path.
+- **A retry runs only what failed** (jest and vitest). When the related-tests run fails, the hook writes the failing test files to `<git dir>/coast-eng-standards-gate/failed-tests` with the pushed commit and the remote tip. The next push to the same remote tip, from a descendant of that commit, runs those test files plus the tests that the files changed since then reach, and prints `gate: tests: a retry of <sha> …`. If the remote tip moved or history was rewritten, the full related set runs. A passing run deletes the record.
 - A missing tool is a refusal with its install command.
-- Xcode uses the scheme in `.coast/xcode-scheme`, or the first one listed. Builds run with `CODE_SIGNING_ALLOWED=NO`.
+- Xcode uses the scheme in `.coast-eng-standards/xcode-scheme`, or the first one listed. Builds run with `CODE_SIGNING_ALLOWED=NO`.
 - **Under `full_checks.where: after-merge`** a push (and a `--seat` run) skips `build` and `tests`, printing `gate: <seat> — runs after the merge (full_checks.where)`, and runs the `own-checks` seat last: `own_checks.py --range <base> <tip>` for each pushed range (§8.8).
 
 ### 8.4 Running seats by hand
@@ -527,7 +527,7 @@ A lock directory in the git directory lets one push run per checkout. A lock old
 
 ### 8.6 Excusing a seat
 
-A person can skip one check until a date in `.coast/rules-exceptions.json`:
+A person can skip one check until a date in `.coast-eng-standards/rules-exceptions.json`:
 
 ```json
 {"exceptions": [
@@ -543,7 +543,7 @@ A person can skip one check until a date in `.coast/rules-exceptions.json`:
 
 ### 8.7 A project's own hooks keep running
 
-The installer records the previous hooks path (`core.hooksPath`, or git's hooks directory if it has executable hooks) in `.coast/previous-hooks-path`. Each shipped hook runs the previous hook of the same name after its own checks pass. The installer warns if a `package.json` `prepare` script would reset the path.
+The installer records the previous hooks path (`core.hooksPath`, or git's hooks directory if it has executable hooks) in `.coast-eng-standards/previous-hooks-path`. Each shipped hook runs the previous hook of the same name after its own checks pass. The installer warns if a `package.json` `prepare` script would reset the path.
 
 ### 8.8 The finish-time check, the whole set once, and the nightly run
 
@@ -559,12 +559,12 @@ own_checks.py --staged               the pre-commit hook's run on the staged cod
 own_checks.py --status               the last result in this checkout
 ```
 
-- `--touched` appends the edited path to `<git dir>/coast-gate/own/<session_id>[.<agent_id>].touched`.
+- `--touched` appends the edited path to `<git dir>/coast-eng-standards-gate/own/<session_id>[.<agent_id>].touched`.
 - `--stop` takes the touched files that still exist and that `scope.py` calls code. On Stop it takes the session's and its agents' files; on SubagentStop, that agent's only.
 - A fingerprint of the paths and their content hashes is compared with the session's last result. The same passing content exits 0 at once; the same failing content exits 2 with the stored lines.
-- Otherwise it takes the machine lock and runs `pre-push --own` under `own_checks.seconds`. Pass: exit 0, and each file's content hash joins `<git common dir>/coast-gate/own/passed.json`. Fail: exit 2 with the failing pieces and failure lines on stderr. Past the limit: the process group is killed, exit 0, and stdout says `NOT JUDGED`.
+- Otherwise it takes the machine lock and runs `pre-push --own` under `own_checks.seconds`. Pass: exit 0, and each file's content hash joins `<git common dir>/coast-eng-standards-gate/own/passed.json`. Fail: exit 2 with the failing pieces and failure lines on stderr. Past the limit: the process group is killed, exit 0, and stdout says `NOT JUDGED`.
 - `--range` passes at once when every changed code file's content at `<tip>` is in `passed.json`, and otherwise runs `pre-push --own` on them. A failure exits 1 with `FAIL own-checks <tip>:0:<piece>: …`.
-- Every run appends `{"date", "session", "files", "result", "failed", "seconds"}` to `<git common dir>/coast-gate/own-checks.jsonl`. `result` is `pass`, `fail`, `cached-pass`, `cached-fail` or `not-judged`.
+- Every run appends `{"date", "session", "files", "result", "failed", "seconds"}` to `<git common dir>/coast-eng-standards-gate/own-checks.jsonl`. `result` is `pass`, `fail`, `cached-pass`, `cached-fail` or `not-judged`.
 - The machine lock is the directory `<temp prefix>heavy.lock` in the system temp folder, holding the holder's pid. A lock whose pid is dead is broken. The lock wait and the run share the one time limit.
 
 **`full_check.py`**
@@ -584,8 +584,8 @@ full_check.py status
 | An ancestor | `pre-push --full --since <ancestor> --retry-tests <its failed test files>` |
 | None | `pre-push --full` |
 
-- The `gate-time` and `gate-failed-test` lines become the record. The whole output is echoed and kept in `<git dir>/coast-gate/last-full.log`.
-- `may-run` is what the `full-run-once` session hook asks. Exit 0 allows the run and marks it in `<git common dir>/coast-gate/whole-runs.jsonl`. Exit 2 refuses, with what to run instead, when a record or a mark shows a whole run of that kind on HEAD or an ancestor, or when `full_checks.where` is `after-merge` and the records branch exists.
+- The `gate-time` and `gate-failed-test` lines become the record. The whole output is echoed and kept in `<git dir>/coast-eng-standards-gate/last-full.log`.
+- `may-run` is what the `full-run-once` session hook asks. Exit 0 allows the run and marks it in `<git common dir>/coast-eng-standards-gate/whole-runs.jsonl`. Exit 2 refuses, with what to run instead, when a record or a mark shows a whole run of that kind on HEAD or an ancestor, or when `full_checks.where` is `after-merge` and the records branch exists.
 - `status` prints the newest covering record and what the next run would take.
 
 **`nightly.py`**
@@ -602,7 +602,7 @@ nightly.py red
 |---|---|
 | `check` | `full_check.py run --kind main-check`. Exits 1 when red. |
 | `fix` | Needs a clean checkout on the default branch. Pulls, then hands the newest red record for HEAD to `fixer.command`, with the failure lines and the fixing rules as its last argument. Checks again after each attempt, up to `fixer.attempts`. Sends `notify.command` one line when it stays red. |
-| `deploy` | Stops when `deploy.nightly` is false. Needs a clean checkout on the default branch. Pulls; stops when a deployed record already covers HEAD. Runs the whole set once, fixes when red, then runs `deploy.command` through `sh -c`, with its output in `<git dir>/coast-gate/last-deploy.log`. When the command fails, hands `fixer.command` the command, its exit status, the last lines of that log and the deploy fixing rules, then starts the run again, up to `fixer.attempts` times. Every way it does not deploy sends `notify.command` one line. |
+| `deploy` | Stops when `deploy.nightly` is false. Needs a clean checkout on the default branch. Pulls; stops when a deployed record already covers HEAD. Runs the whole set once, fixes when red, then runs `deploy.command` through `sh -c`, with its output in `<git dir>/coast-eng-standards-gate/last-deploy.log`. When the command fails, hands `fixer.command` the command, its exit status, the last lines of that log and the deploy fixing rules, then starts the run again, up to `fixer.attempts` times. Every way it does not deploy sends `notify.command` one line. |
 | `schedule --print` | Prints a launchd agent, a crontab line or systemd units that run `nightly.py deploy` at `deploy.time`. It installs nothing. |
 | `red` | One line when the newest record for the remote's default branch is red; nothing when green. The `rules-at-start` hook prints it. |
 
@@ -614,7 +614,7 @@ runs.py report [--last N] [--kind main-check|nightly-deploy|local] [--json] [--o
 ```
 
 - A record is one JSON line; its fields are listed in [Run records](../docs/options.md#run-records).
-- `record` appends to `<git common dir>/coast-gate/runs.jsonl`, then writes the `runs.branch` branch with git plumbing (`hash-object`, `mktree`, `commit-tree`, push). It never checks the branch out. A failed push is one line and exit 0; the local line goes out with the next record.
+- `record` appends to `<git common dir>/coast-eng-standards-gate/runs.jsonl`, then writes the `runs.branch` branch with git plumbing (`hash-object`, `mktree`, `commit-tree`, push). It never checks the branch out. A failed push is one line and exit 0; the local line goes out with the next record.
 - The branch is an orphan holding only `runs.jsonl`, so a record never starts a check.
 - `report` prints the first-try pass rate, the failed checks, the median and worst seconds per seat over the last `--last` runs (10 by default), and the hours per runner this month with the month-end pace. A runner named `xcode-cloud` is compared with 25 free hours.
 
@@ -635,7 +635,7 @@ xcode_cloud.py record [--no-push]   this repository's finished Xcode Cloud build
 
 | Template | Installed as | What it does |
 |---|---|---|
-| `ci/main-check.yml` | `.github/workflows/coast-main-check.yml` (web, React Native, Android, Python) | `check`: on every push to the default branch, on a self-hosted runner labelled `coast`, runs `nightly.py check --runner self-hosted`, then `nightly.py fix` on failure. `fallback`: once a day on `ubuntu-latest`, when the default branch's newest commit has no run record and the month's GitHub-hosted minutes on record are under `CAP_MINUTES` (600), cancels the queued `check` runs and runs `nightly.py check --runner github-hosted`. |
+| `ci/main-check.yml` | `.github/workflows/coast-eng-standards-main-check.yml` (web, React Native, Android, Python) | `check`: on every push to the default branch, on a self-hosted runner labelled `coast-eng-standards`, runs `nightly.py check --runner self-hosted`, then `nightly.py fix` on failure. `fallback`: once a day on `ubuntu-latest`, when the default branch's newest commit has no run record and the month's GitHub-hosted minutes on record are under `CAP_MINUTES` (600), cancels the queued `check` runs and runs `nightly.py check --runner github-hosted`. |
 | `ci/ci_post_clone.sh` | `ci_scripts/ci_post_clone.sh` (iOS, macOS) | Installs SwiftLint, swift-format and jscpd when missing, then runs `pre-push --seat lint,format,rules-scan,jscpd` over the whole tree. Xcode Cloud's own Build and Test actions do the rest. |
 | `ci/nightly.launchd.plist.example` | Not installed | The launchd agent `nightly.py schedule --print launchd` fills in, with its placeholders. |
 
@@ -643,7 +643,7 @@ xcode_cloud.py record [--no-push]   this repository's finished Xcode Cloud build
 
 ## 9. The Claude Code session hooks
 
-The hooks are wired in the `hooks`, `disableAllHooks` and `permissions.deny` keys of `.claude/settings.json`. The entry point is `.coast/hooks/claude-hook.py <hook-id>`. It refuses by exiting 2 with the reason on stderr. A hook in `session_hooks.off` exits 0 with a note.
+The hooks are wired in the `hooks`, `disableAllHooks` and `permissions.deny` keys of `.claude/settings.json`. The entry point is `.coast-eng-standards/hooks/claude-hook.py <hook-id>`. It refuses by exiting 2 with the reason on stderr. A hook in `session_hooks.off` exits 0 with a note.
 
 Behaviour follows Anthropic's hooks reference (https://code.claude.com/docs/en/hooks).
 
@@ -659,7 +659,7 @@ Behaviour follows Anthropic's hooks reference (https://code.claude.com/docs/en/h
 | `unpushed-at-stop` | Stop | ending a turn with uncommitted source changes, or the first turn after a commit that is not on the remote's default branch (a pushed work branch does not count; later turns get a note until the next commit) |
 | `own-checks-at-stop` | PostToolUse (edit tools), Stop, SubagentStop | ending a turn while format, lint, types or the direct tests fail on the files this session (or this agent) changed. PostToolUse only records the file. Runs `own_checks.py` (§8.8). It does not pass on `stop_hook_active`. |
 | `full-run-once` | PreToolUse (Bash) | a whole test run or whole type check that `full_check.py may-run` refuses (§8.8). Without `full_check.py` it passes. |
-| `deploy-needs-ask` | UserPromptSubmit, PreToolUse (Bash) | a deploy command when the builder's latest message holds none of `deploy.ask_words`, unless the command starts with one in `deploy.test_commands`. UserPromptSubmit stores the message in `<git dir>/coast-gate/asks/<session_id>`. |
+| `deploy-needs-ask` | UserPromptSubmit, PreToolUse (Bash) | a deploy command when the builder's latest message holds none of `deploy.ask_words`, unless the command starts with one in `deploy.test_commands`. UserPromptSubmit stores the message in `<git dir>/coast-eng-standards-gate/asks/<session_id>`. |
 | `rules-at-start` | SessionStart | nothing; first runs `self_update.py` when `auto_update` is on, then prints the platform, ratchet counts and what will be refused, and the `nightly.py red` line when the default branch is red on record |
 
 **`rules-at-start` and the self-update.** `rules-at-start` calls `update(root)` in `checks/self_update.py` before it reads the rules. The update is not a hook of its own: the hooks of one event run in parallel, so a separate hook could not finish before the rules are read. Its timeout in `claude-settings.json` is 600 seconds, because an update runs the installer. What the update does, step by step, is in [Automatic updates](../docs/options.md#automatic-updates). `checks/releases.py` is the one reader of published versions, shared with `adopt.py --release`.
@@ -706,7 +706,7 @@ Every flag is described in [docs/options.md](../docs/options.md), and `adopt.py 
 
 ### 10.2 Platform detection
 
-Without `--platform`, the installer reads `.coast/platform`, or else:
+Without `--platform`, the installer reads `.coast-eng-standards/platform`, or else:
 
 | Found | Platform |
 |---|---|
@@ -721,30 +721,30 @@ Without `--platform`, the installer reads `.coast/platform`, or else:
 
 | Path | Owner | Contents |
 |---|---|---|
-| `.coast/checks/` | governing | The scanner, its modules and tables, `layout`, `config` (not the verifier). |
-| `.coast/hooks/claude-hook.py` | governing | The session hook. |
-| `.coast/config.json` | governing; edited by a person | Switches and names (§10.5). |
-| `.coast/layout.sh` | governing | The layout table for the `sh` hooks. |
+| `.coast-eng-standards/checks/` | governing | The scanner, its modules and tables, `layout`, `config` (not the verifier). |
+| `.coast-eng-standards/hooks/claude-hook.py` | governing | The session hook. |
+| `.coast-eng-standards/config.json` | governing; edited by a person | Switches and names (§10.5). |
+| `.coast-eng-standards/layout.sh` | governing | The layout table for the `sh` hooks. |
 | `.githooks/` | governing | The three git hooks. |
 | `.claude/settings.json` | governing keys only | `hooks` and `disableAllHooks` are replaced; `permissions.deny` is merged; other keys are kept. |
-| `.coast/platform`, `.coast/standards-version` | governing | The platform, and the adopted release. |
-| `.coast/seeds.json`, `.coast/installed.json` | governing | Seed hashes, and the files the last run installed (so later runs remove stale ones). |
-| `.coast/paths.json` | governing; written once | Path-class overrides. |
-| `.coast/ratchet-baseline.json` | governing | Baselines. |
-| `.coast/previous-hooks-path` | governing | The previous hooks path. |
-| `.coast/rules-exceptions.json`, `.coast/module-kinds.json` | governing; written by a person | Exceptions, and module kinds. |
-| `.coast/xcode-scheme` | optional; written by a person | The Xcode scheme to build. |
+| `.coast-eng-standards/platform`, `.coast-eng-standards/standards-version` | governing | The platform, and the adopted release. |
+| `.coast-eng-standards/seeds.json`, `.coast-eng-standards/installed.json` | governing | Seed hashes, and the files the last run installed (so later runs remove stale ones). |
+| `.coast-eng-standards/paths.json` | governing; written once | Path-class overrides. |
+| `.coast-eng-standards/ratchet-baseline.json` | governing | Baselines. |
+| `.coast-eng-standards/previous-hooks-path` | governing | The previous hooks path. |
+| `.coast-eng-standards/rules-exceptions.json`, `.coast-eng-standards/module-kinds.json` | governing; written by a person | Exceptions, and module kinds. |
+| `.coast-eng-standards/xcode-scheme` | optional; written by a person | The Xcode scheme to build. |
 | Linter configs | seed | Written when missing; updated while unedited; kept once edited. |
 | `.claude/skills/<guide>/SKILL.md` | seed | The writing guides in `skills/` that are not in `writing_guides.off`. A guide switched off is removed while unedited and kept once edited. |
 | `docs/domain-rules.md` | seed | Replaced when the shipped copy has a newer release stamp. An edited copy is kept as `docs/domain-rules.v<release>.md`. An unstamped copy is replaced only while it is still the one the installer wrote. |
 | `CLAUDE.md` | the marked block only | Rewritten from `TEMPLATE-PROJECT-CLAUDE.md` between `<!-- coast-standards: begin -->` and `end -->`. Broken markers stop the run before anything is written. |
-| `.github/workflows/coast-main-check.yml`, `ci_scripts/ci_post_clone.sh` | seed; only with `--ci` | The CI template for the platform (§8.9). A changed copy is kept. |
+| `.github/workflows/coast-eng-standards-main-check.yml`, `ci_scripts/ci_post_clone.sh` | seed; only with `--ci` | The CI template for the platform (§8.9). A changed copy is kept. |
 
 ### 10.4 Idempotency
 
 A second run changes nothing. The tests check this, along with: `--dry-run` writes nothing, text outside the `CLAUDE.md` block survives, and edited seeds are kept.
 
-### 10.5 Configuration: `.coast/config.json`
+### 10.5 Configuration: `.coast-eng-standards/config.json`
 
 Every key, default and layout path is listed in [docs/options.md](../docs/options.md). What a maintainer needs:
 
@@ -786,7 +786,7 @@ Every merge to `main` is a new version, and every version is published as a GitH
 | Version | `CHECKS-VERSION` (semantic version, no `v`) |
 | Tag and release | `v<version>`, added by CI to every version on `main` without waiting for CI's test run, with a GitHub release whose notes are the version's changelog section (`tools/release_notes.py`) |
 | Notes | `CHANGELOG.md`, one `## <version> — <date>` section per version |
-| A project's version | `.coast/standards-version`: `1.0.0` from a tarball or tagged clone, `1.0.0+<commit>` otherwise |
+| A project's version | `.coast-eng-standards/standards-version`: `1.0.0` from a tarball or tagged clone, `1.0.0+<commit>` otherwise |
 | Rules release | First line of each platform rules file: `<!-- coast-standards-release: X.Y.Z -->`, the version in which its text last changed. Old `coast-rules-version: N` stamps count as older than any version. |
 
 A project can install any version with `adopt.py <project> --release <version>`. `--release latest` installs the newest version: the one in `CHECKS-VERSION` on `main`. A version with no tag yet downloads from `main` when `main` holds that version. A rules document from an older version is upgraded at adoption. A copy from the current version that differs is the builder's edit, and is left alone.
@@ -856,7 +856,7 @@ Add entries to `## Unreleased` in this format as each change lands. Then a relea
 **Example of a good bullet:**
 
 ```markdown
-- **A new baseline's deadline is now 90 days out.** A baseline used to have no end date, so a count could stay for ever. Set `ratchet_days` in `.coast/config.json` to change the number of days.
+- **A new baseline's deadline is now 90 days out.** A baseline used to have no end date, so a count could stay for ever. Set `ratchet_days` in `.coast-eng-standards/config.json` to change the number of days.
 ```
 
 ---
@@ -878,12 +878,12 @@ Refusals a developer meets day to day (a count went up or down, a hanging test, 
 **The session hooks never fire.**
 
 - *What it means:* the session did not start at the repository root, or the settings are missing.
-- *What to do:* start at the root, and check `.claude/settings.json` has `hooks` and `"disableAllHooks": false`, and that `.coast/hooks/claude-hook.py` exists.
+- *What to do:* start at the root, and check `.claude/settings.json` has `hooks` and `"disableAllHooks": false`, and that `.coast-eng-standards/hooks/claude-hook.py` exists.
 
 **The secret scan flagged a test fixture.**
 
 - *What it means:* the value looks like a real credential (`sk-ant-…`, `ghp_…`, `AKIA…`, a PEM header). Values starting `test-`, `fake_`, `dummy.`, `sample-` or `stub-` are already excused.
-- *What to do:* excuse the path in `.coast/rules-exceptions.json` (§5.7).
+- *What to do:* excuse the path in `.coast-eng-standards/rules-exceptions.json` (§5.7).
 
 **A signature is wrong.**
 
@@ -971,7 +971,7 @@ Run from the standards repo root. The whole suite takes two to three minutes. `-
 ## 16. Limits, stated plainly
 
 - The scanner reads lines, not program structure. Rules that need a syntax tree are deferred.
-- The module check discovers roots by convention or from `.coast/module-kinds.json`. On web and React Native, `import_matrix.py --inventory` shows [file ownership and public entries](../docs/what-gets-checked.md#check-which-files-the-module-check-sees). A shared module has a public boundary. A loose source group has only a direction check. The scanner reads static imports, `require` and `import()` with literal paths. It misses computed paths.
+- The module check discovers roots by convention or from `.coast-eng-standards/module-kinds.json`. On web and React Native, `import_matrix.py --inventory` shows [file ownership and public entries](../docs/what-gets-checked.md#check-which-files-the-module-check-sees). A shared module has a public boundary. A loose source group has only a direction check. The scanner reads static imports, `require` and `import()` with literal paths. It misses computed paths.
 - Kotlin/Java nested members and accessors are not checked for doc comments.
 - Warning, lint and format ratchets exist only for Swift. Other platforms run strict.
 - The number is computed at adoption. The session-start hook does not recompute it.

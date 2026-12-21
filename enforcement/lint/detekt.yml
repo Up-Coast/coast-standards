@@ -1,4 +1,4 @@
-# detekt (detekt.dev/docs/introduction/configurations). Installed by Coast
+# detekt (detekt.dev/docs/introduction/configurations). Installed by Coast Engineering Standards
 # beside .editorconfig (ktlint) and lint.xml (Android Lint); yours to edit.
 # This file layers on detekt's default set: run it with
 # `--build-upon-default-config` (Gradle: `buildUponDefaultConfig = true`), so

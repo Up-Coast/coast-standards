@@ -19,7 +19,7 @@ Read this when a task adds or moves code, modules or names. Platform behavior ap
 
 - **Native/platform-standard first.** Use the platform for navigation, state, modals, windowing and wiring. Route through one shared router (DRY-5). Never assemble native controls into a workaround. [check: scan:native-pattern]
 - **Never chase workarounds.** On an unexplained failure, confirm it and ask. Name approved deviations in the plan. [check: scan:native-pattern, process]
-- **Reactive state (Coast decision):** publish anything that changes on screen or outlives a call through the observation system; never poll or refresh manually. [check: review]
+- **Reactive state (Coast Engineering Standards decision):** publish anything that changes on screen or outlives a call through the observation system; never poll or refresh manually. [check: review]
 - **Responsive layout:** platform layout, no fixed screen sizes, unless a fixed canvas is written down. [check: advisory:fixed-screen-size, review]
 - **Never block a thread.** Nothing blocking runs from the UI. [check: scan:blocking-call]
 - **No crash on bad input.** Show typed errors; assert only programmer errors. Tie background work to its parent. [check: review]

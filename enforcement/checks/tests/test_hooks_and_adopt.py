@@ -57,7 +57,7 @@ def shipped_ios_rules():
 
 
 # No test reaches the network: the newest version and main's tarball default to files that are not there.
-NO_RELEASES = tempfile.mkdtemp(prefix="coast-no-releases-")
+NO_RELEASES = tempfile.mkdtemp(prefix="coast-eng-standards-no-releases-")
 
 
 def clean_env(**overrides):
@@ -144,7 +144,7 @@ class Project:
 
     def scan(self, *args):
         """The project's own installed scanner, as the push runs it."""
-        done = subprocess.run([sys.executable, os.path.join(self.path, ".coast/checks/check_rules.py"), *args,
+        done = subprocess.run([sys.executable, os.path.join(self.path, ".coast-eng-standards/checks/check_rules.py"), *args,
                                "--platform", "ios", "--today", "2099-09-04"], cwd=self.path, capture_output=True, text=True, env=clean_env())
         return done.returncode, done.stdout + done.stderr
 
@@ -162,28 +162,89 @@ class AdoptTests(unittest.TestCase):
         self.project = Project()
         self.addCleanup(self.project.cleanup)
 
+    def test_upgrade_moves_only_standards_files_and_preserves_project_decisions(self):
+        project = self.project
+        project.write(".coast/standards-version", "2.9.0\n")
+        project.write(".coast/platform", "ios\n")
+        project.write(".coast/config.json", json.dumps({
+            "owner": {"name": "Kim"}, "full_checks": {"where": "after-merge"},
+            "layout": {"checks_dir": ".coast/tools"}, "runs": {"branch": "coast-runs"}}))
+        project.write(".coast/installed.json", '{"files":[".coast/tools/retired.py"]}')
+        project.write(".coast/tools/retired.py", "# retired")
+        project.write(".coast/previous-hooks-path", "custom-hooks")
+        project.write(".coast/rules-exceptions.json", '{"exceptions":[]}')
+        project.write(".coast/notes.txt", "Mac app")
+        project.write(".claude/settings.json", '{"permissions":{"deny":["Edit(./.coast/**)", "Edit(./private/**)"]}}')
+        before = project.snapshot()
+        self.assertEqual(project.adopt("--dry-run")[0], 0)
+        self.assertEqual(project.snapshot(), before)
+        code, out = project.adopt()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(os.listdir(os.path.join(project.path, ".coast")), ["notes.txt"])
+        self.assertEqual(project.read(".coast/notes.txt"), "Mac app")
+        state = ".coast-eng-standards/"
+        self.assertTrue(project.read(state + "tools/check_rules.py"))
+        self.assertFalse(os.path.exists(os.path.join(project.path, state + "tools/retired.py")))
+        self.assertEqual(project.read(state + "previous-hooks-path"), "custom-hooks")
+        self.assertEqual(project.read(state + "rules-exceptions.json"), '{"exceptions":[]}')
+        settings = json.loads(project.read(state + "config.json"))
+        self.assertEqual(settings["owner"]["name"], "Kim")
+        self.assertEqual(settings["full_checks"]["where"], "after-merge")
+        self.assertEqual(settings["runs"]["branch"], "coast-runs")
+        deny = json.loads(project.read(".claude/settings.json"))["permissions"]["deny"]
+        self.assertIn("Edit(./private/**)", deny)
+        self.assertIn("Edit(./.coast-eng-standards/**)", deny)
+        self.assertNotIn("Edit(./.coast/**)", deny)
+        after = project.snapshot()
+        self.assertEqual(project.adopt()[0], 0)
+        self.assertEqual(project.snapshot(), after)
+
+    def test_an_app_directory_is_not_an_installation_and_two_installations_cannot_be_combined(self):
+        project = self.project
+        project.write(".coast/config.json", "Mac app")
+        self.assertEqual(project.adopt()[0], 0)
+        self.assertEqual(project.read(".coast/config.json"), "Mac app")
+        project.write(".coast/standards-version", "3.4.0")
+        before = project.snapshot()
+        with self.assertRaisesRegex(SystemExit, "two installations"):
+            project.adopt()
+        self.assertEqual(project.snapshot(), before)
+
+    def test_old_manifest_cannot_move_files_through_a_symlink(self):
+        project = self.project
+        project.write(".coast/standards-version", "3.4.0")
+        project.write(".coast/config.json", "{}")
+        project.write(".coast/platform", "ios")
+        project.write(".coast/installed.json", '{"files":[".coast/checks/data"]}')
+        project.write("other/data", "untouched")
+        os.symlink("../other", os.path.join(project.path, ".coast/checks"))
+        with self.assertRaisesRegex(SystemExit, "without links"):
+            project.adopt()
+        self.assertEqual(project.read("other/data"), "untouched")
+        self.assertFalse(os.path.exists(os.path.join(project.path, ".coast-eng-standards")))
+
     def test_a_project_with_a_scripts_folder_adopts_cleanly_into_the_state_dir(self):
         # E5.1: the checks live under the state dir, so nothing case-folds against a scripts/ folder
-        # the project already has (the old .coast/checks landed inside it on a Mac and a Linux clone
+        # the project already has (the old .coast-eng-standards/checks landed inside it on a Mac and a Linux clone
         # found nothing). The report says nothing about it and the checks land where the layout says.
         self.project.write("scripts/deploy.sh", "#!/bin/sh\n")
         self.project.commit("a scripts folder")
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
         self.assertNotIn("case-folding", out)
-        self.assertTrue(os.path.isfile(os.path.join(self.project.path, ".coast/checks/check_rules.py")))
+        self.assertTrue(os.path.isfile(os.path.join(self.project.path, ".coast-eng-standards/checks/check_rules.py")))
         self.assertEqual(sorted(os.listdir(os.path.join(self.project.path, "scripts"))), ["deploy.sh"])
         self.assertNotIn("Scripts", os.listdir(self.project.path))   # exists() would fold the case
 
     def test_a_version_one_module_kinds_file_is_rewritten_as_version_two(self):
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
-        self.project.write(".coast/module-kinds.json", json.dumps({"app": ["App"], "feature": ["Journal"], "shared": ["Core"]}))
+        self.project.write(".coast-eng-standards/module-kinds.json", json.dumps({"app": ["App"], "feature": ["Journal"], "shared": ["Core"]}))
         self.project.commit("an old kinds file")
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
         self.assertIn("moved to the version-2 kinds", out)
-        self.assertEqual(json.loads(self.project.read(".coast/module-kinds.json")),
+        self.assertEqual(json.loads(self.project.read(".coast-eng-standards/module-kinds.json")),
                          {"version": 2, "app": ["App"], "module": ["Journal"], "interface": [], "shared": ["Core"]})
         self.project.commit("migrated")
         code, out = self.project.adopt()
@@ -194,34 +255,34 @@ class AdoptTests(unittest.TestCase):
         # them; the re-adopt puts them under the state dir and removes the old copies, folders included.
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
-        manifest = json.loads(self.project.read(".coast/installed.json"))
-        old = [f.replace(".coast/checks/", "Scripts/checks/").replace(".coast/hooks/", "Scripts/hooks/") for f in manifest["files"]]
+        manifest = json.loads(self.project.read(".coast-eng-standards/installed.json"))
+        old = [f.replace(".coast-eng-standards/checks/", "Scripts/checks/").replace(".coast-eng-standards/hooks/", "Scripts/hooks/") for f in manifest["files"]]
         for new, previous in zip(manifest["files"], old):
             if new != previous:
                 target = os.path.join(self.project.path, previous)
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 shutil.move(os.path.join(self.project.path, new), target)
-        os.remove(os.path.join(self.project.path, ".coast/installed.json"))   # a pre-1.1.0 project has no manifest either
+        os.remove(os.path.join(self.project.path, ".coast-eng-standards/installed.json"))   # a pre-1.1.0 project has no manifest either
         self.assertTrue(os.path.isfile(os.path.join(self.project.path, "Scripts/checks/check_rules.py")))
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
         self.assertIn("removed                Scripts/checks/check_rules.py — the layout moved it", out)
         self.assertFalse(os.path.exists(os.path.join(self.project.path, "Scripts")))
-        self.assertTrue(os.path.isfile(os.path.join(self.project.path, ".coast/checks/check_rules.py")))
-        self.assertTrue(os.path.isfile(os.path.join(self.project.path, ".coast/hooks/claude-hook.py")))
-        self.assertNotIn("Scripts/", json.dumps(json.loads(self.project.read(".coast/installed.json"))))
+        self.assertTrue(os.path.isfile(os.path.join(self.project.path, ".coast-eng-standards/checks/check_rules.py")))
+        self.assertTrue(os.path.isfile(os.path.join(self.project.path, ".coast-eng-standards/hooks/claude-hook.py")))
+        self.assertNotIn("Scripts/", json.dumps(json.loads(self.project.read(".coast-eng-standards/installed.json"))))
 
     def test_adopting_twice_changes_nothing_the_second_time(self):
         code, first = self.project.adopt()
         self.assertEqual(code, 0, first)
         before = self.project.snapshot()
-        self.assertIn(".coast/checks/check_rules.py", before)
+        self.assertIn(".coast-eng-standards/checks/check_rules.py", before)
         for hook in ("pre-commit", "pre-push", "commit-msg"):
             self.assertIn(f".githooks/{hook}", before)
             self.assertTrue(os.access(os.path.join(self.project.path, ".githooks", hook), os.X_OK))
         self.assertEqual(before["<core.hooksPath>"], ".githooks")
-        self.assertEqual(self.project.read(".coast/platform").strip(), "ios")
-        baseline = json.loads(self.project.read(".coast/ratchet-baseline.json"))
+        self.assertEqual(self.project.read(".coast-eng-standards/platform").strip(), "ios")
+        baseline = json.loads(self.project.read(".coast-eng-standards/ratchet-baseline.json"))
         ids = {entry["id"]: entry for entry in baseline["baselines"]}
         self.assertIn("spacing-literal", ids)
         self.assertEqual(ids["spacing-literal"]["deadline"], "2099-12-03")
@@ -241,7 +302,7 @@ class AdoptTests(unittest.TestCase):
         self.project.write(".claude/settings.json", json.dumps({"permissions": {"allow": ["Bash(ls:*)"]}, "model": "opus"}))
         code, _ = self.project.adopt()
         self.assertEqual(code, 0)
-        self.assertTrue(os.path.isfile(os.path.join(self.project.path, ".coast/hooks/claude-hook.py")))
+        self.assertTrue(os.path.isfile(os.path.join(self.project.path, ".coast-eng-standards/hooks/claude-hook.py")))
         settings = json.loads(self.project.read(".claude/settings.json"))
         self.assertEqual(settings["permissions"]["allow"], ["Bash(ls:*)"], "the builder's own settings must survive")
         self.assertEqual(settings["model"], "opus")
@@ -252,7 +313,7 @@ class AdoptTests(unittest.TestCase):
         for hook_id in ("governing-edit", "chained-cd", "infra-command", "no-verify", "force-push",
                         "scan-at-commit", "scan-on-edit", "unpushed-at-stop", "rules-at-start"):
             self.assertIn(hook_id, commands, f"the settings file must wire {hook_id}")
-        self.assertIn(".coast/hooks/claude-hook.py", commands)
+        self.assertIn(".coast-eng-standards/hooks/claude-hook.py", commands)
 
     def test_adoption_merges_the_deny_rules_in_front_of_the_projects_own_and_resets_disable_all_hooks(self):
         # E2.8: the permission layer travels with the hooks. The shipped deny rules are written once each, before
@@ -277,7 +338,7 @@ class AdoptTests(unittest.TestCase):
         self.assertEqual(self.project.snapshot(), before, "a second run changes nothing")
 
     def test_project_context_travels_with_the_rules_and_respects_the_layout(self):
-        self.project.write(".coast/config.json", json.dumps({"layout": {
+        self.project.write(".coast-eng-standards/config.json", json.dumps({"layout": {
             "checks_dir": "tools/checks", "context_file": "guide/CLAUDE.md",
             "rules_document": "guide/web-rules.md"}}))
         self.project.write("guide/CLAUDE.md", "# Local project decisions\n")
@@ -286,13 +347,13 @@ class AdoptTests(unittest.TestCase):
         block = self.project.read("guide/CLAUDE.md")
         self.assertIn("# Local project decisions", block)
         self.assertNotIn(REPO_ROOT, block)
-        self.assertIn("@../.coast/rules/00-priority-rules.md", block)
+        self.assertIn("@../.coast-eng-standards/rules/00-priority-rules.md", block)
         self.assertIn("@./web-rules.md", block)
-        manifest = json.loads(self.project.read(".coast/installed.json"))["files"]
+        manifest = json.loads(self.project.read(".coast-eng-standards/installed.json"))["files"]
         for name in os.listdir(os.path.join(REPO_ROOT, "rules")):
             if not re.fullmatch(r"\d\d-.*\.md", name):
                 continue
-            relative = ".coast/rules/" + name
+            relative = ".coast-eng-standards/rules/" + name
             self.assertIn(relative, manifest)
             with open(os.path.join(REPO_ROOT, "rules", name), encoding="utf-8") as handle:
                 original = handle.read()
@@ -304,7 +365,7 @@ class AdoptTests(unittest.TestCase):
                 self.assertIn(next(line.split(". ")[0] for line in original.splitlines()
                                    if line.startswith("Read this when")), block)
                 self.assertNotIn("@" + "../" + relative, block)
-        self.assertIn("Copyright", self.project.read(".coast/rules/LICENSE.md"))
+        self.assertIn("Copyright", self.project.read(".coast-eng-standards/rules/LICENSE.md"))
 
     def test_installed_hook_reports_missing_rule_inputs_after_a_move(self):
         code, out = self.project.adopt()
@@ -312,13 +373,13 @@ class AdoptTests(unittest.TestCase):
         event = json.dumps({"cwd": self.project.path, "hook_event_name": "SessionStart"})
 
         def start():
-            return subprocess.run([sys.executable, ".coast/hooks/claude-hook.py", "rules-at-start"],
+            return subprocess.run([sys.executable, ".coast-eng-standards/hooks/claude-hook.py", "rules-at-start"],
                                   cwd=self.project.path, input=event, text=True, capture_output=True,
                                   check=True, env=clean_env()).stdout
 
-        self.assertIn("Read .coast/rules/00-priority-rules.md and docs/domain-rules.md", start())
-        os.remove(os.path.join(self.project.path, ".coast/rules/03-security-owasp.md"))
-        self.assertIn("missing rule files: .coast/rules/03-security-owasp.md", start())
+        self.assertIn("Read .coast-eng-standards/rules/00-priority-rules.md and docs/domain-rules.md", start())
+        os.remove(os.path.join(self.project.path, ".coast-eng-standards/rules/03-security-owasp.md"))
+        self.assertIn("missing rule files: .coast-eng-standards/rules/03-security-owasp.md", start())
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
         self.assertNotIn("missing rule files:", start())
@@ -332,7 +393,7 @@ class AdoptTests(unittest.TestCase):
         block = self.project.read("CLAUDE.md")
         self.assertRegex(block, r"Rules enforced by a check: \d+ of \d+")
         event = json.dumps({"session_id": "t", "cwd": self.project.path, "hook_event_name": "SessionStart", "source": "startup"})
-        done = subprocess.run([sys.executable, os.path.join(self.project.path, ".coast/hooks/claude-hook.py"), "rules-at-start"],
+        done = subprocess.run([sys.executable, os.path.join(self.project.path, ".coast-eng-standards/hooks/claude-hook.py"), "rules-at-start"],
                               input=event, cwd=self.project.path, capture_output=True, text=True, env=clean_env())
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertRegex(done.stdout, r"rules enforced by a check: \d+ of \d+ in docs/domain-rules.md \(partly \d+")
@@ -342,7 +403,7 @@ class AdoptTests(unittest.TestCase):
         # An xcodegen app: no Package.swift, an .xcodeproj, a stub xcodebuild on PATH that records its arguments.
         os.remove(os.path.join(self.project.path, "Package.swift"))
         os.makedirs(os.path.join(self.project.path, "App.xcodeproj"), exist_ok=True)
-        self.project.write(".coast/xcode-scheme", "App\n")
+        self.project.write(".coast-eng-standards/xcode-scheme", "App\n")
         self.project.commit("xcode layout")
         self.project.adopt()
         stub_dir = tempfile.mkdtemp()
@@ -397,9 +458,9 @@ class AdoptTests(unittest.TestCase):
         # Nothing stops a run for taking long, and a project config that still carries the removed
         # `tests_deadline_seconds` key neither shortens the run nor adds a message.
         env = self._slow_swift_stub()
-        config = json.loads(self.project.read(".coast/config.json"))
+        config = json.loads(self.project.read(".coast-eng-standards/config.json"))
         config["tests_deadline_seconds"] = 1
-        self.project.write(".coast/config.json", json.dumps(config))
+        self.project.write(".coast-eng-standards/config.json", json.dumps(config))
         env["STUB_SLEEP"] = "3"
         code, out = self.project.hook("pre-push", "--seat", "tests", env=env)
         self.assertEqual(code, 0, out)
@@ -416,15 +477,15 @@ class AdoptTests(unittest.TestCase):
         self.project.commit("a theme")
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
-        bindings = json.loads(self.project.read(".coast/paths.json"))
+        bindings = json.loads(self.project.read(".coast-eng-standards/paths.json"))
         self.assertEqual(bindings["platforms"]["ios"]["classes"]["theme"], ["Sources/App/DesignSystem/Theme.swift"])
         self.assertEqual(bindings["platforms"]["ios"]["classes"]["ui_lib"], ["Sources/App/DesignSystem/**"])
         code, out = self.project.hook("pre-push", "--seat", "rules-scan")
         self.assertNotIn("second-theme-file", out)
         # bound once: a re-adopt leaves the builder's file alone
-        self.project.write(".coast/paths.json", json.dumps({"platforms": {"ios": {"classes": {"theme": ["Elsewhere.swift"]}}}}))
+        self.project.write(".coast-eng-standards/paths.json", json.dumps({"platforms": {"ios": {"classes": {"theme": ["Elsewhere.swift"]}}}}))
         self.project.adopt()
-        self.assertIn("Elsewhere.swift", self.project.read(".coast/paths.json"))
+        self.assertIn("Elsewhere.swift", self.project.read(".coast-eng-standards/paths.json"))
 
     def _push_refs(self, base, tip):
         return f"refs/heads/main {tip} refs/heads/main {base}\n"
@@ -448,7 +509,7 @@ class AdoptTests(unittest.TestCase):
         self.assertFalse(os.path.exists(record), "no tool ran")
         # The environment word runs everything regardless.
         code, out = self.project.hook("pre-push", "--seat", "build", stdin=self._push_refs(base, tip),
-                                      env=clean_env(COAST_SCOPE="all", **overrides))
+                                      env=clean_env(COAST_STANDARDS_SCOPE="all", **overrides))
         self.assertEqual(code, 0, out)
         self.assertIn("gate: scope all — everything", out)
         self.assertIn("gate: build (warnings-as-errors)", out)
@@ -481,10 +542,10 @@ class AdoptTests(unittest.TestCase):
         overrides, record = self._stub_tools()
         self.project.write("Sources/Other/Two.swift", "import Foundation\nlet two = 2\n")
         self.project.adopt()
-        baseline = json.loads(self.project.read(".coast/ratchet-baseline.json"))
+        baseline = json.loads(self.project.read(".coast-eng-standards/ratchet-baseline.json"))
         baseline["baselines"].append({"id": "build-warnings", "count": 3, "deadline": "2099-12-03", "written": "2099-09-04",
                                       "by": "Tester", "moves": [], "files": {"Sources/App/One.swift": 2, "Sources/Other/Two.swift": 1}})
-        self.project.write(".coast/ratchet-baseline.json", json.dumps(baseline))
+        self.project.write(".coast-eng-standards/ratchet-baseline.json", json.dumps(baseline))
         self.project.commit("adopt")
         base = sh(self.project.path, "git", "rev-parse", "HEAD")
         self.project.write("Sources/App/One.swift", self.project.read("Sources/App/One.swift") + "// touched\n")
@@ -518,7 +579,7 @@ class AdoptTests(unittest.TestCase):
         # Without the per-file map the build runs whole, and says what enables the scoped run.
         for entry in baseline["baselines"]:
             entry.pop("files", None)
-        self.project.write(".coast/ratchet-baseline.json", json.dumps(baseline))
+        self.project.write(".coast-eng-standards/ratchet-baseline.json", json.dumps(baseline))
         code, out = self.project.hook("pre-push", "--seat", "build", stdin=self._push_refs(tip, other), env=clean_env(STUB_WARNINGS="3", **overrides))
         self.assertEqual(code, 0, out)
         self.assertIn("has no per-file map, so every own target is rebuilt", out)
@@ -527,10 +588,10 @@ class AdoptTests(unittest.TestCase):
     def test_the_linter_reads_only_the_changed_files_of_a_scoped_push(self):
         overrides, record = self._stub_tools()
         self.project.adopt()
-        baseline = json.loads(self.project.read(".coast/ratchet-baseline.json"))
+        baseline = json.loads(self.project.read(".coast-eng-standards/ratchet-baseline.json"))
         baseline["baselines"].append({"id": "lint-findings", "count": 9, "deadline": "2099-12-03", "written": "2099-09-04",
                                       "by": "Tester", "moves": [], "files": {"Sources/App/One.swift": 4, "Sources/App/Views/HomeView.swift": 5}})
-        self.project.write(".coast/ratchet-baseline.json", json.dumps(baseline))
+        self.project.write(".coast-eng-standards/ratchet-baseline.json", json.dumps(baseline))
         self.project.commit("adopt")
         base = sh(self.project.path, "git", "rev-parse", "HEAD")
         self.project.write("Sources/App/One.swift", self.project.read("Sources/App/One.swift") + "// touched\n")
@@ -642,7 +703,7 @@ class AdoptTests(unittest.TestCase):
         tail = out[out.index("gate: REFUSED. What failed:"):]
         self.assertIn(" FAIL  tests/a.test.ts > a name", tail)
         self.assertIn("Test timed out in 30000ms", tail)
-        log = os.path.join(self.project.path, ".git", "coast-gate", "last-push.log")
+        log = os.path.join(self.project.path, ".git", "coast-eng-standards-gate", "last-push.log")
         self.assertIn(f"the whole output of this push is in {log}", tail)
         with open(log, encoding="utf-8") as handle:
             self.assertIn("gate: tests (vitest related, 1 changed file(s))", handle.read())
@@ -674,7 +735,7 @@ class AdoptTests(unittest.TestCase):
         self.assertIn(f"a retry of {tip[:8]} runs the 1 test file(s) that failed there", out)
         self.assertEqual(self._calls(record)[-1],
                          "npx --no-install vitest related --run --passWithNoTests src/two.ts tests/a.test.ts")
-        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".git", "coast-gate", "failed-tests")),
+        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".git", "coast-eng-standards-gate", "failed-tests")),
                          "a passing run clears the record")
         # With the record cleared, the next push runs its full related scope again.
         code, out = self.project.hook("pre-push", "--seat", "tests", stdin=self._push_refs(base, fixed),
@@ -760,13 +821,13 @@ class AdoptTests(unittest.TestCase):
         return path
 
     def _set_config(self, **sections):
-        config = json.loads(self.project.read(".coast/config.json"))
+        config = json.loads(self.project.read(".coast-eng-standards/config.json"))
         config.update(sections)
-        self.project.write(".coast/config.json", json.dumps(config))
+        self.project.write(".coast-eng-standards/config.json", json.dumps(config))
 
     def test_own_mode_runs_every_piece_on_the_listed_files_and_times_each(self):
         self._web_project()
-        gate = os.path.join(self.project.path, ".git", "coast-gate")
+        gate = os.path.join(self.project.path, ".git", "coast-eng-standards-gate")
         for earlier in ("failed-tests", "last-push.log"):   # left by the setup's own pushes and checks
             if os.path.exists(os.path.join(gate, earlier)):
                 os.remove(os.path.join(gate, earlier))
@@ -781,13 +842,13 @@ class AdoptTests(unittest.TestCase):
         self.assertEqual(self._calls(record), [
             "npx --no-install prettier --check src/one.ts",
             "npx --no-install eslint --max-warnings 0 src/one.ts",
-            "npx --no-install tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/coast/own.tsbuildinfo",
+            "npx --no-install tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/coast-eng-standards/own.tsbuildinfo",
             "npx --no-install vitest run --passWithNoTests tests/one.test.ts"])
         for absent in ("rules-scan", "jscpd", "REFUSED", "another push"):
             self.assertNotIn(absent, out)
-        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".git", "coast-gate", "failed-tests")),
+        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".git", "coast-eng-standards-gate", "failed-tests")),
                          "the finish-time check leaves the push's retry record alone")
-        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".git", "coast-gate", "last-push.log")),
+        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".git", "coast-eng-standards-gate", "last-push.log")),
                          "nor does it write the push's log")
 
     def test_own_mode_skips_the_pieces_the_config_switches_off(self):
@@ -825,6 +886,10 @@ class AdoptTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("gate: build — runs after the merge (full_checks.where)", out)
         self.assertIn("gate: tests — runs after the merge (full_checks.where)", out)
+        self.assertRegex(out, r"push-time own-checks [0-9]+ ok")
+        self.assertRegex(out, r"push-time total [0-9]+ ok")
+        self.assertNotIn("push-time build ", out)
+        self.assertNotIn("push-time tests ", out)
         self.assertIn("gate: own-checks (", out)
         self.assertIn("own-checks: format, lint, types and the related tests pass on 1 file(s)", out)
         calls = self._calls(record)
@@ -845,6 +910,8 @@ class AdoptTests(unittest.TestCase):
         code, out = self.project.hook("pre-push", "--seat", "own-checks", stdin=self._push_refs(base, tip),
                                       env=clean_env(STUB_LINT_FAIL="1", **overrides))
         self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"push-time own-checks [0-9]+ failed")
+        self.assertRegex(out, r"push-time total [0-9]+ failed")
         self.assertIn(":0:lint: the lint piece failed on what this push changed", out)
         self.assertIn("gate: REFUSED. What failed:", out)
 
@@ -879,7 +946,7 @@ class AdoptTests(unittest.TestCase):
         self.assertLess(calls.index("npx --no-install eslint . --max-warnings 0"), calls.index("npm test --silent"),
                         "the tests still run last")
         self.assertNotIn("another push", out)
-        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".git", "coast-gate", "failed-tests")))
+        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".git", "coast-eng-standards-gate", "failed-tests")))
 
     def test_full_since_a_commit_narrows_lint_and_tests_and_keeps_the_build_whole(self):
         base, _ = self._web_project()
@@ -908,7 +975,7 @@ class AdoptTests(unittest.TestCase):
         script = os.path.join(self.project.path, "ci_scripts", "ci_post_clone.sh")
         self.assertIn("installed ci_scripts/ci_post_clone.sh", out)
         self.assertTrue(os.access(script, os.X_OK), "Xcode Cloud runs it only when it is executable")
-        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".github", "workflows", "coast-main-check.yml")))
+        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".github", "workflows", "coast-eng-standards-main-check.yml")))
         with open(script, "a", encoding="utf-8") as handle:
             handle.write("# the project's own line\n")
         code, out = self.project.adopt("--ci")
@@ -945,7 +1012,7 @@ class AdoptTests(unittest.TestCase):
         return {"PATH": stub_dir + os.pathsep + os.environ.get("PATH", "")}, record
 
     def _baseline_entries(self):
-        return {e["id"]: e for e in json.loads(self.project.read(".coast/ratchet-baseline.json"))["baselines"]}
+        return {e["id"]: e for e in json.loads(self.project.read(".coast-eng-standards/ratchet-baseline.json"))["baselines"]}
 
     def test_pre_push_build_seat_is_strict_without_a_baseline_and_a_ratchet_under_one(self):
         overrides, record = self._stub_tools()
@@ -957,10 +1024,10 @@ class AdoptTests(unittest.TestCase):
         with open(record, encoding="utf-8") as handle:
             self.assertIn("-warnings-as-errors", handle.read())
         # Under an entry of 2 the same build is a ratchet: 2 passes, 3 refuses in the ratchet's own line.
-        baseline = json.loads(self.project.read(".coast/ratchet-baseline.json"))
+        baseline = json.loads(self.project.read(".coast-eng-standards/ratchet-baseline.json"))
         baseline["baselines"].append({"id": "build-warnings", "count": 2, "deadline": "2099-12-03",
                                       "written": "2099-09-04", "by": "Tester", "moves": []})
-        self.project.write(".coast/ratchet-baseline.json", json.dumps(baseline))
+        self.project.write(".coast-eng-standards/ratchet-baseline.json", json.dumps(baseline))
         os.remove(record)
         code, out = self.project.hook("pre-push", "--seat", "build", env=clean_env(STUB_WARNINGS="2", **overrides))
         self.assertEqual(code, 0, out)
@@ -972,7 +1039,7 @@ class AdoptTests(unittest.TestCase):
             self.assertNotIn("-warnings-as-errors", handle.read())
         code, out = self.project.hook("pre-push", "--seat", "build", env=clean_env(STUB_WARNINGS="3", **overrides))
         self.assertEqual(code, 1, out)
-        self.assertIn("FAIL ratchet .coast/ratchet-baseline.json:0:build-warnings:", out)
+        self.assertIn("FAIL ratchet .coast-eng-standards/ratchet-baseline.json:0:build-warnings:", out)
         self.assertIn("[C-4]", out)
         self.assertIn("the push was refused", out)
         # A FALL passes: a build prints warnings only for what it recompiles, so a smaller
@@ -1018,7 +1085,7 @@ class AdoptTests(unittest.TestCase):
         with unittest.mock.patch.dict(os.environ, dict(overrides, STUB_WARNINGS="0", STUB_FINDINGS="0", STUB_LINT="0")):
             code, out = fresh.adopt("--measure-tools")
         self.assertEqual(code, 0, out)
-        ids = {e["id"] for e in json.loads(fresh.read(".coast/ratchet-baseline.json"))["baselines"]}
+        ids = {e["id"] for e in json.loads(fresh.read(".coast-eng-standards/ratchet-baseline.json"))["baselines"]}
         self.assertNotIn("build-warnings", ids)
         self.assertNotIn("format-findings", ids)
         self.assertIn("the seat stays strict", out)
@@ -1045,7 +1112,7 @@ class AdoptTests(unittest.TestCase):
         sh(self.project.path, "git", "config", "core.hooksPath", "scripts/git-hooks")
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
-        self.assertEqual(self.project.read(".coast/previous-hooks-path").strip(), "scripts/git-hooks")
+        self.assertEqual(self.project.read(".coast-eng-standards/previous-hooks-path").strip(), "scripts/git-hooks")
         self.assertIn("they are kept and run after ours", out)
         self.assertIn('its "prepare" script sets core.hooksPath back', out, "the script that would undo this is named")
         code, out = self.project.hook("pre-commit")
@@ -1060,7 +1127,7 @@ class AdoptTests(unittest.TestCase):
         self.project.adopt()
         today = _dt.date.today()
         def exceptions(entry):
-            self.project.write(".coast/rules-exceptions.json", json.dumps({"exceptions": [entry]}))
+            self.project.write(".coast-eng-standards/rules-exceptions.json", json.dumps({"exceptions": [entry]}))
         exceptions({"seat": "rules-scan", "reason": "the check misreads our path alias",
                     "who": "Pat Lee", "when": str(today), "until": str(today + _dt.timedelta(days=14))})
         code, out = self.project.hook("pre-push", "--seat", "rules-scan")
@@ -1080,7 +1147,7 @@ class AdoptTests(unittest.TestCase):
         self.assertIn("names no 'until' date", out)
         self.assertIn("gate: rules-scan (tree + ratchets)", out)
         # The file is GOVERNING, so the session hook refuses an agent editing it.
-        os.remove(os.path.join(self.project.path, ".coast/rules-exceptions.json"))
+        os.remove(os.path.join(self.project.path, ".coast-eng-standards/rules-exceptions.json"))
 
     def test_dry_run_writes_nothing(self):
         before = self.project.snapshot()
@@ -1146,13 +1213,13 @@ class AdoptTests(unittest.TestCase):
         sh(self.project.path, "git", "config", "core.hooksPath", os.path.join(self.project.path, ".githooks"))
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
-        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".coast/previous-hooks-path")), out)
+        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".coast-eng-standards/previous-hooks-path")), out)
         self.assertNotIn("kept and run after ours", out)
         # A record an earlier adopt left behind is removed.
-        self.project.write(".coast/previous-hooks-path", ".githooks\n")
+        self.project.write(".coast-eng-standards/previous-hooks-path", ".githooks\n")
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
-        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".coast/previous-hooks-path")), out)
+        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".coast-eng-standards/previous-hooks-path")), out)
         self.assertIn("a pre-push must not run itself after itself", out)
 
     def test_hooks_in_gits_own_hooks_dir_are_kept_and_an_executable_one_runs_as_itself(self):
@@ -1166,7 +1233,7 @@ class AdoptTests(unittest.TestCase):
         self.project.write(os.path.join(hooks, "commit-msg"), "#!/bin/sh\necho 'the plain commit-msg ran'\nexit 0\n")  # not executable: sh runs it
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
-        self.assertEqual(self.project.read(".coast/previous-hooks-path").strip(), hooks)
+        self.assertEqual(self.project.read(".coast-eng-standards/previous-hooks-path").strip(), hooks)
         self.assertIn("they are kept and run after ours", out)
         code, out = self.project.hook("pre-commit")
         self.assertEqual(code, 0, out)
@@ -1179,7 +1246,7 @@ class AdoptTests(unittest.TestCase):
         self.assertIn("the plain commit-msg ran", out)
 
     def test_a_governed_file_the_new_release_no_longer_ships_is_removed(self):
-        # A module renamed upstream left its old file in .coast/checks for ever. The manifest
+        # A module renamed upstream left its old file in .coast-eng-standards/checks for ever. The manifest
         # says what was installed; what this release does not ship is removed. A file the
         # builder put there is not the installer's and stays.
         with tempfile.TemporaryDirectory() as older:
@@ -1190,21 +1257,21 @@ class AdoptTests(unittest.TestCase):
             with unittest.mock.patch.object(adopt, "CHECKS_DIR", shipped):
                 code, out = self.project.adopt()
             self.assertEqual(code, 0, out)
-        self.assertTrue(os.path.isfile(os.path.join(self.project.path, ".coast/checks/old_module.py")))
-        manifest = json.loads(self.project.read(".coast/installed.json"))
-        self.assertIn(".coast/checks/old_module.py", manifest["files"])
+        self.assertTrue(os.path.isfile(os.path.join(self.project.path, ".coast-eng-standards/checks/old_module.py")))
+        manifest = json.loads(self.project.read(".coast-eng-standards/installed.json"))
+        self.assertIn(".coast-eng-standards/checks/old_module.py", manifest["files"])
         self.assertIn(".githooks/pre-push", manifest["files"])
-        self.project.write(".coast/checks/mine.py", "# the builder's own\n")
+        self.project.write(".coast-eng-standards/checks/mine.py", "# the builder's own\n")
         code, out = self.project.adopt("--dry-run")
         self.assertIn("would remove", out)
-        self.assertTrue(os.path.isfile(os.path.join(self.project.path, ".coast/checks/old_module.py")))
+        self.assertTrue(os.path.isfile(os.path.join(self.project.path, ".coast-eng-standards/checks/old_module.py")))
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
         self.assertIn("removed", out)
-        self.assertIn(".coast/checks/old_module.py", out)
-        self.assertFalse(os.path.isfile(os.path.join(self.project.path, ".coast/checks/old_module.py")))
-        self.assertTrue(os.path.isfile(os.path.join(self.project.path, ".coast/checks/mine.py")))
-        self.assertNotIn(".coast/checks/old_module.py", json.loads(self.project.read(".coast/installed.json"))["files"])
+        self.assertIn(".coast-eng-standards/checks/old_module.py", out)
+        self.assertFalse(os.path.isfile(os.path.join(self.project.path, ".coast-eng-standards/checks/old_module.py")))
+        self.assertTrue(os.path.isfile(os.path.join(self.project.path, ".coast-eng-standards/checks/mine.py")))
+        self.assertNotIn(".coast-eng-standards/checks/old_module.py", json.loads(self.project.read(".coast-eng-standards/installed.json"))["files"])
 
     def test_detect_platform_reads_the_pbxproj_of_an_xcodeproj_only_project(self):
         # Every one of the builder's apps is an .xcodeproj with no Package.swift; detection returned None for all of them.
@@ -1282,7 +1349,7 @@ class AdoptTests(unittest.TestCase):
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
         self.assertIn("Our own house rule.", self.project.read(guide))
-        self.project.write(".coast/config.json", json.dumps(dict(json.loads(self.project.read(".coast/config.json")),
+        self.project.write(".coast-eng-standards/config.json", json.dumps(dict(json.loads(self.project.read(".coast-eng-standards/config.json")),
                                                              writing_guides={"off": ["write-developer-documentation", "write-a-guide"]})))
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
@@ -1294,7 +1361,7 @@ class AdoptTests(unittest.TestCase):
         self.assertIn("uses its own documentation instructions", block)
         self.assertNotIn("write-developer-documentation", block)
         # Switched back on, the removed guide returns.
-        self.project.write(".coast/config.json", json.dumps(dict(json.loads(self.project.read(".coast/config.json")),
+        self.project.write(".coast-eng-standards/config.json", json.dumps(dict(json.loads(self.project.read(".coast-eng-standards/config.json")),
                                                              writing_guides={"off": []})))
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
@@ -1339,7 +1406,7 @@ class AdoptTests(unittest.TestCase):
         shipped = shipped_ios_rules()
         old = "# Project rules\n\nAn older unstamped copy.\n"
         self.project.write(rules, old)
-        seeds_path = ".coast/seeds.json"
+        seeds_path = ".coast-eng-standards/seeds.json"
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
         self.assertEqual(self.project.read(rules), old, "a file the installer did not write is kept")
@@ -1372,7 +1439,7 @@ class AdoptTests(unittest.TestCase):
         self.assertIn("Only the baselines were written", out)
         after = self.project.snapshot()
         changed = {path for path in set(before) | set(after) if before.get(path) != after.get(path)}
-        self.assertEqual(changed, {".coast/ratchet-baseline.json"}, "nothing but the fallen baseline moved")
+        self.assertEqual(changed, {".coast-eng-standards/ratchet-baseline.json"}, "nothing but the fallen baseline moved")
         entry = self._baseline_entries()["inline-comment"]
         self.assertEqual((entry["count"], entry["deadline"]), (1, "2099-12-03"))
         code, out = self.project.scan("--tree")
@@ -1415,14 +1482,14 @@ class HookTests(unittest.TestCase):
         # meant no re-adoption to put them back.
         sh(self.project.path, "git", "reset", "-q")
         sh(self.project.path, "git", "checkout", "-q", "--", ".")
-        sh(self.project.path, "git", "clean", "-qfd", "--exclude=.coast", "--exclude=.githooks",
+        sh(self.project.path, "git", "clean", "-qfd", "--exclude=.coast-eng-standards", "--exclude=.githooks",
            "--exclude=CLAUDE.md", "--exclude=docs")
 
     def test_pre_commit_refuses_a_staged_ui_string_literal_and_passes_a_clean_file(self):
         # The finish-time check is off here: it needs swift-format and swiftlint, which a Linux runner lacks.
-        config = json.loads(self.project.read(".coast/config.json"))
+        config = json.loads(self.project.read(".coast-eng-standards/config.json"))
         config.setdefault("seats", {})["off"] = ["own-checks"]
-        self.project.write(".coast/config.json", json.dumps(config))
+        self.project.write(".coast-eng-standards/config.json", json.dumps(config))
         self.project.write("Sources/App/Views/HomeView.swift", PLANTED_VIEW)
         sh(self.project.path, "git", "add", "-A")
         code, out = self.project.hook("pre-commit")
@@ -1436,7 +1503,7 @@ class HookTests(unittest.TestCase):
         code, out = self.project.hook("pre-commit")
         self.assertEqual(code, 0, out)
         self.assertIn("every pre-commit check green", out)
-        self.assertFalse(os.path.isdir(os.path.join(self.project.path, ".coast", "checks", "__pycache__")), "the hook must leave no __pycache__ in the project")
+        self.assertFalse(os.path.isdir(os.path.join(self.project.path, ".coast-eng-standards", "checks", "__pycache__")), "the hook must leave no __pycache__ in the project")
 
     def commit_msg(self, text, agent=False):
         path = os.path.join(self.project.path, "MSG")
@@ -1529,7 +1596,7 @@ class HookTests(unittest.TestCase):
         # Criterion DRY-5: there is no clone baseline; the seat passes on the clean tree.
         code, out = self.project.adopt("--jscpd-bin", jscpd)
         self.assertEqual(code, 0, out)
-        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".coast/jscpd-baseline.json")))
+        self.assertFalse(os.path.exists(os.path.join(self.project.path, ".coast-eng-standards/jscpd-baseline.json")))
         code, out = self.project.hook("pre-push", "--seat", "jscpd", env=env)
         self.assertEqual(code, 0, out)
         self.assertIn("gate: jscpd (no duplicated code)", out)
@@ -1581,7 +1648,7 @@ class HookTests(unittest.TestCase):
 
     def test_two_pushes_in_one_checkout_are_serialised_and_a_stale_lock_is_broken(self):
         # A held lock makes the second push wait rather than build alongside the first.
-        lock = os.path.join(self.project.path, ".git", "coast-push.lock")
+        lock = os.path.join(self.project.path, ".git", "coast-eng-standards-push.lock")
         os.makedirs(lock, exist_ok=True)   # a live lock: just made (its age is the directory's own mtime)
         waiting = self.start_push()
         said = self.gate_says(waiting, "another push is running in this checkout")
@@ -1600,10 +1667,10 @@ class HookTests(unittest.TestCase):
         shutil.rmtree(lock, ignore_errors=True)
 
     def gate_says(self, push, words, seconds=60):
-        """True once the running hook has written ``words`` to its own log (<git dir>/coast-gate/push.*).
+        """True once the running hook has written ``words`` to its own log (<git dir>/coast-eng-standards-gate/push.*).
         Read from the log, not the pipe: killing the hook's process group can drop what tee had not
         yet passed on, and a loaded machine needs more than a fixed few seconds to get there."""
-        gate = os.path.join(self.project.path, ".git", "coast-gate")
+        gate = os.path.join(self.project.path, ".git", "coast-eng-standards-gate")
         deadline = time.time() + seconds
         while time.time() < deadline:
             for name in (os.listdir(gate) if os.path.isdir(gate) else []):
@@ -1798,12 +1865,12 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn(f"installing Coast Engineering Standards {number} from {os.path.join(cache, number)}", done.stdout)
         self.assertTrue(os.path.isfile(os.path.join(cache, number, "enforcement", "adopt.py")))
-        self.assertEqual(project.read(".coast/standards-version").strip(), number, "a tarball copy is the release itself")
+        self.assertEqual(project.read(".coast-eng-standards/standards-version").strip(), number, "a tarball copy is the release itself")
         self.assertTrue(os.path.isfile(os.path.join(project.path, ".githooks", "pre-push")))
         context = project.read("CLAUDE.md")
         self.assertNotIn(cache, context)
         self.assertIn(f"/blob/v{number}/", context)
-        self.assertIn("@./.coast/rules/00-priority-rules.md", context)
+        self.assertIn("@./.coast-eng-standards/rules/00-priority-rules.md", context)
         # Fetched once: a second run with the tarball gone still installs from the cache.
         os.remove(os.path.join(releases, f"v{number}.tar.gz"))
         again = subprocess.run([sys.executable, os.path.join(REPO_ROOT, "enforcement", "adopt.py"), project.path,
@@ -1853,14 +1920,14 @@ class SelfUpdateTests(unittest.TestCase):
         code, out = self.project.adopt()
         self.assertEqual(code, 0, out)
         # An older release: the version file says so, and one check the new release carries is missing.
-        self.project.write(".coast/standards-version", self.older + "\n")
-        signatures = json.loads(self.project.read(".coast/checks/rules_signatures.json"))
+        self.project.write(".coast-eng-standards/standards-version", self.older + "\n")
+        signatures = json.loads(self.project.read(".coast-eng-standards/checks/rules_signatures.json"))
         self.dropped = signatures["signatures"].pop(0)["id"]
-        self.project.write(".coast/checks/rules_signatures.json", json.dumps(signatures, indent=2) + "\n")
+        self.project.write(".coast-eng-standards/checks/rules_signatures.json", json.dumps(signatures, indent=2) + "\n")
         self.project.commit("on an older release")
 
     def run_update(self):
-        done = subprocess.run([sys.executable, os.path.join(self.project.path, ".coast", "checks", "self_update.py")],
+        done = subprocess.run([sys.executable, os.path.join(self.project.path, ".coast-eng-standards", "checks", "self_update.py")],
                               cwd=self.project.path, capture_output=True, text=True, env=self.env)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return done.stdout
@@ -1868,7 +1935,7 @@ class SelfUpdateTests(unittest.TestCase):
     def test_an_older_project_updates_commits_and_is_told_what_to_fix(self):
         out = self.run_update()
         self.assertIn(f"Coast Engineering Standards updated itself: {self.older} → {self.number}.", out)
-        self.assertEqual(self.project.read(".coast/standards-version").strip(), self.number)
+        self.assertEqual(self.project.read(".coast-eng-standards/standards-version").strip(), self.number)
         self.assertEqual(sh(self.project.path, "git", "log", "-1", "--format=%s"), f"Coast Engineering Standards {self.older} → {self.number} (self-update)")
         self.assertEqual(sh(self.project.path, "git", "status", "--porcelain"), "", "the update is committed, nothing left over")
         self.assertIn(f"New or changed checks: {self.dropped}", out)
@@ -1880,26 +1947,26 @@ class SelfUpdateTests(unittest.TestCase):
         self.assertEqual(self.run_update().strip(), "Coast Engineering Standards: this project carries the newest release.")
 
     def test_auto_update_off_keeps_the_release(self):
-        config = json.loads(self.project.read(".coast/config.json"))
+        config = json.loads(self.project.read(".coast-eng-standards/config.json"))
         config["auto_update"] = False
-        self.project.write(".coast/config.json", json.dumps(config, indent=2) + "\n")
+        self.project.write(".coast-eng-standards/config.json", json.dumps(config, indent=2) + "\n")
         self.project.commit("auto_update off")
         out = self.run_update()
         self.assertIn(f"auto_update is off (config): this session follows {self.older}.", out)
-        self.assertEqual(self.project.read(".coast/standards-version").strip(), self.older)
+        self.assertEqual(self.project.read(".coast-eng-standards/standards-version").strip(), self.older)
 
     def test_when_the_remote_already_carries_it_the_session_merges_instead(self):
         origin = os.path.join(self.work.name, "origin.git")
         sh(self.work.name, "git", "init", "-q", "--bare", "-b", "main", origin)
         sh(self.project.path, "git", "remote", "add", "origin", origin)
-        self.project.write(".coast/standards-version", self.number + "\n")
+        self.project.write(".coast-eng-standards/standards-version", self.number + "\n")
         self.project.commit("newest")
         sh(self.project.path, "git", "-c", "core.hooksPath=.git/hooks", "push", "-q", "origin", "main")
         sh(self.project.path, "git", "reset", "-q", "--hard", "HEAD~1")
         out = self.run_update()
         self.assertIn(f"Coast Engineering Standards {self.number} is already on origin/main", out)
         self.assertIn("Do not re-apply the new rules here", out)
-        self.assertEqual(self.project.read(".coast/standards-version").strip(), self.older, "nothing installed here")
+        self.assertEqual(self.project.read(".coast-eng-standards/standards-version").strip(), self.older, "nothing installed here")
 
     def test_offline_it_says_so_and_moves_on(self):
         self.env["COAST_STANDARDS_VERSION_URL"] = "file://" + os.path.join(self.work.name, "missing")
@@ -1928,7 +1995,7 @@ class SelfUpdateTests(unittest.TestCase):
         self.assertIn(f"this session follows {self.older}", out)
         self.assertIn(f"--release {newest}", out)
         self.assertNotIn("updated itself", out)
-        self.assertEqual(self.project.read(".coast/standards-version").strip(), self.older, "nothing installed")
+        self.assertEqual(self.project.read(".coast-eng-standards/standards-version").strip(), self.older, "nothing installed")
         self.assertEqual(sh(self.project.path, "git", "rev-parse", "HEAD"), before, "nothing committed")
         self.assertEqual(sh(self.project.path, "git", "status", "--porcelain"), "", "nothing written")
         self.assertFalse(os.path.isdir(os.path.join(self.work.name, "cache", newest)), "the major is not even fetched")
@@ -1937,7 +2004,7 @@ class SelfUpdateTests(unittest.TestCase):
         newest = f"{self.major + 2}.4.1"
         self.publish(newest)
         self.assertIn(f"Coast Engineering Standards {newest} is a new major version", self.run_update())
-        self.assertEqual(self.project.read(".coast/standards-version").strip(), self.older)
+        self.assertEqual(self.project.read(".coast-eng-standards/standards-version").strip(), self.older)
 
     def test_a_major_the_remote_already_carries_is_merged_not_held(self):
         newest = f"{self.major + 1}.0.0"
@@ -1945,7 +2012,7 @@ class SelfUpdateTests(unittest.TestCase):
         origin = os.path.join(self.work.name, "origin.git")
         sh(self.work.name, "git", "init", "-q", "--bare", "-b", "main", origin)
         sh(self.project.path, "git", "remote", "add", "origin", origin)
-        self.project.write(".coast/standards-version", newest + "\n")
+        self.project.write(".coast-eng-standards/standards-version", newest + "\n")
         self.project.commit("the major, adopted on purpose")
         sh(self.project.path, "git", "-c", "core.hooksPath=.git/hooks", "push", "-q", "origin", "main")
         sh(self.project.path, "git", "reset", "-q", "--hard", "HEAD~1")

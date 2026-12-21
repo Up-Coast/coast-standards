@@ -25,7 +25,7 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_PREFIX
 export PYTHONDONTWRITEBYTECODE=1   # the checks leave no __pycache__ in the project
 
-state=${COAST_STATE_DIR:-.coast}
+state=${COAST_STANDARDS_STATE_DIR:-.coast-eng-standards}
 if [ ! -f "$state/layout.sh" ]; then
   echo "FAIL pre-commit $state/layout.sh:0:missing: the layout file is not written — run enforcement/adopt.py from the standards repo" >&2
   exit 1

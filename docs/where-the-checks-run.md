@@ -2,7 +2,7 @@
 
 *Last updated: 2026-12-21*
 
-This page says which checks run at each moment, on which machine, and how long they take. Pick a setup below, then set the keys it names in `.coast/config.json`. Every key and flag is described once, in [Options](options.md).
+This page says which checks run at each moment, on which machine, and how long they take. Pick a setup below, then set the keys it names in `.coast-eng-standards/config.json`. Every key and flag is described once, in [Options](options.md).
 
 ## Choose tests by behaviour
 
@@ -38,7 +38,7 @@ The build and the tests print `gate: build — runs after the merge (full_checks
 
 The wider run can reuse an earlier result. When the same commit has passed, it can skip the checks. With a passing ancestor it selects tests for changes since that ancestor. A changed manifest or an unavailable test graph can require a full run. A passing default test command covers only the suites it includes. Check whether database, integration and browser suites have their own runner.
 
-For a slow merge, separate timings in the checkout’s `coast-gate/last-push.log` and `coast-gate/own-checks.jsonl` under the Git directory from those in `runs.py report`. The latter records wider runs, including nightly checks. A long nightly test step alone cannot establish the duration of a local push.
+For a slow merge, separate timings in the checkout’s `coast-eng-standards-gate/last-push.log` and `coast-eng-standards-gate/own-checks.jsonl` under the Git directory from those in `runs.py report`. The latter records wider runs, including nightly checks. A long nightly test step alone cannot establish the duration of a local push.
 
 ## Choose a setup
 
@@ -51,7 +51,7 @@ The finish-time check and the commit checks are the same in every setup.
 
 ## With a second machine that stays on
 
-1. In `.coast/config.json`, set the whole set to run after the merge. Agents cannot edit this file.
+1. In `.coast-eng-standards/config.json`, set the whole set to run after the merge. Agents cannot edit this file.
 
    ```json
    {"full_checks": {"where": "after-merge"}}
@@ -63,8 +63,8 @@ The finish-time check and the commit checks are the same in every setup.
    python3 <standards>/enforcement/adopt.py <project> --ci
    ```
 
-   This writes `.github/workflows/coast-main-check.yml` on web, React Native, Android and Python.
-3. Register the second machine as a self-hosted runner for the repository, with the extra label `coast` (Settings > Actions > Runners > New self-hosted runner).
+   This writes `.github/workflows/coast-eng-standards-main-check.yml` on web, React Native, Android and Python.
+3. Register the second machine as a self-hosted runner for the repository, with the extra label `coast-eng-standards` (Settings > Actions > Runners > New self-hosted runner).
 4. In the workflow, replace the placeholder install step in both jobs with the project's install command, for example `npm ci`.
    - The runner reads its `PATH` from the `.path` file in its folder and other variables from `.env` there. Put the folders of the project's tools (Node, the package manager, the deploy tool) in `.path`. A type check that needs more memory than Node's default gets `NODE_OPTIONS=--max-old-space-size=8192` in `.env`.
    - On macOS, `./svc.sh install` starts the runner in its own security session, which cannot read the login keychain. An agent program that keeps its sign-in there then reports that it is not signed in. Remove the `SessionCreate` key from the runner's file in `~/Library/LaunchAgents`, then unload and load it.
@@ -73,7 +73,7 @@ The finish-time check and the commit checks are the same in every setup.
 7. In that clone, print the schedule, then save and load it as the printed comment says:
 
    ```bash
-   python3 .coast/checks/nightly.py schedule --print launchd
+   python3 .coast-eng-standards/checks/nightly.py schedule --print launchd
    ```
 
    Use `cron` or `systemd` in place of `launchd` on Linux.
@@ -131,7 +131,7 @@ On iOS and macOS, the whole set runs on Xcode Cloud after the merge.
    This writes `ci_scripts/ci_post_clone.sh`. Xcode Cloud runs it after it clones the repository. It runs the linter, the formatter, the rules scanner and the duplicate-code check, and a failure fails the build.
 2. In the Xcode Cloud workflow, add the Build and Test actions. The script does not build or test.
 
-Xcode Cloud cannot write to the records branch itself. Run `python3 .coast/checks/xcode_cloud.py record` on a schedule (the nightly job can run it first): it adds each finished Xcode Cloud build of a commit in this repository as a run record under the runner `xcode-cloud`, once. A nightly run then finds the commit already checked and does not run the whole set again. Without it, the nightly run checks the commit again on your Mac.
+Xcode Cloud cannot write to the records branch itself. Run `python3 .coast-eng-standards/checks/xcode_cloud.py record` on a schedule (the nightly job can run it first): it adds each finished Xcode Cloud build of a commit in this repository as a run record under the runner `xcode-cloud`, once. A nightly run then finds the commit already checked and does not run the whole set again. Without it, the nightly run checks the commit again on your Mac.
 
 The Apple Developer Program membership includes 25 Xcode Cloud compute hours a month, shared by every app of the team. 100 hours a month cost US$49.99 ([Apple's Xcode Cloud page](https://developer.apple.com/xcode-cloud/)).
 
@@ -140,9 +140,9 @@ Watch the hours three ways:
 | Where | What it shows |
 |---|---|
 | App Store Connect, Users and Access, Xcode Cloud | The hours Apple bills. This is the figure that counts. |
-| `python3 .coast/checks/xcode_cloud.py record` | Adds this repository's finished Xcode Cloud builds (not pull-request, canceled or skipped builds) to the run records, once each. Same API key as `hours`. |
-| `python3 .coast/checks/xcode_cloud.py hours` | The team's hours this month per product, the total, and the month-end pace against the 25 free hours. Exits 3 when the month is on pace to pass them, so a scheduled job can send a notice. Needs an App Store Connect API key (`xcode_cloud.*` in [the settings](options.md#all-keys), or `ASC_ISSUER_ID`, `ASC_KEY_ID`, `ASC_KEY_FILE`). |
-| `python3 .coast/checks/runs.py report` | Hours per runner this month, from the run records, with the month-end pace. A runner named `xcode-cloud` is compared with the 25 free hours. Xcode Cloud builds appear here once `xcode_cloud.py record` has added them. |
+| `python3 .coast-eng-standards/checks/xcode_cloud.py record` | Adds this repository's finished Xcode Cloud builds (not pull-request, canceled or skipped builds) to the run records, once each. Same API key as `hours`. |
+| `python3 .coast-eng-standards/checks/xcode_cloud.py hours` | The team's hours this month per product, the total, and the month-end pace against the 25 free hours. Exits 3 when the month is on pace to pass them, so a scheduled job can send a notice. Needs an App Store Connect API key (`xcode_cloud.*` in [the settings](options.md#all-keys), or `ASC_ISSUER_ID`, `ASC_KEY_ID`, `ASC_KEY_FILE`). |
+| `python3 .coast-eng-standards/checks/runs.py report` | Hours per runner this month, from the run records, with the month-end pace. A runner named `xcode-cloud` is compared with the 25 free hours. Xcode Cloud builds appear here once `xcode_cloud.py record` has added them. |
 
 `xcode_cloud.py` counts the time from each build run's start to its finish. App Store Connect may count compute hours differently, so read its page before you buy hours.
 
@@ -150,12 +150,18 @@ Watch the hours three ways:
 
 ### The push, or the finish-time check, takes too long
 
-Try these, in this order:
+Measure one normal push first. This shows elapsed seconds and the outcome for each command and for the whole hook. A named `--seat` run replaces this log too.
 
-1. **Move the whole set out of the push.** Set `full_checks.where` to `after-merge`. The push then runs the quick checks only. This needs somewhere for the whole set to run: see [Choose a setup](#choose-a-setup).
-2. **Switch off a piece of the finish-time check.** List it in `own_checks.off`: `format`, `lint`, `types` or `tests`. Switch the whole check off with `own-checks-at-stop` in `session_hooks.off`.
-3. **Change the time limit.** `own_checks.seconds` limits one finish-time check (600 by default). A check that passes it is reported as not judged, and the turn ends. The push's test run has no time limit.
-4. **Excuse one step until a date.** A person adds an entry to `.coast/rules-exceptions.json` ([Exceptions file](options.md#exceptions-file)). An entry for `format`, `lint`, `tests` or `build` also excuses that piece of the finish-time check (`build` excuses `types`).
+```bash
+grep '^push-time ' "$(git rev-parse --absolute-git-dir)/coast-eng-standards-gate/last-push.log"
+```
+
+- A long `lock` means the push waited for another push. A long `project-hook` means the project’s previous hook did the work. Make sure it respects `COAST_STANDARDS_GATE=1` when it would otherwise repeat a check.
+- For `own-checks`, inspect `own-checks.jsonl` in the common Git directory's `coast-eng-standards-gate/` folder. A finish-time check can still type-check the project and run direct tests under `after-merge`.
+- For `build` or `tests`, check `full_checks.where` and the scope reported in the log. Set up and prove a runner before choosing `after-merge`. See [Choose a setup](#choose-a-setup).
+- A nightly run is a different measurement. Use `python3 .coast-eng-standards/checks/runs.py report --last 10` and compare the same stage on similar changes. Trace slow test files and repeated setup before changing coverage or time limits.
+
+The total includes startup and work outside the timed commands. It excludes the network transfer after the hook and the time a review takes. A timeout leaves an unverified result.
 
 Two waits are normal:
 
@@ -195,7 +201,7 @@ Every session that starts while the default branch is red on record opens with a
 
 ### Why didn't tonight's deploy happen?
 
-Read the nightly log, `.git/coast-gate/nightly.log` in the nightly clone. The `notify.command` line, when one was sent, says the reason.
+Read the nightly log, `.git/coast-eng-standards-gate/nightly.log` in the nightly clone. The `notify.command` line, when one was sent, says the reason.
 
 | Reason | What you see |
 |---|---|
@@ -214,7 +220,7 @@ Read the nightly log, `.git/coast-gate/nightly.log` in the nightly clone. The `n
 - **Through an agent:** say so in your own message, using one of `deploy.ask_words` (`deploy`, `release`, `ship`, in any form). The `deploy-needs-ask` session hook refuses a deploy command when your latest message has none of them.
 - **For testing on your device:** list the server deploy command in `deploy.test_commands`. A session then runs it straight from its work, with no ask and no wait for the checks. See [Deploying for device testing](options.md#deploying-for-device-testing).
 - **Yourself:** run the deploy command. The session hooks do not apply to you.
-- **Checked first:** in the nightly clone, run `python3 .coast/checks/nightly.py deploy`. It checks the default branch, hands a failure to the fixer, and deploys only when green.
+- **Checked first:** in the nightly clone, run `python3 .coast-eng-standards/checks/nightly.py deploy`. It checks the default branch, hands a failure to the fixer, and deploys only when green.
 
 ### Will I run out of Xcode Cloud hours or GitHub minutes?
 

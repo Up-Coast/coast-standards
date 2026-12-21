@@ -52,7 +52,7 @@ The files below define the checks. They are GOVERNING: you may not edit them.
 Read `full_checks.where` in `{{CONFIG_FILE}}` before choosing commands. Keep each test tied to an observable result. Reuse coverage that already proves the criterion.
 
 - **While working**, run the tests that prove the change. Before commit and at the end of a turn the hooks check format, lint, types and direct tests for changed code.
-- **On a default-branch push**, Coast checks the diff and, for code changes, runs the whole-tree scanner, duplication check, lint and formatting. It checks branch protection and runs the project's own hooks. A work-branch push alone provides no evidence of a passing gate.
+- **On a default-branch push**, the pre-push hook checks the diff and, for code changes, runs the whole-tree scanner, duplication check, lint and formatting. It checks branch protection and runs the project's own hooks. A work-branch push alone provides no evidence of a passing gate.
 - **With `push`**, the default-branch gate also runs the build and tests selected by the change. A change to the checks or a manifest can select the whole project.
 - **With `after-merge`**, the push defers the build and wider tests. It checks changed code without a recorded finish-time pass. Identify the configured runner or nightly deployment that checks the merged revision. A push alone cannot confirm that the later checks ran.
 - **Reuse recorded results.** Run failures and tests affected by subsequent edits. Let the configured gate decide when wider checks are necessary. Never treat a timed-out check as a pass.

@@ -1,8 +1,10 @@
 # Quickstart
 
-*Last updated: 2026-12-20*
+*Last updated: 2026-12-21*
 
 About ten minutes from an existing project to live checks. You need macOS or Linux, `git`, and Python 3.10 or newer.
+
+**Already using version 2 or 3?** Read the [version 4 migration steps](options.md#upgrade-from-version-2-or-3) before installing. The project directory, environment prefix and scheduled commands change.
 
 ## 1. Install the programs the checks run
 
@@ -54,12 +56,12 @@ What it adds:
 
 | Where | What |
 |---|---|
-| `.coast/checks/` | The checks |
+| `.coast-eng-standards/checks/` | The checks |
 | `.githooks/` | The git hooks (`pre-commit`, `commit-msg`, `pre-push`) |
-| `.coast/hooks/`, `.claude/settings.json` | Guard-rails for AI coding agents |
-| `.coast/config.json` | Your settings (see [Options](options.md)) |
-| `.coast/ratchet-baseline.json` | Baselines (see below) |
-| `.coast/standards-version` | The installed version |
+| `.coast-eng-standards/hooks/`, `.claude/settings.json` | Guard-rails for AI coding agents |
+| `.coast-eng-standards/config.json` | Your settings (see [Options](options.md)) |
+| `.coast-eng-standards/ratchet-baseline.json` | Baselines (see below) |
+| `.coast-eng-standards/standards-version` | The installed version |
 | `docs/domain-rules.md` | The rules for your platform, if you had no copy |
 | Linter config | For your platform, if you had none |
 | `CLAUDE.md` | A short block so AI agents know the rules |

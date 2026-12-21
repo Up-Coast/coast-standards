@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The run records: one JSON line for every time the whole battery ran, kept on a branch of
-their own (``runs.branch`` in the config, ``coast-runs`` by default) and in a local file.
+their own (``runs.branch`` in the config, ``coast-eng-standards-runs`` by default) and in a local file.
 
     runs.py record --json '<object>' [--no-push]
     runs.py report [--last N] [--kind K] [--json] [--offline]
@@ -14,7 +14,7 @@ A record::
      "failed_tests": ["tests/a.test.ts", ...], "deployed": true|false|null, "fix_attempts": 0, "note": ""}
 
 The branch is an orphan that holds only ``runs.jsonl``, so no record ever lands on the default
-branch or starts a check. ``record`` appends to ``<git common dir>/coast-gate/runs.jsonl`` and
+branch or starts a check. ``record`` appends to ``<git common dir>/coast-eng-standards-gate/runs.jsonl`` and
 then writes the branch with git plumbing (hash-object, mktree, commit-tree, push): it never
 checks the branch out and never touches the working tree, the index or HEAD. A push that fails
 is one line and exit 0; the local line is kept and goes out with the next record.
@@ -50,14 +50,14 @@ import layout as layout_table  # noqa: E402
 VERSION = 1
 KINDS = ("main-check", "nightly-deploy", "local")
 FILE_NAME = "runs.jsonl"
-GATE_DIR = "coast-gate"
+GATE_DIR = "coast-eng-standards-gate"
 PUSH_RETRIES = 3
 # The variables that point git at another repository; a hook that calls us has them set.
 LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
                  "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_NAMESPACE")
 # The identity a record commit carries when the checkout has none configured (a fresh CI runner).
-FALLBACK_IDENTITY = {"GIT_AUTHOR_NAME": "coast runs", "GIT_AUTHOR_EMAIL": "runs@coast.invalid",
-                     "GIT_COMMITTER_NAME": "coast runs", "GIT_COMMITTER_EMAIL": "runs@coast.invalid"}
+FALLBACK_IDENTITY = {"GIT_AUTHOR_NAME": "Coast Engineering Standards", "GIT_AUTHOR_EMAIL": "runs@coast-eng-standards.invalid",
+                     "GIT_COMMITTER_NAME": "Coast Engineering Standards", "GIT_COMMITTER_EMAIL": "runs@coast-eng-standards.invalid"}
 
 
 # ---------------------------------------------------------------- the shared helpers
@@ -99,7 +99,7 @@ def common_dir(root):
 
 
 def gate_path(directory, name):
-    """A file under ``<directory>/coast-gate/``, the folder made when it is missing."""
+    """A file under ``<directory>/coast-eng-standards-gate/``, the folder made when it is missing."""
     folder = os.path.join(directory, GATE_DIR)
     os.makedirs(folder, exist_ok=True)
     return os.path.join(folder, name)
@@ -187,7 +187,7 @@ def read_local(root):
 
 
 def branch_name(root, table=None):
-    return ((table or load_config(root)).get("runs") or {}).get("branch") or "coast-runs"
+    return ((table or load_config(root)).get("runs") or {}).get("branch") or "coast-eng-standards-runs"
 
 
 def tracking_ref(remote, branch):

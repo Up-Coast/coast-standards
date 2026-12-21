@@ -32,7 +32,7 @@ Existing problems are recorded in the baseline instead of refused. Only lines yo
 
 **Can I turn off a rule I disagree with?**
 
-Yes, a person can, in `.coast/config.json`. You can also set aside one rule on one file, or one pre-push check until a date, in `.coast/rules-exceptions.json`. AI agents cannot edit either file. See [Options](options.md).
+Yes, a person can, in `.coast-eng-standards/config.json`. You can also set aside one rule on one file, or one pre-push check until a date, in `.coast-eng-standards/rules-exceptions.json`. AI agents cannot edit either file. See [Options](options.md).
 
 **What does "rules enforced by a check: 24 of 74" mean?**
 
@@ -52,7 +52,7 @@ Languages: Swift, Kotlin, Java, TypeScript, JavaScript, Python. Platforms: iOS, 
 
 **Which version do I have, and how do I upgrade?**
 
-Your installed release is in `.coast/standards-version`. A project upgrades itself at the start of every Claude Code session unless `auto_update` is off, but never across a major version ([Automatic updates](options.md#automatic-updates)). To upgrade by hand, run the installer with `--release latest`, or with a version number. It keeps your edits and updates the file. See [Quickstart](quickstart.md#updating-later).
+Your installed release is in `.coast-eng-standards/standards-version`. A project upgrades itself at the start of every Claude Code session unless `auto_update` is off, but never across a major version ([Automatic updates](options.md#automatic-updates)). To upgrade by hand, run the installer with `--release latest`, or with a version number. It keeps your edits and updates the file. See [Quickstart](quickstart.md#updating-later).
 
 **Where do I report a wrong check?**
 

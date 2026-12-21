@@ -1,6 +1,6 @@
 # When a check stops you
 
-*Last updated: 2026-12-03*
+*Last updated: 2026-12-21*
 
 ## Reading a refusal
 
@@ -20,7 +20,7 @@ From left to right:
 | What is wrong and how to fix it | `bare user-facing text in a view — add it to the strings catalog` |
 | Rule id in your `docs/domain-rules.md` | `[L-1]` |
 
-Below, `.coast/` is your project's checks folder and `<standards>` is your copy of the standards.
+Below, `.coast-eng-standards/` is your project's checks folder and `<standards>` is your copy of the standards.
 
 ## A line of code was refused
 
@@ -46,7 +46,7 @@ Below, `.coast/` is your project's checks folder and `<standards>` is your copy 
    python3 <standards>/enforcement/adopt.py <project> --lower-baselines
    ```
 
-   This only rewrites `.coast/ratchet-baseline.json`. It only lowers counts and never moves a deadline. An AI agent may run it itself.
+   This only rewrites `.coast-eng-standards/ratchet-baseline.json`. It only lowers counts and never moves a deadline. An AI agent may run it itself.
 2. Commit the updated baseline file together with your change.
 3. Push again.
 
@@ -54,7 +54,7 @@ Build warnings, linter findings, formatter findings and duplicate code do not re
 
 ## "gate: REFUSED. What failed:"
 
-**Means:** a pre-push check refused the push. The lines under it are the failures the hook found in its output, and the last line names the file that holds the whole output (`.git/coast-gate/last-push.log`, or the worktree's own git dir).
+**Means:** a pre-push check refused the push. The lines under it are the failures the hook found in its output, and the last line names the file that holds the whole output (`.git/coast-eng-standards-gate/last-push.log`, or the worktree's own git dir).
 
 1. Read the failure lines. Open the log for the full context; do not run the whole suite again to find them.
 2. Fix what failed.
@@ -84,7 +84,7 @@ Build warnings, linter findings, formatter findings and duplicate code do not re
 1. Run what the refusal names instead: the test files that failed, and the tests related to the files changed since.
 2. For types, end the turn: the finish-time check type-checks what this session changed.
 
-A person can let one through until a date with a `full-run-once` entry in `.coast/rules-exceptions.json`.
+A person can let one through until a date with a `full-run-once` entry in `.coast-eng-standards/rules-exceptions.json`.
 
 ## "deploy-needs-ask: nothing is deployed unless the builder asks"
 
@@ -129,14 +129,14 @@ A lock left by a push that died is removed automatically once it is an hour old.
 
 ## "A file I need to edit is refused"
 
-**Means:** the file defines the checks, and AI agents are not allowed to edit it. These files are: `.coast/` (checks, session hook, config, baselines), `.githooks/`, the rules file, the linter config, and `.claude/settings.json`.
+**Means:** the file defines the checks, and AI agents are not allowed to edit it. These files are: `.coast-eng-standards/` (checks, session hook, config, baselines), `.githooks/`, the rules file, the linter config, and `.claude/settings.json`.
 
 1. If you are a person, edit it yourself.
 2. If you are an agent, say what change is needed and why, then stop.
 
 ## The check is wrong
 
-1. **Set it aside with an end date.** A person adds an entry to `.coast/rules-exceptions.json`. It can excuse one rule on one file, or one whole pre-push check until a date. Each entry records who and why. See [Options](options.md#exceptions-file).
+1. **Set it aside with an end date.** A person adds an entry to `.coast-eng-standards/rules-exceptions.json`. It can excuse one rule on one file, or one whole pre-push check until a date. Each entry records who and why. See [Options](options.md#exceptions-file).
 2. **Report it.** Open an issue on the standards repository with the FAIL line and the refused code.
 
 Do not use `git push --no-verify`. It turns off every check at once and leaves no record. AI agents are blocked from using it.

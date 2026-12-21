@@ -41,14 +41,14 @@ def sh(cwd, *args):
 
 # A git hook hands its children GIT_DIR and GIT_INDEX_FILE (always, in a linked worktree); a fixture
 # that inherited them would run its git commands against THIS repository. Every subprocess here gets
-# an environment without them and without COAST_PLATFORM (the fixture's .coast/platform must decide).
+# an environment without them and without COAST_STANDARDS_PLATFORM (the fixture's .coast-eng-standards/platform must decide).
 GIT_REDIRECT_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-                          "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_NAMESPACE", "COAST_PLATFORM")
+                          "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_NAMESPACE", "COAST_STANDARDS_PLATFORM")
 
 
 # rules-at-start runs the self-update first; here it must never reach the network, so the newest
 # version is read from a file that is not there (the update says it could not check, and moves on).
-NO_RELEASES = tempfile.mkdtemp(prefix="coast-no-releases-")
+NO_RELEASES = tempfile.mkdtemp(prefix="coast-eng-standards-no-releases-")
 
 
 def git_env():
@@ -70,7 +70,7 @@ class Repo:
         os.makedirs(self.path)
         sh(self.path, "git", "init", "-q", "-b", "main")
         if platform:
-            self.write(".coast/platform", f"{platform} A\n")
+            self.write(".coast-eng-standards/platform", f"{platform} A\n")
         self.write("Package.swift", "// swift-tools-version:6.0\n")
         self.write("Sources/App/App.swift", "import SwiftUI\n@main struct App {}\n")
         self.commit("start")
@@ -161,15 +161,15 @@ class GoverningEdit(HookCase):
         self.assertPassed(self.edit("Sources/App/HomeView.swift", tool="Write"))
 
     def test_every_governing_class_is_refused(self):
-        for relative in (".claude/settings.json", ".claude/settings.local.json", ".coast/checks/check_rules.py",
-                         ".coast/hooks/claude-hook.py",
+        for relative in (".claude/settings.json", ".claude/settings.local.json", ".coast-eng-standards/checks/check_rules.py",
+                         ".coast-eng-standards/hooks/claude-hook.py",
                          "docs/domain-rules.md", "docs/ai-features-rules.md", ".swiftlint.yml", ".swift-format",
-                         ".github/workflows/ci.yml", ".coast/ratchet-baseline.json", ".coast/platform"):
+                         ".github/workflows/ci.yml", ".coast-eng-standards/ratchet-baseline.json", ".coast-eng-standards/platform"):
             with self.subTest(path=relative):
                 self.assertRefused(self.edit(relative), relative)
 
     def test_notebook_edit_reads_notebook_path(self):
-        self.assertRefused(self.edit(".coast/checks/notes.ipynb", tool="NotebookEdit"), ".coast/checks/notes.ipynb")
+        self.assertRefused(self.edit(".coast-eng-standards/checks/notes.ipynb", tool="NotebookEdit"), ".coast-eng-standards/checks/notes.ipynb")
 
     def test_path_outside_the_repo_passes(self):
         outside = os.path.join(self.repo.dir.name, "elsewhere", ".githooks", "pre-push")
@@ -177,7 +177,7 @@ class GoverningEdit(HookCase):
         self.assertPassed(result)
 
     def test_unknown_platform_still_refuses_every_platforms_governing_paths(self):
-        os.remove(os.path.join(self.repo.path, ".coast", "platform"))
+        os.remove(os.path.join(self.repo.path, ".coast-eng-standards", "platform"))
         self.assertRefused(self.edit("detekt.yml"), "detekt.yml")
         self.assertRefused(self.edit("eslint.config.mjs"), "eslint.config.mjs")
         self.assertPassed(self.edit("Sources/App/HomeView.swift"))
@@ -375,7 +375,7 @@ class ScanAtCommit(HookCase):
         self.assertPassed(self.repo.bash("scan-at-commit", "git commitment-check"))
 
     def test_unknown_platform_passes_with_a_note(self):
-        os.remove(os.path.join(self.repo.path, ".coast", "platform"))
+        os.remove(os.path.join(self.repo.path, ".coast-eng-standards", "platform"))
         self.repo.stage("Sources/App/HomeView.swift", LITERAL_VIEW)
         result = self.repo.bash("scan-at-commit", "git commit -m x")
         self.assertPassed(result)
@@ -410,10 +410,10 @@ class ScanOnEdit(HookCase):
 
     def test_installed_layout_resolves_the_checks_beside_the_hook(self):
         """The hook copied into a project finds the checks beside it, where the layout puts them."""
-        installed = os.path.join(self.repo.path, ".coast", "hooks", "claude-hook.py")
+        installed = os.path.join(self.repo.path, ".coast-eng-standards", "hooks", "claude-hook.py")
         os.makedirs(os.path.dirname(installed))
         shutil.copy(HOOK, installed)
-        shutil.copytree(CHECKS_DIR, os.path.join(self.repo.path, ".coast", "checks"),
+        shutil.copytree(CHECKS_DIR, os.path.join(self.repo.path, ".coast-eng-standards", "checks"),
                         ignore=shutil.ignore_patterns("tests", "__pycache__"))
         self.repo.write("Sources/App/HomeView.swift", LITERAL_VIEW)
         path = os.path.join(self.repo.path, "Sources/App/HomeView.swift")
@@ -525,7 +525,7 @@ class RulesAtStart(HookCase):
 
     def test_prints_the_projects_number_review_list_and_ratchets(self):
         shutil.copy(IOS_RULES, self.repo.write("docs/domain-rules.md", ""))
-        self.repo.write(".coast/ratchet-baseline.json", json.dumps({"baselines": [
+        self.repo.write(".coast-eng-standards/ratchet-baseline.json", json.dumps({"baselines": [
             {"id": "inline-comment", "count": 12, "deadline": "2026-12-01"}]}))
         result = self.start()
         self.assertPassed(result)
@@ -568,7 +568,7 @@ class RulesAtStart(HookCase):
                         "the update comes before the rules are read")
 
     def test_unknown_platform_is_said_plainly(self):
-        os.remove(os.path.join(self.repo.path, ".coast", "platform"))
+        os.remove(os.path.join(self.repo.path, ".coast-eng-standards", "platform"))
         result = self.start()
         self.assertPassed(result)
         self.assertIn("platform: unknown", result.stdout)
@@ -688,7 +688,7 @@ class OwnChecksAtStop(HookCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
     def env(self, **extra):
-        return dict(COAST_OWN_COMMAND=self.stub, STUB_CALLS=self.calls, TMPDIR=self.tmp, **extra)
+        return dict(COAST_STANDARDS_OWN_COMMAND=self.stub, STUB_CALLS=self.calls, TMPDIR=self.tmp, **extra)
 
     def edit(self, relative):
         path = self.repo.write(relative, CLEAN_VIEW)
@@ -719,10 +719,10 @@ class OwnChecksAtStop(HookCase):
         self.assertFalse(os.path.exists(self.calls), "the subagent touched nothing")
 
     def test_without_own_checks_installed_it_passes(self):
-        installed = os.path.join(self.repo.path, ".coast", "hooks", "claude-hook.py")
+        installed = os.path.join(self.repo.path, ".coast-eng-standards", "hooks", "claude-hook.py")
         os.makedirs(os.path.dirname(installed))
         shutil.copy(HOOK, installed)
-        shutil.copytree(CHECKS_DIR, os.path.join(self.repo.path, ".coast", "checks"),
+        shutil.copytree(CHECKS_DIR, os.path.join(self.repo.path, ".coast-eng-standards", "checks"),
                         ignore=shutil.ignore_patterns("tests", "__pycache__", "own_checks.py"))
         self.repo.write("Sources/App/HomeView.swift", CLEAN_VIEW)
         result = self.repo.hook("own-checks-at-stop", {"hook_event_name": "Stop", "stop_hook_active": False},
@@ -774,7 +774,7 @@ class WholeRunDetection(unittest.TestCase):
                         "xcodebuild test -only-testing:AppTests/FooTests", "xcodebuild build -scheme App",
                         "./gradlew :app:test", "./gradlew test --tests Foo", "npm test -- src/a.test.ts",
                         "npm test -- --findRelatedTests src/a.ts", "npm run test:one", "npm run deploy",
-                        "python3 .coast/checks/full_check.py run", "sh .githooks/pre-push --seat lint", "npm install"):
+                        "python3 .coast-eng-standards/checks/full_check.py run", "sh .githooks/pre-push --seat lint", "npm install"):
             with self.subTest(command=command):
                 self.assertEqual(self.kinds(command), [])
 
@@ -792,15 +792,15 @@ sys.exit(0)
 class FullRunOnce(HookCase):
     def setUp(self):
         super().setUp()
-        self.installed = os.path.join(self.repo.path, ".coast", "hooks", "claude-hook.py")
+        self.installed = os.path.join(self.repo.path, ".coast-eng-standards", "hooks", "claude-hook.py")
         os.makedirs(os.path.dirname(self.installed))
         shutil.copy(HOOK, self.installed)
-        shutil.copytree(CHECKS_DIR, os.path.join(self.repo.path, ".coast", "checks"),
+        shutil.copytree(CHECKS_DIR, os.path.join(self.repo.path, ".coast-eng-standards", "checks"),
                         ignore=shutil.ignore_patterns("tests", "__pycache__", "full_check.py"))
         self.calls = os.path.join(self.repo.dir.name, "calls.txt")
 
     def install_stub(self):
-        self.repo.write(".coast/checks/full_check.py", FULL_CHECK_STUB)
+        self.repo.write(".coast-eng-standards/checks/full_check.py", FULL_CHECK_STUB)
 
     def bash(self, command, **env):
         return self.repo.hook("full-run-once", {"hook_event_name": "PreToolUse", "tool_name": "Bash",
@@ -886,12 +886,12 @@ class DeployNeedsAsk(HookCase):
                 self.assertPassed(self.bash(command))
 
     def test_the_projects_own_deploy_command_is_held(self):
-        self.repo.write(".coast/config.json", json.dumps({"deploy": {"command": "make deploy-prod"}}))
+        self.repo.write(".coast-eng-standards/config.json", json.dumps({"deploy": {"command": "make deploy-prod"}}))
         self.assertRefused(self.bash("make deploy-prod"), self.REFUSAL)
         self.assertPassed(self.bash("make test"))
 
     def listed(self, *commands, **more):
-        self.repo.write(".coast/config.json", json.dumps({"deploy": {"test_commands": list(commands), **more}}))
+        self.repo.write(".coast-eng-standards/config.json", json.dumps({"deploy": {"test_commands": list(commands), **more}}))
 
     def test_a_listed_test_deploy_passes_with_no_ask_and_no_stored_message(self):
         self.listed("firebase deploy --only functions")
@@ -923,7 +923,7 @@ class DeployNeedsAsk(HookCase):
     def test_an_empty_or_missing_list_changes_nothing(self):
         for config in ({"deploy": {"test_commands": []}}, {"deploy": {}}, {}):
             with self.subTest(config=config):
-                self.repo.write(".coast/config.json", json.dumps(config))
+                self.repo.write(".coast-eng-standards/config.json", json.dumps(config))
                 self.assertRefused(self.bash("firebase deploy --only functions"), self.REFUSAL)
 
     def test_the_message_belongs_to_its_session(self):
