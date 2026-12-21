@@ -1,10 +1,10 @@
-# Coast Standards
+# Coast Engineering Standards
 
 Engineering rules for software built with AI coding agents, and the checks that enforce them.
 
 Install it into a project and every commit and push is checked against the rules. An AI agent working in the project also knows the rules: what must stay DRY, where user-facing text lives, which imports are forbidden, and what a review must return.
 
-Supported platforms: iOS, macOS, Android, React Native, web (TypeScript) and Python services. Full documentation with search: [up-coast.github.io/coast-standards](https://up-coast.github.io/coast-standards/).
+Supported platforms: iOS, macOS, Android, React Native, web (TypeScript) and Python services. Full documentation with search: [up-coast.github.io/coast-engineering-standards](https://up-coast.github.io/coast-engineering-standards/).
 
 ## How this repo came to be
 
@@ -72,7 +72,7 @@ You need macOS or Linux, `git`, and Python 3.10 or newer. The [quickstart](docs/
 
    ```bash
    git add -A
-   git commit -m "Adopt Coast Standards"
+   git commit -m "Adopt Coast Engineering Standards"
    git push
    ```
 
@@ -262,13 +262,13 @@ Never skip the hooks with `--no-verify`. More cases are in [When a check stops y
 
 ## About Up Coast
 
-Coast Standards comes out of [Up Coast](https://www.upcoastbuilders.ca), my social venture. Its main work is From Passion to Product, a free six-week live course on app strategy: how to work out what to build before anyone writes code, and how to lead an app's development if the writing is being done by a person you hired or by an AI. It is for people who are not in tech and building on their own, and for engineers who want the product skills that sit in front of the code.
+Coast Engineering Standards comes out of [Up Coast](https://www.upcoastbuilders.ca), my social venture. Its main work is From Passion to Product, a free six-week live course on app strategy: how to work out what to build before anyone writes code, and how to lead an app's development if the writing is being done by a person you hired or by an AI. It is for people who are not in tech and building on their own, and for engineers who want the product skills that sit in front of the code.
 
 The course is free. There are no dates for the next cohort yet, and the waitlist is at [upcoastbuilders.ca](https://www.upcoastbuilders.ca).
 
 ## License
 
-Coast Standards is source-available under its own license, [LICENSE.md](LICENSE.md). It is not open source.
+Coast Engineering Standards is source-available under its own license, [LICENSE.md](LICENSE.md). It is not open source.
 
 - You may use it, including in a business, to build and ship your own software.
 - You may share it unchanged, with the notice kept.

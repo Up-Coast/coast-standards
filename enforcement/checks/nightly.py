@@ -300,7 +300,7 @@ def launchd(values, raw=False):
     v = values if raw else {key: escape(value) for key, value in values.items()}
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- The nightly run of the Coast Standards: checks the default branch, fixes it when red, deploys when green.
+<!-- The nightly run of the Coast Engineering Standards: checks the default branch, fixes it when red, deploys when green.
      Save as ~/Library/LaunchAgents/{v['label']}.plist, then: launchctl load ~/Library/LaunchAgents/{v['label']}.plist
      launchd starts a missed run when the Mac wakes. Printed by: nightly.py schedule --print launchd -->
 <plist version="1.0">
@@ -340,7 +340,7 @@ def launchd(values, raw=False):
 
 def cron(values):
     q = {key: shlex.quote(value) for key, value in values.items()}
-    return (f"# The nightly run of the Coast Standards (add with: crontab -e). Printed by: nightly.py schedule --print cron\n"
+    return (f"# The nightly run of the Coast Engineering Standards (add with: crontab -e). Printed by: nightly.py schedule --print cron\n"
             f"{values['minute']} {values['hour']} * * * cd {q['root']} && PATH={q['path']} {q['python']} {q['nightly']} "
             f"deploy --runner cron >> {q['log']} 2>&1\n")
 
@@ -348,12 +348,12 @@ def cron(values):
 def systemd(values):
     name = values["label"].replace(".", "-")
     q = {key: shlex.quote(value) for key, value in values.items()}
-    return f"""# The nightly run of the Coast Standards, as a systemd user timer. Printed by: nightly.py schedule --print systemd
+    return f"""# The nightly run of the Coast Engineering Standards, as a systemd user timer. Printed by: nightly.py schedule --print systemd
 # Save the two units below, then: systemctl --user daemon-reload && systemctl --user enable --now {name}.timer
 
 # ~/.config/systemd/user/{name}.service
 [Unit]
-Description=Coast Standards nightly run ({values['label']})
+Description=Coast Engineering Standards nightly run ({values['label']})
 
 [Service]
 Type=oneshot
@@ -365,7 +365,7 @@ StandardError=append:{values['log']}
 
 # ~/.config/systemd/user/{name}.timer
 [Unit]
-Description=Coast Standards nightly run ({values['label']}) at {int(values['hour']):02d}:{int(values['minute']):02d}
+Description=Coast Engineering Standards nightly run ({values['label']}) at {int(values['hour']):02d}:{int(values['minute']):02d}
 
 [Timer]
 OnCalendar=*-*-* {int(values['hour']):02d}:{int(values['minute']):02d}:00

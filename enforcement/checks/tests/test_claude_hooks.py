@@ -563,7 +563,7 @@ class RulesAtStart(HookCase):
     def test_the_self_update_runs_first_and_never_stops_the_session(self):
         result = self.start()
         self.assertPassed(result)
-        self.assertIn("Coast Standards could not check for a newer release", result.stdout)
+        self.assertIn("Coast Engineering Standards could not check for a newer release", result.stdout)
         self.assertLess(result.stdout.index("could not check"), result.stdout.index("what this session is held to"),
                         "the update comes before the rules are read")
 

@@ -4,6 +4,33 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 3.0.0 — 2026-12-20
+
+Modules connect only through designed interfaces, the module check is rebuilt to hold that on every platform, and the standards are renamed Coast Engineering Standards.
+
+### Added
+
+- **Module rules (MOD-1 to MOD-13) in every platform rules file.** Each module has a designed public interface; other modules use only that interface; an implementation depends only on other modules' interfaces; no cycles; the app is the composition root that wires implementations in and composes screens; shared modules never depend on features. MOD-12 and MOD-13 say, per platform, what an interface is and how modules call and react to each other (Apple: Observation, async/await, AsyncSequence; Android: suspend, Flow, StateFlow, api/impl modules; web: index and server entries, an outbox for reactions that must happen; React Native: Expo workspace packages; Python: package interfaces and an outbox).
+- **A research page, `docs/research/modular-architecture.md`.** Every source behind the module rules, with quotes, the date read, where practitioners disagree and what could not be read, so a team or its AI agent can decide whether to follow the standard. Every architecture rule links to it.
+- **The `no-modules` advisory.** A project with no feature module is told so on every push, a push of documents included. It never refuses a push.
+
+### Changed
+
+- **The module check (`import-matrix`) is rebuilt on the new model.** It refuses an import that reaches inside another module instead of using its front door, an implementation importing another module's implementation where that module has an interface, a dependency cycle (searched on web, React Native and Python, whose builds allow them), any import of the app, and a shared module importing a feature. It now reads tsconfig `paths` aliases such as `@/`, workspace package names, Xcode app projects and local Swift packages, and names Gradle modules by their path. A project with no feature module is not judged.
+- **`.coast/module-kinds.json` has a version-2 shape: `app`, `module`, `interface`, `shared`.** Entries may be folder patterns (`src/modules/*`). The installer rewrites an older file, with `feature` becoming `module`.
+- **Each module owns its strings.** DRY-3 and L-2 now say one catalog per locale per module, with only truly common words in a shared strings module. On web and React Native the catalog check accepts `<module>/locales/<lang>.json` and `<module>/locales/<lang>/<namespace>.json` anywhere, and still refuses a loose `messages.json`, `strings.json` or `translations.json` outside the strings home.
+- **A-2 and Python's ARCH-2 point to the module rules.** The old wording, that features never depend on each other and only on domain abstractions, is gone, and so is ARCH-2's claim that the build refuses a cycle.
+- **React Native rules build on Expo.** A-5 and A-7 name Expo Router as the navigation, and modules follow Expo's monorepo layout.
+- **The name is now Coast Engineering Standards.** Documents, rules, printed lines and the GitHub repository (`Up-Coast/coast-engineering-standards`) use it; GitHub redirects the old addresses. The local folder, the cache folder, the `coast-standards` markers and the `COAST_STANDARDS_*` variables keep their names.
+
+### Removed
+
+- **The old layering judgments.** "Feature modules never import each other", "only the app target imports Data" and "Domain imports no UI or data framework" are no longer checked. Modules may call each other's interfaces.
+
+### Upgrading
+
+This is a major version: the self-update does not install it. To adopt it, run `adopt.py <project> --release 3.0.0`, then read what the module check reports. A project with no modules only gets the advisory. A project with modules may see new refusals for deep imports and cycles; fix them through each module's front door, or name module kinds in `.coast/module-kinds.json`.
+
 ## 2.9.0 — 2026-12-20
 
 The self-update never crosses a major version on its own; a major is adopted on purpose, per project.

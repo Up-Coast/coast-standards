@@ -1252,7 +1252,7 @@ def rules_at_start(event):
     updated = self_update_lines(root, checks_dir(root))
     checks = checks_dir(root)
     platform, project_type = platform_of(root)
-    lines = updated + ["Coast Standards — what this session is held to:"]
+    lines = updated + ["Coast Engineering Standards — what this session is held to:"]
     if platform:
         lines.append(f"platform: {platform}" + (f" · project type {project_type}" if project_type else "")
                      + f" (from {platform_file(root)})")

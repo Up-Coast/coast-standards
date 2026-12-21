@@ -55,7 +55,7 @@ SIZING = ("Apply the new and changed rules to the existing code. Size that work 
 
 
 # A major version changes what an adopted project must do, so no session crosses one on its own.
-MAJOR_HELD = ("Coast Standards {newest} is a new major version (this project carries {installed}). A major version is "
+MAJOR_HELD = ("Coast Engineering Standards {newest} is a new major version (this project carries {installed}). A major version is "
               "never installed automatically: this session follows {installed}. To adopt it on purpose, read its "
               "changelog, then run the installer with --release {newest}.")
 
@@ -137,7 +137,7 @@ def update(root):
     try:
         return _update(root)
     except Exception as error:  # noqa: BLE001 — a self-update must never stop a session
-        return [f"Coast Standards self-update did not run ({type(error).__name__}: {error}); "
+        return [f"Coast Engineering Standards self-update did not run ({type(error).__name__}: {error}); "
                 "this session follows the release the project carries."]
 
 
@@ -146,20 +146,20 @@ def _update(root):
     try:
         table = config_table.load(root)
     except config_table.ConfigError as error:
-        return [f"Coast Standards self-update skipped: {error}"]
+        return [f"Coast Engineering Standards self-update skipped: {error}"]
     version_file = layout.state_file("standards-version")
     installed = read(os.path.join(root, version_file)) or "unknown"
     if not table.get("auto_update", True):
-        return [f"Coast Standards auto_update is off (config): this session follows {installed}."]
+        return [f"Coast Engineering Standards auto_update is off (config): this session follows {installed}."]
     try:
         newest = releases.newest_version()
     except releases.ReleaseError as error:
-        return [f"Coast Standards could not check for a newer release ({error}); this session follows {installed}."]
+        return [f"Coast Engineering Standards could not check for a newer release ({error}); this session follows {installed}."]
     if not releases.is_newer(newest, installed):
         return []
     remote, head = remote_version(root, version_file)
     if remote and not releases.is_newer(newest, remote):
-        return [f"Coast Standards {newest} is already on {head} (this checkout carries {installed}). "
+        return [f"Coast Engineering Standards {newest} is already on {head} (this checkout carries {installed}). "
                 f"Merge or rebase onto {head} before other work: it brings the new release and the fixes the "
                 "session that installed it made. Do not re-apply the new rules here."]
     newest_major, installed_major = releases.parse(newest), releases.parse(installed)
@@ -171,21 +171,21 @@ def _update(root):
     try:
         release_dir = releases.fetch_release(newest)
     except releases.ReleaseError as error:
-        return [f"Coast Standards {newest} is out but could not be fetched ({error}); this session follows {installed}."]
+        return [f"Coast Engineering Standards {newest} is out but could not be fetched ({error}); this session follows {installed}."]
     try:
         done = subprocess.run([sys.executable, os.path.join(release_dir, "enforcement", "adopt.py"), root, "--yes"],
                               cwd=root, capture_output=True, text=True, timeout=ADOPT_TIMEOUT_SECONDS,
                               env=CHILD_ENV)
     except subprocess.TimeoutExpired:
-        return [f"Coast Standards {newest}: the install took over {ADOPT_TIMEOUT_SECONDS}s and was stopped; "
+        return [f"Coast Engineering Standards {newest}: the install took over {ADOPT_TIMEOUT_SECONDS}s and was stopped; "
                 f"run python3 {os.path.join(release_dir, 'enforcement', 'adopt.py')} {root} --yes and commit what it writes."]
     if done.returncode != 0:
         tail = " / ".join((done.stdout + done.stderr).strip().splitlines()[-3:])
-        return [f"Coast Standards {newest}: the install failed ({tail}); this session follows {installed}."]
-    lines = [f"Coast Standards updated itself: {installed} → {newest}."]
+        return [f"Coast Engineering Standards {newest}: the install failed ({tail}); this session follows {installed}."]
+    lines = [f"Coast Engineering Standards updated itself: {installed} → {newest}."]
     written = sorted(dirty_paths(root) - before_dirty)
     if written:
-        message = f"Coast Standards {installed.split('+', 1)[0]} → {newest} (self-update)"
+        message = f"Coast Engineering Standards {installed.split('+', 1)[0]} → {newest} (self-update)"
         staged = git(root, "add", "-A", "--", *written)
         committed = staged is not None and git(root, "commit", "-q", "-m", message, "--", *written, timeout=180) is not None
         if committed:
@@ -219,7 +219,7 @@ def main(argv=None):
     start = argv[0] if argv else os.getcwd()
     root = git(start, "rev-parse", "--show-toplevel") or start
     lines = update(root)
-    print("\n".join(lines) if lines else "Coast Standards: this project carries the newest release.")
+    print("\n".join(lines) if lines else "Coast Engineering Standards: this project carries the newest release.")
     return 0
 
 

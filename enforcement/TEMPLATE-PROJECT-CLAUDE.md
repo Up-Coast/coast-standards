@@ -1,7 +1,7 @@
 <!-- coast-standards: begin (this block is written by enforcement/adopt.py; edit outside it) -->
-## Coast Standards — the standing rules, and the checks that enforce them
+## Coast Engineering Standards — the standing rules, and the checks that enforce them
 
-{{PRODUCT_AT_START}} follows the Coast Standards repo, `{{STANDARDS_PATH}}` (GitHub: Up-Coast/coast-standards). It was adopted for the **{{PLATFORM}}** platform from standards release `{{STANDARDS_COMMIT}}`.
+{{PRODUCT_AT_START}} follows the Coast Engineering Standards repo, `{{STANDARDS_PATH}}` (GitHub: Up-Coast/coast-engineering-standards). It was adopted for the **{{PLATFORM}}** platform from standards release `{{STANDARDS_COMMIT}}`.
 
 1. Hold `rules/00-priority-rules.md` from that repo and `{{RULES_DOCUMENT}}` on every task. DRY is the rule above all other rules.
 2. Read another numbered rules file when the task matches its "Read this when …" line.
@@ -62,7 +62,7 @@ What runs depends on what the push changed:
 - **Deploy only when the builder's latest message asks for it.** Otherwise merge to the default branch, stop, and say in one line that the work is merged and not deployed. `deploy-needs-ask` refuses the rest. The one exception is a command the owner listed in `deploy.test_commands` for device testing: run it straight from your work, then say in one line what you deployed.
 - **Decide the version before you cut any build or release.** Work out what changed since the last release and pick the version by the scheme in `versioning` in `{{CONFIG_FILE}}`. {{VERSIONING}} The build number is a separate counter that rises on every upload; it is never part of the version and never the patch number. A product that has not launched publicly is never 1.0 or higher.
 - **A red default branch comes first.** When the session starts with `The default branch is RED on record`, fix that before other work.
-- **The session hooks load only when Claude Code is opened in this project's folder.** If this session did not start with `Coast Standards — what this session is held to:`, none of them run. Tell the builder in one line to reopen Claude Code in the project's folder. The git hooks still run on commit and push, and the commit runs the finish-time check on the staged code files.
+- **The session hooks load only when Claude Code is opened in this project's folder.** If this session did not start with `Coast Engineering Standards — what this session is held to:`, none of them run. Tell the builder in one line to reopen Claude Code in the project's folder. The git hooks still run on commit and push, and the commit runs the finish-time check on the staged code files.
 - **When checks are slow,** do not work around them. Tell the builder the options, which are theirs to choose: `full_checks.where: after-merge`, `own_checks.off`, `own_checks.seconds`, or a dated entry in the exceptions file.
 
 The full page: `{{STANDARDS_PATH}}/docs/where-the-checks-run.md`.

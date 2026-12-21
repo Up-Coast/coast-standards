@@ -1,4 +1,4 @@
-# Coast Standards: the whole battery after every merge to the default branch.
+# Coast Engineering Standards: the whole battery after every merge to the default branch.
 #
 # Save as .github/workflows/coast-main-check.yml in the project (adopt.py --ci does it).
 #

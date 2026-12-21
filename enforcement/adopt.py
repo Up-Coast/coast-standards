@@ -994,10 +994,23 @@ class Adoption:
         if os.path.isfile(full):
             self.block_span(read_bytes(full).decode("utf-8"))
 
+    def migrate_module_kinds(self):
+        """Rewrite a version-1 module-kinds.json (app / feature / shared) in the version-2 shape the
+        module check reads (app / module / interface / shared): ``feature`` becomes ``module``."""
+        import import_matrix  # beside the checks: the one reader of the kinds file
+        relative = self.state("module-kinds.json")
+        declared = self.load_json(relative)
+        if not isinstance(declared, dict) or declared.get("version") == import_matrix.KINDS_VERSION:
+            return
+        text = json.dumps(import_matrix.migrated(declared), indent=2, ensure_ascii=False) + "\n"
+        self.put(relative, text.encode("utf-8"), governed=False)   # the builder's file, not one the installer owns
+        self.say("note", relative, "moved to the version-2 kinds (feature → module)")
+
     def run(self):
         clean_git_env()
         self.check_claude_md()
         self.install_checks()
+        self.migrate_module_kinds()
         self.install_hooks()
         self.remove_stale_governed()
         self.install_seeds()
@@ -1039,7 +1052,7 @@ def ask_off(group, entries, ask=input, out=print):
 def ask_once(config, ask=input, out=print):
     """The on/off questions (E5.6), one screen per group, into the config. Called on the first adoption
     with a terminal, or by --init; never again after that."""
-    out("Coast Standards — the switches. Each group is one question; Enter takes every default (on).")
+    out("Coast Engineering Standards — the switches. Each group is one question; Enter takes every default (on).")
     signatures = flatten_rows(json.loads(read_bytes(os.path.join(CHECKS_DIR, "rules_signatures.json"))))
     config["rules"]["off"] = ask_off("rules", [(row["id"], row.get("words", "")) for row in signatures], ask, out)
     config["seats"]["off"] = ask_off("seats", SEATS, ask, out)
@@ -1125,7 +1138,7 @@ def install_ci(project, platform, dry_run):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Install the Coast Standards enforcement layer into a project, idempotently.")
+    parser = argparse.ArgumentParser(description="Install the Coast Engineering Standards enforcement layer into a project, idempotently.")
     parser.add_argument("project", help="the project's root (a git repository)")
     parser.add_argument("--platform", choices=PLATFORMS, help="one word; default: the project's platform file in its state dir, else detected from its manifests")
     parser.add_argument("--checks-dir", metavar="PATH",
@@ -1181,7 +1194,7 @@ def main(argv=None):
                     skip = True
                     continue
                 forwarded.append(word)
-            print(f"adopt.py — installing Coast Standards {version} from {release_dir}")
+            print(f"adopt.py — installing Coast Engineering Standards {version} from {release_dir}")
             done = subprocess.run([sys.executable, os.path.join(release_dir, "enforcement", "adopt.py"), *forwarded])
             return done.returncode
 
@@ -1234,7 +1247,7 @@ def main(argv=None):
               f"Only the baselines were written; the version this project carries did not move.")
         return 0
     print(f"{adoption.changed} file(s) {'would change' if args.dry_run else 'changed'}. "
-          f"Coast Standards {adoption.standards_commit} — the version this project now carries ({layout.state_file('standards-version')}).")
+          f"Coast Engineering Standards {adoption.standards_commit} — the version this project now carries ({layout.state_file('standards-version')}).")
     if secrets:
         print("Secrets in the tracked tree — do not push until these are out of the history:")
         for line in secrets:

@@ -57,7 +57,7 @@ Copy one of these into your project when you adopt. "Enforced by a check" counts
 
 ### Sections shared by several platforms
 
-A section that is the same on more than one platform is written once, in [`platform/shared/`](https://github.com/Up-Coast/coast-standards/tree/main/rules/platform/shared). Each platform file marks where it goes with a `<!-- shared-section: … -->` comment, so every platform file is still complete on its own. To change a shared section:
+A section that is the same on more than one platform is written once, in [`platform/shared/`](https://github.com/Up-Coast/coast-engineering-standards/tree/main/rules/platform/shared). Each platform file marks where it goes with a `<!-- shared-section: … -->` comment, so every platform file is still complete on its own. To change a shared section:
 
 1. Edit its file in `rules/platform/shared/`.
 2. Run `python3 tools/build_rules.py` to update the platform files. It also marks each changed file `unreleased`, so the next release stamps it.
@@ -78,6 +78,7 @@ When a check refuses a change, it names the rule, for example `[ARCH-2]`, `[L-4]
 | `DRY` | Duplication | every app platform document |
 | `ENG` | Engineering craft | every app platform document |
 | `L` | Localization (`L-1` to `L-12`) | every app platform document |
+| `MOD` | Modules: interfaces, dependencies, the app as composition root (`MOD-1` to `MOD-13`) | every platform document |
 | `PAY` | Payments and subscriptions | every app platform document |
 | `PRIV` | Privacy and data handling | every app platform document |
 | `SEC` | Security | every platform document |
@@ -107,7 +108,7 @@ Every rule ends with a tag that says what enforces it:
 
 ## Sources
 
-The DRY, L and DES rules are Coast Standards rules. Every other rule is an original plain-language statement drawn from these guides; no text from them is reproduced.
+The DRY, L and DES rules are Coast Engineering Standards rules. Every other rule is an original plain-language statement drawn from these guides; no text from them is reproduced.
 
 - [OWASP Application Security Verification Standard (ASVS)](https://owasp.org/www-project-application-security-verification-standard/), [Mobile Application Security Verification Standard (MASVS)](https://mas.owasp.org/MASVS/), [Cheat Sheet Series](https://cheatsheetseries.owasp.org/) and [Top 10](https://owasp.org/www-project-top-ten/) (CC BY-SA 4.0)
 - [W3C Web Content Accessibility Guidelines (WCAG) 2.2](https://www.w3.org/TR/WCAG22/)

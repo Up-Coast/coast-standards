@@ -1,5 +1,5 @@
 #!/bin/sh
-# Coast Standards — pre-push. Every merge to main raises the version (CHECKS-VERSION) and
+# Coast Engineering Standards — pre-push. Every merge to main raises the version (CHECKS-VERSION) and
 # gives it a dated CHANGELOG.md section. CI tags each version once the checks pass.
 # Installed per clone with:  git config core.hooksPath .githooks
 set -e

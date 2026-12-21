@@ -154,7 +154,7 @@ A second whole test run or whole type check is refused by the `full-run-once` se
 
 **Means:** Claude Code was opened somewhere other than the project's own folder. Claude Code reads the project's `.claude/settings.json`, hooks included, "from the session's primary working directory" ([Claude Code settings](https://code.claude.com/docs/en/settings)). A session opened in a parent folder, or in another project, runs none of this project's session hooks.
 
-**How to tell:** the session's start has no line `Coast Standards — what this session is held to:`.
+**How to tell:** the session's start has no line `Coast Engineering Standards — what this session is held to:`.
 
 **What still holds:**
 

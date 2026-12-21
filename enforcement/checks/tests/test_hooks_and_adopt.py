@@ -175,6 +175,20 @@ class AdoptTests(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(os.path.join(self.project.path, "scripts"))), ["deploy.sh"])
         self.assertNotIn("Scripts", os.listdir(self.project.path))   # exists() would fold the case
 
+    def test_a_version_one_module_kinds_file_is_rewritten_as_version_two(self):
+        code, out = self.project.adopt()
+        self.assertEqual(code, 0, out)
+        self.project.write(".coast/module-kinds.json", json.dumps({"app": ["App"], "feature": ["Journal"], "shared": ["Core"]}))
+        self.project.commit("an old kinds file")
+        code, out = self.project.adopt()
+        self.assertEqual(code, 0, out)
+        self.assertIn("moved to the version-2 kinds", out)
+        self.assertEqual(json.loads(self.project.read(".coast/module-kinds.json")),
+                         {"version": 2, "app": ["App"], "module": ["Journal"], "interface": [], "shared": ["Core"]})
+        self.project.commit("migrated")
+        code, out = self.project.adopt()
+        self.assertNotIn("module-kinds.json", out, "a version-2 file is left alone")
+
     def test_a_project_adopted_under_the_old_layout_is_moved_into_the_state_dir(self):
         # E5.1: a project adopted before 1.1.0 carries the checks under Scripts/ and the manifest names
         # them; the re-adopt puts them under the state dir and removes the old copies, folders included.
@@ -1523,18 +1537,35 @@ class HookTests(unittest.TestCase):
         lock = os.path.join(self.project.path, ".git", "coast-push.lock")
         os.makedirs(lock, exist_ok=True)   # a live lock: just made (its age is the directory's own mtime)
         waiting = self.start_push()
-        time.sleep(3)
+        said = self.gate_says(waiting, "another push is running in this checkout")
         self.assertIsNone(waiting.poll(), "the second push must wait for the lock, not run alongside the first")
-        self.assertIn("another push is running in this checkout", self.stop_push(waiting))
+        self.stop_push(waiting)
+        self.assertTrue(said, "the waiting push says why it waits")
         shutil.rmtree(lock, ignore_errors=True)
         # A lock left behind by a dead push is broken, not waited on for ever.
         os.makedirs(lock, exist_ok=True)
         two_hours_ago = time.time() - 7200
         os.utime(lock, (two_hours_ago, two_hours_ago))
         stale = self.start_push()
-        time.sleep(3)
-        self.assertIn("breaking a push lock left behind", self.stop_push(stale))
+        said = self.gate_says(stale, "breaking a push lock left behind")
+        self.stop_push(stale)
+        self.assertTrue(said, "a lock two hours old is broken")
         shutil.rmtree(lock, ignore_errors=True)
+
+    def gate_says(self, push, words, seconds=60):
+        """True once the running hook has written ``words`` to its own log (<git dir>/coast-gate/push.*).
+        Read from the log, not the pipe: killing the hook's process group can drop what tee had not
+        yet passed on, and a loaded machine needs more than a fixed few seconds to get there."""
+        gate = os.path.join(self.project.path, ".git", "coast-gate")
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            for name in (os.listdir(gate) if os.path.isdir(gate) else []):
+                if name.startswith("push.") and words in open(os.path.join(gate, name), encoding="utf-8", errors="replace").read():
+                    return True
+            if push.poll() is not None:
+                return False
+            time.sleep(0.5)
+        return False
 
     def start_push(self):
         """The pre-push hook as git would run it, in a process group of its own."""
@@ -1620,11 +1651,11 @@ def release_tarball(path, number, replaced=None):
                 continue
             if name in replaced:
                 data = replaced[name].encode("utf-8")
-                member = tarfile.TarInfo(f"coast-standards-{number}/{name}")
+                member = tarfile.TarInfo(f"coast-engineering-standards-{number}/{name}")
                 member.size = len(data)
                 tar.addfile(member, io.BytesIO(data))
                 continue
-            tar.add(os.path.join(REPO_ROOT, name), arcname=f"coast-standards-{number}/{name}",
+            tar.add(os.path.join(REPO_ROOT, name), arcname=f"coast-engineering-standards-{number}/{name}",
                     filter=lambda m: None if "__pycache__" in m.name else m)
 
 
@@ -1666,7 +1697,7 @@ class ReleaseTests(unittest.TestCase):
                                "--release", number, "--platform", "ios", "--by", "Tester", "--today", "2099-09-04"],
                               capture_output=True, text=True, env=env)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertIn(f"installing Coast Standards {number} from {os.path.join(cache, number)}", done.stdout)
+        self.assertIn(f"installing Coast Engineering Standards {number} from {os.path.join(cache, number)}", done.stdout)
         self.assertTrue(os.path.isfile(os.path.join(cache, number, "enforcement", "adopt.py")))
         self.assertEqual(project.read(".coast/standards-version").strip(), number, "a tarball copy is the release itself")
         self.assertTrue(os.path.isfile(os.path.join(project.path, ".githooks", "pre-push")))
@@ -1733,9 +1764,9 @@ class SelfUpdateTests(unittest.TestCase):
 
     def test_an_older_project_updates_commits_and_is_told_what_to_fix(self):
         out = self.run_update()
-        self.assertIn(f"Coast Standards updated itself: {self.older} → {self.number}.", out)
+        self.assertIn(f"Coast Engineering Standards updated itself: {self.older} → {self.number}.", out)
         self.assertEqual(self.project.read(".coast/standards-version").strip(), self.number)
-        self.assertEqual(sh(self.project.path, "git", "log", "-1", "--format=%s"), f"Coast Standards {self.older} → {self.number} (self-update)")
+        self.assertEqual(sh(self.project.path, "git", "log", "-1", "--format=%s"), f"Coast Engineering Standards {self.older} → {self.number} (self-update)")
         self.assertEqual(sh(self.project.path, "git", "status", "--porcelain"), "", "the update is committed, nothing left over")
         self.assertIn(f"New or changed checks: {self.dropped}", out)
         self.assertIn("a 3 or less", out)
@@ -1743,7 +1774,7 @@ class SelfUpdateTests(unittest.TestCase):
         self.assertIn("ask the builder", out)
         self.assertIn(f"## {self.number}", out, "the changelog of the releases in between")
         # Already on the newest: nothing to say, nothing written.
-        self.assertEqual(self.run_update().strip(), "Coast Standards: this project carries the newest release.")
+        self.assertEqual(self.run_update().strip(), "Coast Engineering Standards: this project carries the newest release.")
 
     def test_auto_update_off_keeps_the_release(self):
         config = json.loads(self.project.read(".coast/config.json"))
@@ -1763,7 +1794,7 @@ class SelfUpdateTests(unittest.TestCase):
         sh(self.project.path, "git", "-c", "core.hooksPath=.git/hooks", "push", "-q", "origin", "main")
         sh(self.project.path, "git", "reset", "-q", "--hard", "HEAD~1")
         out = self.run_update()
-        self.assertIn(f"Coast Standards {self.number} is already on origin/main", out)
+        self.assertIn(f"Coast Engineering Standards {self.number} is already on origin/main", out)
         self.assertIn("Do not re-apply the new rules here", out)
         self.assertEqual(self.project.read(".coast/standards-version").strip(), self.older, "nothing installed here")
 
@@ -1790,7 +1821,7 @@ class SelfUpdateTests(unittest.TestCase):
         self.publish(newest)
         before = sh(self.project.path, "git", "rev-parse", "HEAD")
         out = self.run_update()
-        self.assertIn(f"Coast Standards {newest} is a new major version (this project carries {self.older}).", out)
+        self.assertIn(f"Coast Engineering Standards {newest} is a new major version (this project carries {self.older}).", out)
         self.assertIn(f"this session follows {self.older}", out)
         self.assertIn(f"--release {newest}", out)
         self.assertNotIn("updated itself", out)
@@ -1802,7 +1833,7 @@ class SelfUpdateTests(unittest.TestCase):
     def test_a_later_major_is_held_however_far_ahead_it_is(self):
         newest = f"{self.major + 2}.4.1"
         self.publish(newest)
-        self.assertIn(f"Coast Standards {newest} is a new major version", self.run_update())
+        self.assertIn(f"Coast Engineering Standards {newest} is a new major version", self.run_update())
         self.assertEqual(self.project.read(".coast/standards-version").strip(), self.older)
 
     def test_a_major_the_remote_already_carries_is_merged_not_held(self):
@@ -1816,7 +1847,7 @@ class SelfUpdateTests(unittest.TestCase):
         sh(self.project.path, "git", "-c", "core.hooksPath=.git/hooks", "push", "-q", "origin", "main")
         sh(self.project.path, "git", "reset", "-q", "--hard", "HEAD~1")
         out = self.run_update()
-        self.assertIn(f"Coast Standards {newest} is already on origin/main", out)
+        self.assertIn(f"Coast Engineering Standards {newest} is already on origin/main", out)
         self.assertNotIn("is a new major version", out)
 
 

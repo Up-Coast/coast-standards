@@ -4,11 +4,10 @@
 One runner for every machine-held rule: per-platform signature tables
 (``rules_signatures.json``) scoped by path class (``paths.json``), run over
 the lines a change ADDS, the staged diff, named files, or the whole tree.
-Design: ``enforcement/README.md`` §4.2. It absorbs Coast's two existing
-checkers without changing their judgments: the native-pattern signature
-lists are the ``native-pattern`` group in the tables (same ids, same
-patterns, same plan-approved exceptions), and the import matrix runs as the
-built-in ``import-matrix`` (``import_matrix.py`` beside this file).
+Design: ``enforcement/README.md`` §4.2. The native-pattern signature lists
+are the ``native-pattern`` group in the tables (same ids, same patterns, same
+plan-approved exceptions), and the module check runs as the built-ins
+``import-matrix`` and ``no-modules`` (``import_matrix.py`` beside this file).
 
 Usage::
 
@@ -537,7 +536,7 @@ def builtin_hits(signature, path, text):
     the scanner and the plant test both use (``ui-string-literal``: literals.py; the Python
     ``blocking-call``: async_blocking.py; ``view-model-in-presentation`` and
     ``view-model-in-let``: view_model_ownership.py). Tree-scope built-ins (``import-matrix``,
-    ``unreached-view``) are dispatched in ``Scan.scan_tree`` instead."""
+    ``no-modules``, ``unreached-view``) are dispatched in ``Scan.scan_tree`` instead."""
     if signature["id"] == "ui-string-literal":
         import literals  # beside this file
         return literals.hits(path, text)
@@ -861,14 +860,17 @@ class Scan:
             else:
                 for path, number in hits:
                     self.fail(self.check_name(signature), path, number, signature["id"], signature["words"], signature["rule"])
+        module_check = None   # import_matrix's one walk, shared by import-matrix and no-modules
         for signature in builtins:
-            if signature["id"] == "import-matrix":
+            if signature["id"] in ("import-matrix", "no-modules") and module_check is None:
                 import import_matrix  # beside this file
-                failures, layout, judged = import_matrix.failures_for(self.platform)
-                for path, words in failures:
+                module_check = import_matrix.failures_for(self.platform)
+            if signature["id"] == "import-matrix":
+                for path, words in module_check[0]:
                     self.fail("import-matrix", path, 0, "import-matrix", words, signature["rule"])
-                if not judged:
-                    self.notes.append(f"PASS import-matrix — no modules found under the {layout} layout; nothing was judged")
+            elif signature["id"] == "no-modules":
+                if not module_check[2]:
+                    self.advisories.append(("import-matrix", ".", 0, "no-modules", signature["words"], signature["rule"]))
             elif signature["id"] == "unreached-view":
                 import unreached_views  # beside this file
                 for path, number, words in unreached_views.failures_for(self.platform, self.paths, tree_files(include_untracked)):

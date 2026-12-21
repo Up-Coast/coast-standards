@@ -1,6 +1,6 @@
 # What gets checked
 
-*Last updated: 2026-12-03*
+*Last updated: 2026-12-20*
 
 A summary of what the checks look for. The exact rules for your platform are in your project's `docs/domain-rules.md`. Each rule there names the check that enforces it.
 
@@ -10,8 +10,22 @@ A summary of what the checks look for. The exact rules for your platform are in 
 - Sentences glued together from pieces (`"You have " + n + " items"`). These cannot be translated.
 - Plurals handled by hand (`count == 1 ? "item" : "items"`).
 - Text upper-cased in code instead of in the design.
-- More than one strings file per language.
+- More than one strings file per language in a module. Each module owns its own catalog.
 - Strings-file keys that are English sentences instead of names.
+
+## Modules
+
+The module check (`import-matrix`) reads every import between your project's modules:
+
+- A module is used only through its front door: a folder's `index` or `server` file, a package's `exports`, a Python package itself. Importing a file inside another module is refused.
+- An implementation never imports another module's implementation where that module has an interface (a Swift `<Name>Interface` target, a Gradle `api` module). Only the app does.
+- No dependency cycles between modules. Swift packages and Gradle refuse a cycle themselves; on web, React Native and Python the check searches for them.
+- Nothing imports the app. The app (the route tree, the app target, the entry point) is where modules are connected.
+- A shared module (design system, theme, utilities, common strings) never imports a feature module.
+
+It reads relative imports, `tsconfig` `paths` aliases such as `@/`, workspace package names, Swift packages, Xcode app projects, Gradle modules and Python packages. Module kinds come from conventions (folders under `modules/` or `features/`, workspace packages, Swift targets, Gradle module paths); `.coast/module-kinds.json` corrects them ([Options](options.md#other-project-files)).
+
+A project with no feature module is not judged. Every push prints an advisory (`no-modules`) instead, never a refusal. The reasons behind these rules, with every source: [Research: modular architecture](research/modular-architecture.md).
 
 ## Design consistency
 

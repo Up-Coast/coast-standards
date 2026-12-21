@@ -1,10 +1,10 @@
 # <Project name> — Agent Context
 
-<!-- Starter CLAUDE.md for a new project that follows Coast Standards. Copy it into the project's CLAUDE.md, fill in the blanks, and delete these comments. -->
+<!-- Starter CLAUDE.md for a new project that follows Coast Engineering Standards. Copy it into the project's CLAUDE.md, fill in the blanks, and delete these comments. -->
 
 ## Standing rules (read before any work)
 
-This project follows the Coast Standards repo, cloned at `<path to your clone>` (GitHub: Up-Coast/coast-standards).
+This project follows the Coast Engineering Standards repo, cloned at `<path to your clone>` (GitHub: Up-Coast/coast-engineering-standards).
 
 Read `rules/00-priority-rules.md` first. Its most important rules:
 

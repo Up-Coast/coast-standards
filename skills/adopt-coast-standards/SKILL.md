@@ -1,13 +1,13 @@
 ---
 name: adopt-coast-standards
-description: Install or upgrade Coast Standards (engineering rules for AI-built software, plus the checks that enforce them) in the current project. Use when asked to adopt, install, set up or upgrade Coast Standards, or to add coding-standard checks and git hooks to a repository. Fetches a published release; the installer copies the rules and checks into the project.
+description: Install or upgrade Coast Engineering Standards (engineering rules for AI-built software, plus the checks that enforce them) in the current project. Use when asked to adopt, install, set up or upgrade Coast Engineering Standards, or to add coding-standard checks and git hooks to a repository. Fetches a published release; the installer copies the rules and checks into the project.
 ---
 
-# Adopt Coast Standards
+# Adopt Coast Engineering Standards
 
 This skill says where the releases are and how to run the installer. The installer copies the rules, checks and hooks into the project. From then on they belong to the project, like any other dependency.
 
-- Releases: https://github.com/Up-Coast/coast-standards/releases
+- Releases: https://github.com/Up-Coast/coast-engineering-standards/releases
 - Installer: `enforcement/adopt.py` inside any release.
 
 ## Steps
@@ -15,7 +15,7 @@ This skill says where the releases are and how to run the installer. The install
 1. **Download the newest release.** This command finds the newest tag, downloads it, and unpacks it to `~/.cache/coast-standards/<version>/`:
 
    ```bash
-   v=$(curl -fsSL https://api.github.com/repos/Up-Coast/coast-standards/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))') && mkdir -p ~/.cache/coast-standards && curl -fsSL "https://github.com/Up-Coast/coast-standards/archive/refs/tags/v$v.tar.gz" | tar xz -C ~/.cache/coast-standards && rm -rf ~/.cache/coast-standards/"$v" && mv ~/.cache/coast-standards/coast-standards-"$v" ~/.cache/coast-standards/"$v" && echo "Coast Standards $v is at ~/.cache/coast-standards/$v"
+   v=$(curl -fsSL https://api.github.com/repos/Up-Coast/coast-engineering-standards/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))') && mkdir -p ~/.cache/coast-standards && curl -fsSL "https://github.com/Up-Coast/coast-engineering-standards/archive/refs/tags/v$v.tar.gz" | tar xz -C ~/.cache/coast-standards && rm -rf ~/.cache/coast-standards/"$v" && mv ~/.cache/coast-standards/coast-engineering-standards-"$v" ~/.cache/coast-standards/"$v" && echo "Coast Engineering Standards $v is at ~/.cache/coast-standards/$v"
    ```
 
    Use the printed version in the paths below. To get a different release, use a copy already in the cache: `adopt.py <project> --release <version>`.

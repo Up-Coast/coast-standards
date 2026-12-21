@@ -1,4 +1,4 @@
-# Coast Standards Enforcement — Developer Guide
+# Coast Engineering Standards Enforcement — Developer Guide
 
 *Last updated: 2026-12-20*
 
@@ -307,7 +307,8 @@ Each signature needs fixtures in `checks/tests/plants/<platform>/`: `<id>.fail.<
 |---|---|---|
 | `ui-string-literal` | `literals.py` | User-facing text written inline (Swift, Kotlin/XML, TSX/JSX, Python). |
 | `doc-comments` | `check_doc_comments.py` | Public declarations with no doc comment (§6). |
-| `import-matrix` | `import_matrix.py` | Imports that break the app / feature / shared layers in `.coast/module-kinds.json`. |
+| `import-matrix` | `import_matrix.py` | Imports between modules: only through a module's front door, never one implementation from another, no cycles (web, React Native, Python), nothing imports the app, shared modules never import a feature. Kinds come from conventions or `.coast/module-kinds.json`. |
+| `no-modules` | `import_matrix.py` | `advisory`: the project has no feature module. Printed on every push; never a refusal. |
 | `blocking-call` (python) | `async_blocking.py` | Blocking calls inside `async def`. |
 | `test-criterion-tag` | `test_criteria.py` | Tests with no `AC-<n>` or "criterion" in the name, the three lines above, or the first body line. |
 | `type-size` | `type_size.py` | Types over 300 lines or files over 400 (advisory). |
@@ -727,7 +728,7 @@ Without `--platform`, the installer reads `.coast/platform`, or else:
 | `.coast/paths.json` | governing; written once | Path-class overrides. |
 | `.coast/ratchet-baseline.json` | governing | Baselines. |
 | `.coast/previous-hooks-path` | governing | The previous hooks path. |
-| `.coast/rules-exceptions.json`, `.coast/module-kinds.json` | governing; written by a person | Exceptions, and module layers. |
+| `.coast/rules-exceptions.json`, `.coast/module-kinds.json` | governing; written by a person | Exceptions, and module kinds. |
 | `.coast/xcode-scheme` | optional; written by a person | The Xcode scheme to build. |
 | Linter configs | seed | Written when missing; updated while unedited; kept once edited. |
 | `.claude/skills/<guide>/SKILL.md` | seed | The writing guides in `skills/` that are not in `writing_guides.off`. A guide switched off is removed while unedited and kept once edited. |
@@ -825,7 +826,7 @@ CI publishes every version. If a version is missing from the releases page, publ
 From a terminal:
 
 ```bash
-gh workflow run release.yml -R Up-Coast/coast-standards -f version=<version>
+gh workflow run release.yml -R Up-Coast/coast-engineering-standards -f version=<version>
 ```
 
 Publish missing versions oldest first, so the newest one is marked **Latest**.
@@ -966,6 +967,7 @@ Run from the standards repo root. The whole suite takes two to three minutes. `-
 ## 16. Limits, stated plainly
 
 - The scanner reads lines, not program structure. Rules that need a syntax tree are deferred.
+- The module check finds modules by convention (folders under `modules/` or `features/`, workspace packages, Swift targets, Gradle module paths, Python packages). A folder outside those conventions is not a module until `.coast/module-kinds.json` names it. It reads static imports, `require` and `import()` with a literal path; a computed path is not seen.
 - Kotlin/Java nested members and accessors are not checked for doc comments.
 - Warning, lint and format ratchets exist only for Swift. Other platforms run strict.
 - The number is computed at adoption. The session-start hook does not recompute it.

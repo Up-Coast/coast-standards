@@ -71,4 +71,4 @@ jobs:
             exit 0
           fi
           python3 tools/release_notes.py "$VERSION" > notes.md
-          gh release create "v$VERSION" --title "Coast Standards $VERSION" --notes-file notes.md --verify-tag
+          gh release create "v$VERSION" --title "Coast Engineering Standards $VERSION" --notes-file notes.md --verify-tag

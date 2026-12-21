@@ -1,4 +1,4 @@
-# The documentation site (https://up-coast.github.io/coast-standards/).
+# The documentation site (https://up-coast.github.io/coast-engineering-standards/).
 #
 # Build it with tools/build-docs.sh, which stages the pages into .docs-build at their
 # EXISTING paths and then runs mkdocs. The rules and the guides are read in three places —
@@ -8,11 +8,11 @@
 # front matter: these files are parsed by the scanner and the verifier and ship into
 # projects, so nothing site-specific is written into them.
 
-site_name: Coast Standards
+site_name: Coast Engineering Standards
 site_description: Engineering rules for software built with AI coding agents, and the checks that enforce them.
-site_url: https://up-coast.github.io/coast-standards/
-repo_url: https://github.com/Up-Coast/coast-standards
-repo_name: Up-Coast/coast-standards
+site_url: https://up-coast.github.io/coast-engineering-standards/
+repo_url: https://github.com/Up-Coast/coast-engineering-standards
+repo_name: Up-Coast/coast-engineering-standards
 edit_uri: edit/main/
 
 docs_dir: .docs-build
@@ -119,6 +119,8 @@ nav:
           - Web: rules/platform/domain-rules-web.md
           - Python: rules/platform/domain-rules-python.md
           - AI features: rules/platform/ai-features.md
+      - Research:
+          - Modular architecture: docs/research/modular-architecture.md
   - Enforcement:
       - Design and build plan: enforcement/README.md
       - Developer guide: enforcement/DEVELOPER-GUIDE.md

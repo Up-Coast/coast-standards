@@ -6,7 +6,8 @@ Read this when working on a type B or C project.
 
 - **Transport is a thin edge.** Handlers parse, validate and authorize, then call plain functions.
 - **Data access is confined to one layer.** No ORM sessions or raw queries in feature code.
-- **Modules depend one way, no cycles.** Features never import each other.
+- **Modules talk through designed interfaces.** Each module has a public interface designed around what it does. Other modules call only that interface, never its internals; there are no cycles; the entry point wires implementations in. Why: [Research: modular architecture](../../docs/research/modular-architecture.md).
+- **Reactions that must happen go through an outbox.** A module that reacts to another module's change reads an event written to an outbox or job table in the same transaction as the change, and its handler is idempotent. A best-effort hook (an after-response callback, `LISTEN`/`NOTIFY`) never carries work that must happen; `NOTIFY` may only wake a worker.
 - **The domain layer knows nothing about the wire.**
 
 ## Contracts are the product
@@ -19,7 +20,7 @@ Read this when working on a type B or C project.
 
 ## Messages have one home (this is rule 2 for backends)
 
-Every string a person reads (API errors, emails, notifications, CLI output) lives in one place. Multilingual text follows `../04-localization.md`.
+Every string a person reads (API errors, emails, notifications, CLI output) lives in one place per module, the module's messages file. Multilingual text follows `../04-localization.md`.
 
 ## Async, workers, and time
 

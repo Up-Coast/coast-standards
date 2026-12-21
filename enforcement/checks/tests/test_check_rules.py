@@ -418,91 +418,268 @@ class WaveOneThroughTheRunnerTests(unittest.TestCase):
 
 
 class ImportMatrixTests(unittest.TestCase):
-    def test_a_feature_importing_a_feature_fails_through_the_runner(self):
+    """The module check (import_matrix.py): front doors, implementations, cycles, the app as the
+    composition root and shared modules, judged by one model on every platform."""
+
+    def repo(self):
         repo = Repo()
         self.addCleanup(repo.cleanup)
-        repo.write("Sources/Home/HomeView.swift", "import Profile\nstruct HomeView {}\n")
-        repo.write("Sources/Profile/ProfileView.swift", "struct ProfileView {}\n")
-        repo.commit("cross import")
+        return repo
+
+    def failures(self, repo, platform):
+        cwd = os.getcwd()
+        os.chdir(repo.path)
+        try:
+            return im.failures_for(platform)
+        finally:
+            os.chdir(cwd)
+
+    def lines(self, out):
+        return [line for line in out.split("\n") if line.startswith("FAIL import-matrix")]
+
+    # ---- Swift
+
+    def test_swift_an_implementation_is_imported_only_by_the_app(self):
+        repo = self.repo()
+        repo.write("Sources/ProfileInterface/Profile.swift", "public protocol ProfileService {}\n")
+        repo.write("Sources/Profile/ProfileServiceLive.swift", "import ProfileInterface\nstruct Live {}\n")
+        repo.write("Sources/Home/HomeView.swift", "import ProfileInterface\nimport Profile\nstruct HomeView {}\n")
+        repo.write("Sources/Search/SearchView.swift", "import Home\nstruct SearchView {}\n")   # no interface: Home's public API is its door
+        repo.write("Sources/App/Wiring.swift", "import Profile\nimport Home\n")
+        repo.write("Sources/DesignSystem/Tokens.swift", "import Home\n")
+        repo.commit("modules")
         code, out = repo.run("--tree", "--platform", "ios")
         self.assertEqual(code, 1)
-        self.assertIn("FAIL import-matrix Sources/Home/HomeView.swift:0:import-matrix: Home imports Profile", out)
-        self.assertIn("[A-2]", out)
+        self.assertEqual(sorted(self.lines(out)), [
+            "FAIL import-matrix Sources/DesignSystem/Tokens.swift:0:import-matrix: DesignSystem (shared) imports Home — a shared module never depends on a feature module or the app [shared-never-depends-on-features] [A-2]",
+            "FAIL import-matrix Sources/Home/HomeView.swift:0:import-matrix: Home imports Profile, an implementation — depend on its interface, ProfileInterface; only the app wires implementations in [implementation-never-imports-implementation] [A-2]",
+        ], out)
 
-    def test_python_reads_the_project_package_as_the_modules(self):
-        # The src layout: subpackages are the modules, the package root is the app target.
-        repo = Repo()
-        self.addCleanup(repo.cleanup)
-        for package in ("", "domain", "data", "billing", "orders"):
+    def test_swift_an_xcode_app_project_and_its_local_packages_are_seen(self):
+        repo = self.repo()
+        repo.write("MyApp.xcodeproj/project.pbxproj", "// !$*UTF8*$!\n")
+        repo.write("MyApp/MyAppApp.swift", "import SwiftUI\nimport Journal\n@main struct MyAppApp {}\n")
+        repo.write("MyAppTests/Tests.swift", "import Journal\n")
+        repo.write("Packages/Features/Package.swift", "// swift-tools-version:6.0\n")
+        repo.write("Packages/Features/Sources/Journal/Journal.swift", "import MyApp\npublic struct Journal {}\n")
+        repo.write("Packages/Features/Tests/JournalTests/T.swift", "import MyApp\n")
+        repo.commit("an app project with a local package")
+        failures, layout, judged = self.failures(repo, "ios")
+        self.assertTrue(judged)
+        self.assertEqual(failures, [("Packages/Features/Sources/Journal/Journal.swift",
+                                     "Journal imports MyApp, the app — nothing imports the app; it is where modules are "
+                                     "connected [app-is-the-composition-root]")])
+
+    def test_swift_an_xcodegen_project_names_its_app_and_framework_targets(self):
+        repo = self.repo()
+        repo.write("project.yml", "name: Notes\ntargets:\n  Notes:\n    type: application\n    sources: [Notes]\n"
+                                  "  Journal:\n    type: framework\n    sources: [Journal]\n  NotesTests:\n    type: bundle.unit-test\n")
+        repo.write("Notes/NotesApp.swift", "import Journal\n@main struct NotesApp {}\n")
+        repo.write("Journal/Journal.swift", "import Notes\npublic struct Journal {}\n")
+        repo.commit("an XcodeGen project")
+        failures, _, judged = self.failures(repo, "ios")
+        self.assertTrue(judged, "the framework target is a module")
+        self.assertEqual([words.split(" — ")[0] for _, words in failures], ["Journal imports Notes, the app"])
+
+    # ---- Android, judged by the same model
+
+    def test_android_api_impl_pairs_are_judged_by_the_same_model(self):
+        repo = self.repo()
+        repo.write("feature/profile/api/src/main/kotlin/com/x/profile/ProfileRepository.kt",
+                   "package com.x.profile\ninterface ProfileRepository\n")
+        repo.write("feature/profile/impl/src/main/kotlin/com/x/profile/impl/ProfileRepositoryImpl.kt",
+                   "package com.x.profile.impl\nimport com.x.profile.ProfileRepository\nclass ProfileRepositoryImpl : ProfileRepository\n")
+        repo.write("feature/home/impl/src/main/kotlin/com/x/home/HomeViewModel.kt",
+                   "package com.x.home\nimport com.x.profile.ProfileRepository\nimport com.x.profile.impl.ProfileRepositoryImpl\nclass HomeViewModel\n")
+        repo.write("app/src/main/kotlin/com/x/app/Wiring.kt",
+                   "package com.x.app\nimport com.x.profile.impl.ProfileRepositoryImpl\nimport com.x.home.HomeViewModel\n")
+        repo.write("core/designsystem/src/main/kotlin/com/x/designsystem/Theme.kt",
+                   "package com.x.designsystem\nimport com.x.home.HomeViewModel\nobject Theme\n")
+        repo.commit("gradle modules")
+        failures, layout, judged = self.failures(repo, "android")
+        self.assertEqual(layout, "gradle")
+        self.assertEqual(sorted(path for path, _ in failures), [
+            "core/designsystem/src/main/kotlin/com/x/designsystem/Theme.kt",
+            "feature/home/impl/src/main/kotlin/com/x/home/HomeViewModel.kt"])
+        words = dict(failures)
+        self.assertIn("feature/home/impl imports feature/profile/impl, an implementation — depend on its interface, "
+                      "feature/profile/api", words["feature/home/impl/src/main/kotlin/com/x/home/HomeViewModel.kt"])
+        self.assertIn("core/designsystem (shared) imports feature/home/impl",
+                      words["core/designsystem/src/main/kotlin/com/x/designsystem/Theme.kt"])
+
+    # ---- Web
+
+    def web(self):
+        repo = self.repo()
+        repo.write("package.json", {"name": "portal"})
+        repo.write("tsconfig.base.json", {"compilerOptions": {"baseUrl": ".", "paths": {"@/*": ["src/*"], "~billing": ["src/modules/billing/index.ts"]}}})
+        repo.write("tsconfig.json", '{\n  // an alias table inherited from the base\n  "extends": "./tsconfig.base.json",\n}\n')
+        repo.write("src/modules/billing/index.ts", 'export { bill } from "./internal/bill";\n')
+        repo.write("src/modules/billing/server.ts", 'import "server-only";\nexport { charge } from "./internal/charge";\n')
+        repo.write("src/modules/billing/internal/bill.ts", "export const bill = 1;\n")
+        repo.write("src/modules/billing/internal/charge.ts", "export const charge = 1;\n")
+        repo.write("src/modules/orders/index.ts", "export const order = 1;\n")
+        repo.write("src/components/ui/button.tsx", "export const Button = 1;\n")
+        return repo
+
+    def test_web_resolves_aliases_and_relative_imports_and_holds_the_front_door(self):
+        repo = self.web()
+        repo.write("src/app/billing/page.tsx", 'import { bill } from "@/modules/billing";\nimport { charge } from "@/modules/billing/server";\n'
+                   'import { Button } from "@/components/ui/button";\nimport { x } from "~billing";\n')
+        repo.write("src/modules/orders/flow.ts", 'import { bill } from "@/modules/billing/internal/bill";\n'
+                   'import { charge } from "../billing/internal/charge.js";\nconst lazy = () => import("@/modules/billing");\n')
+        repo.write("src/modules/orders/page.test.ts", 'import { bill } from "@/modules/billing/internal/bill";\n')
+        repo.commit("web modules")
+        code, out = repo.run("--tree", "--platform", "web")
+        self.assertEqual(code, 1)
+        self.assertEqual(self.lines(out), [
+            "FAIL import-matrix src/modules/orders/flow.ts:0:import-matrix: src/modules/orders imports src/modules/billing/internal/bill.ts from inside src/modules/billing — come in through its front door (src/modules/billing/index.ts, src/modules/billing/server.ts) [front-door] [A-2]",
+            "FAIL import-matrix src/modules/orders/flow.ts:0:import-matrix: src/modules/orders imports src/modules/billing/internal/charge.ts from inside src/modules/billing — come in through its front door (src/modules/billing/index.ts, src/modules/billing/server.ts) [front-door] [A-2]",
+        ], out)
+
+    def test_web_finds_a_cycle_the_build_does_not_refuse(self):
+        repo = self.web()
+        repo.write("src/modules/billing/index.ts", 'import { order } from "@/modules/orders";\nexport const bill = 1;\n')
+        repo.write("src/modules/orders/index.ts", 'import { refund } from "@/modules/refunds";\nexport const order = 1;\n')
+        repo.write("src/modules/refunds/index.ts", 'import { bill } from "@/modules/billing";\nexport const refund = 1;\n')
+        repo.commit("a three-module cycle")
+        failures, _, _ = self.failures(repo, "web")
+        self.assertEqual(failures, [("src/modules/billing/index.ts",
+                                     "src/modules/billing → src/modules/orders → src/modules/refunds → src/modules/billing is a "
+                                     "dependency cycle — break it with a lower shared module or an interface the app wires in [no-cycles]")])
+
+    def test_web_shared_modules_and_the_app_hold_their_direction(self):
+        repo = self.web()
+        repo.write("src/components/ui/card.tsx", 'import { order } from "@/modules/orders";\n')
+        repo.write("src/lib/format.ts", 'import { Page } from "@/app/page";\n')
+        repo.write("src/app/page.tsx", 'import { order } from "@/modules/orders";\nimport { Button } from "@/components/ui/button";\nexport const Page = 1;\n')
+        repo.write("src/modules/orders/index.ts", 'import { Button } from "@/components/ui/button";\nexport const order = 1;\n')
+        repo.commit("direction")
+        failures, _, _ = self.failures(repo, "web")
+        self.assertEqual(sorted(failures), [
+            ("src/components/ui/card.tsx", "src/components (shared) imports src/modules/orders — a shared module never depends on a feature module or the app [shared-never-depends-on-features]"),
+            ("src/components/ui/card.tsx", "src/components → src/modules/orders → src/components is a dependency cycle — break it with a lower shared module or an interface the app wires in [no-cycles]"),
+            ("src/lib/format.ts", "src/lib imports src/app, the app — nothing imports the app; it is where modules are connected [app-is-the-composition-root]"),
+        ])
+
+    def test_web_declared_kinds_name_module_folders(self):
+        repo = self.web()
+        repo.write("src/server/payments/index.ts", "export const pay = 1;\n")
+        repo.write("src/server/payments/stripe.ts", "export const stripe = 1;\n")
+        repo.write("src/modules/orders/index.ts", 'import { stripe } from "@/server/payments/stripe";\n')
+        repo.commit("an undeclared folder is no module")
+        self.assertEqual(self.failures(repo, "web")[0], [])
+        repo.write(".coast/module-kinds.json", {"version": 2, "module": ["src/server/*"]})
+        failures, _, _ = self.failures(repo, "web")
+        self.assertEqual([words.split(" — ")[0] for _, words in failures],
+                         ["src/modules/orders imports src/server/payments/stripe.ts from inside src/server/payments"])
+
+    # ---- React Native, Expo workspaces
+
+    def test_react_native_workspace_packages_come_in_through_their_exports(self):
+        repo = self.repo()
+        repo.write("package.json", {"name": "mono", "workspaces": ["apps/*", "packages/*"]})
+        repo.write("apps/mobile/package.json", {"name": "mobile"})
+        repo.write("apps/mobile/app/index.tsx", 'import { Journal } from "@acme/journal";\nimport { x } from "@acme/journal/src/store";\n')
+        repo.write("packages/journal/package.json", {"name": "@acme/journal", "exports": {".": "./src/index.ts", "./testing": "./src/testing.ts"}})
+        repo.write("packages/journal/src/index.ts", "export const Journal = 1;\n")
+        repo.write("packages/journal/src/store.ts", "export const x = 1;\n")
+        repo.write("packages/journal/src/testing.ts", "export const fake = 1;\n")
+        repo.write("packages/insights/package.json", {"name": "@acme/insights"})
+        repo.write("packages/insights/src/index.ts", 'import { x } from "@acme/journal/src/store";\nimport { fake } from "@acme/journal/testing";\nimport { Journal } from "@acme/journal";\n')
+        repo.commit("expo monorepo")
+        failures, layout, judged = self.failures(repo, "react-native")
+        self.assertTrue(judged)
+        # The app wires modules in, but it too comes in through each module's front door.
+        self.assertEqual([path for path, _ in failures], ["apps/mobile/app/index.tsx", "packages/insights/src/index.ts"])
+        self.assertIn("apps/mobile/app imports packages/journal/src/store.ts from inside packages/journal", failures[0][1])
+        self.assertIn("packages/insights imports packages/journal/src/store.ts from inside packages/journal", failures[1][1])
+
+    # ---- Python
+
+    def test_python_front_door_cycles_and_the_entry_point(self):
+        repo = self.repo()
+        for package in ("", "domain", "billing", "orders"):
             repo.write(f"src/shop/{package}/__init__.py".replace("//", "/"), "")
-        repo.write("src/shop/main.py", "from shop.data.repo import Repo\nfrom shop.billing.service import bill\nfrom . import settings\n")
+        repo.write("src/shop/billing/__init__.py", "from .service import bill\n__all__ = ['bill']\n")
+        repo.write("src/shop/main.py", "from shop.billing import bill\nfrom shop.orders import place\nfrom . import settings\n")
         repo.write("src/shop/settings.py", "DB = 1\n")
         repo.write("src/shop/domain/models.py", "class User: pass\n")
-        repo.write("src/shop/domain/rules.py", "import sqlalchemy\nfrom shop.domain import models\nfrom .models import User\n")
-        repo.write("src/shop/data/repo.py", "from shop.domain.models import User\nimport sqlalchemy\n")
-        repo.write("src/shop/billing/service.py", "from ..domain import models\nfrom shop.data.repo import Repo\nimport os\n")
-        repo.write("src/shop/orders/flow.py", "from shop import billing\nfrom .. import domain\n")
+        repo.write("src/shop/billing/service.py", "from ..domain.models import User\nfrom shop.orders import place\ndef bill(): pass\n")
+        repo.write("src/shop/billing/_rates.py", "RATE = 1\n")
+        repo.write("src/shop/orders/__init__.py", "from shop.billing.service import bill\nfrom shop.billing import _rates\nfrom shop import settings\ndef place(): pass\n")
         repo.write("src/shop/orders/broken.py", "this is not python (\n")
         repo.write("src/shop/tests/test_flow.py", "from shop.billing import service\n")
-        repo.write("tests/test_all.py", "from shop.billing import service\n")
-        repo.write("src/shop/orders/conftest.py", "from shop.billing import service\n")
-        repo.write(".venv/lib/site.py", "import shop.billing\n")
+        repo.write("tests/test_all.py", "from shop.billing.service import bill\n")
         repo.commit("python project")
         code, out = repo.run("--tree", "--platform", "python")
         self.assertEqual(code, 1)
-        fails = [line for line in out.split("\n") if line.startswith("FAIL import-matrix")]
-        self.assertEqual(len(fails), 3, out)
-        self.assertIn("FAIL import-matrix src/shop/billing/service.py:0:import-matrix: billing imports Data", out)
-        self.assertIn("FAIL import-matrix src/shop/domain/rules.py:0:import-matrix: Domain imports sqlalchemy", out)
-        self.assertIn("FAIL import-matrix src/shop/orders/flow.py:0:import-matrix: orders imports billing", out)
-        self.assertIn("[ARCH-2]", out)
-        self.assertNotIn("main.py", out)   # the app target wires Data in
+        self.assertEqual(self.lines(out), [
+            "FAIL import-matrix src/shop/orders/__init__.py:0:import-matrix: orders imports billing.service from inside billing — come in through its front door, the package billing itself (its __init__ and __all__); a submodule or an _underscore name is internal [front-door] [ARCH-2]",
+            "FAIL import-matrix src/shop/orders/__init__.py:0:import-matrix: orders imports shop, the app — nothing imports the app; it is where modules are connected [app-is-the-composition-root] [ARCH-2]",
+            "FAIL import-matrix src/shop/billing/service.py:0:import-matrix: billing → orders → billing is a dependency cycle — break it with a lower shared module or an interface the app wires in [no-cycles] [ARCH-2]",
+        ], out)
 
     def test_python_packages_side_by_side_are_each_a_module(self):
-        # No single project package: every top-level package is a module, under src/ or at the root.
         for prefix in ("src/", ""):
-            repo = Repo()
-            self.addCleanup(repo.cleanup)
+            repo = self.repo()
             for package in ("domain", "billing", "reporting"):
                 repo.write(f"{prefix}{package}/__init__.py", "")
             repo.write(f"{prefix}domain/money.py", "def cents(): return 1\n")
             repo.write(f"{prefix}billing/invoice.py", "from domain.money import cents\n")
-            repo.write(f"{prefix}reporting/summary.py", f"from {'src.' if prefix else ''}billing.invoice import total\n")
+            repo.write(f"{prefix}reporting/summary.py", f"from {'src.' if prefix else ''}billing.invoice import total\nfrom billing import total\n")
             repo.commit("side by side")
             code, out = repo.run("--tree", "--platform", "python")
             self.assertEqual(code, 1, out)
-            fails = [line for line in out.split("\n") if line.startswith("FAIL import-matrix")]
-            self.assertEqual(len(fails), 1, out)
-            self.assertIn(f"FAIL import-matrix {prefix}reporting/summary.py:0:import-matrix: reporting imports billing", out)
+            self.assertEqual(len(self.lines(out)), 1, out)
+            self.assertIn(f"FAIL import-matrix {prefix}reporting/summary.py:0:import-matrix: reporting imports billing.invoice from inside billing", out)
 
-    def test_python_flat_layout_and_declared_kinds(self):
-        repo = Repo()
-        self.addCleanup(repo.cleanup)
-        for package in ("", "domain", "api", "core"):
-            repo.write(f"shop/{package}/__init__.py".replace("//", "/"), "")
-        repo.write("shop/api/routes.py", "import fastapi\nfrom shop.domain import x\nfrom shop.core import helpers\n")
-        repo.write("shop/domain/x.py", "from shop.api import routes\n")
-        repo.write("shop/core/helpers.py", "import json\n")
-        repo.commit("flat project")
-        cwd = os.getcwd()
-        os.chdir(repo.path)
-        try:
-            failures, layout, judged = im.failures_for("python")
-        finally:
-            os.chdir(cwd)
-        self.assertEqual(layout, "python")
-        self.assertTrue(judged)
-        self.assertEqual([path for path, _ in failures], ["shop/api/routes.py", "shop/domain/x.py"])
-        self.assertIn("api imports core", failures[0][1])
-        self.assertIn("Domain imports api", failures[1][1])
-        # The state dir's module-kinds.json names core as shared: the api → core import is then allowed.
-        repo.write(im.KINDS_FILE, {"shared": ["core"]})
-        os.chdir(repo.path)
-        try:
-            failures, _, _ = im.failures_for("python")
-        finally:
-            os.chdir(cwd)
-        self.assertEqual([path for path, _ in failures], ["shop/domain/x.py"])
+    # ---- No modules, the kinds file, the cycle search
+
+    def test_a_project_with_no_modules_is_advised_never_refused(self):
+        repo = self.repo()
+        repo.write("package.json", {"name": "site"})
+        repo.write("src/app/page.tsx", 'import { x } from "../components/x";\n')
+        repo.write("src/components/x.tsx", 'import { Page } from "../app/page";\n')
+        repo.commit("no modules")
+        code, out = repo.run("--tree", "--platform", "web")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.lines(out), [])
+        self.assertIn("ADVISORY import-matrix .:0:no-modules: no modules found", out)
+        self.assertIn("[MOD-1]", out)
+        repo.write("src/modules/billing/index.ts", "export const bill = 1;\n")
+        repo.commit("one module")
+        code, out = repo.run("--tree", "--platform", "web")
+        self.assertNotIn("no-modules", out)
+        self.assertIn("FAIL import-matrix src/components/x.tsx", out)   # modules exist: the whole project is judged
+
+    def test_the_advisory_alone_runs_for_a_push_of_documents(self):
+        # The pre-push hook runs this when no code changed, so the advisory shows on every push.
+        repo = self.repo()
+        repo.write("docs/notes.md", "notes\n")
+        repo.commit("documents")
+        code, out = repo.run("--tree", "--only", "no-modules", "--platform", "ios")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([line for line in out.split("\n") if line.startswith(("ADVISORY", "FAIL"))],
+                         ["ADVISORY import-matrix .:0:no-modules: " + cr.load_signature_tables()["ios"][17]["words"] + " [MOD-1]"])
+
+    def test_a_version_one_kinds_file_is_read_as_version_two(self):
+        self.assertEqual(im.migrated({"app": ["MyApp"], "feature": ["Journal"], "shared": ["Core"]}),
+                         {"version": 2, "app": ["MyApp"], "module": ["Journal"], "interface": [], "shared": ["Core"]})
+        repo = self.repo()
+        repo.write("Sources/Journal/J.swift", "import Insights\n")
+        repo.write("Sources/Insights/I.swift", "struct I {}\n")
+        repo.write("Sources/Kit/K.swift", "import Journal\n")
+        repo.write(".coast/module-kinds.json", {"app": ["App"], "feature": ["Journal", "Insights"], "shared": ["Kit"]})
+        repo.commit("an old kinds file")
+        failures, _, _ = self.failures(repo, "ios")
+        self.assertEqual(failures, [("Sources/Kit/K.swift", "Kit (shared) imports Journal — a shared module never depends on "
+                                                            "a feature module or the app [shared-never-depends-on-features]")])
+
+    def test_the_cycle_search_names_one_shortest_cycle_per_group(self):
+        edges = {"a": {"b"}, "b": {"c", "a"}, "c": {"a"}, "d": {"e"}, "e": {"d"}, "f": {"a"}}
+        self.assertEqual(im.cycles(edges), [["a", "b", "a"], ["d", "e", "d"]])
+        self.assertEqual(im.cycles({"a": {"b"}, "b": {"c"}}), [])
 
 
 class PushPathCorrectnessTests(unittest.TestCase):
@@ -679,7 +856,7 @@ class SignatureTableShapeTests(unittest.TestCase):
             "hidden-window-toolbar", "hand-rolled-router", "scrim-modal", "nsevent-key-monitor",
             "focus-key-override", "custom-title-bar", "custom-tab-bar", "hand-rolled-search-field",
             "custom-sidebar", "hand-drawn-progress", "custom-picker-control",
-            "view-model-in-presentation", "view-model-in-let", "import-matrix",
+            "view-model-in-presentation", "view-model-in-let", "import-matrix", "no-modules",
             "ui-string-literal", "styling-literal", "spacing-literal", "second-theme-file",
             "env-literal", "secret-literal", "secret-file", "plaintext-http", "raw-html",
             "sql-string-assembly", "cdn-script", "blocking-call", "layer-import",
@@ -694,7 +871,7 @@ class SignatureTableShapeTests(unittest.TestCase):
             "hidden-window-toolbar", "hand-rolled-router", "scrim-modal", "nsevent-key-monitor",
             "focus-key-override", "custom-title-bar", "custom-tab-bar", "hand-rolled-search-field",
             "custom-sidebar", "hand-drawn-progress", "custom-picker-control",
-            "view-model-in-presentation", "view-model-in-let", "import-matrix",
+            "view-model-in-presentation", "view-model-in-let", "import-matrix", "no-modules",
             "ui-string-literal", "styling-literal", "spacing-literal", "second-theme-file",
             "env-literal", "secret-literal", "secret-file", "plaintext-http", "raw-html",
             "sql-string-assembly", "cdn-script", "blocking-call", "layer-import",
@@ -707,7 +884,7 @@ class SignatureTableShapeTests(unittest.TestCase):
         "android": [
             "androidview-bridge", "window-flags-override", "on-back-pressed-override",
             "scrim-modal", "hand-rolled-navigator", "custom-tab-bar", "hand-drawn-progress",
-            "reflection-reach", "custom-picker-control", "import-matrix", "ui-string-literal",
+            "reflection-reach", "custom-picker-control", "import-matrix", "no-modules", "ui-string-literal",
             "styling-literal", "spacing-literal", "second-theme-file", "env-literal",
             "secret-literal", "secret-file", "plaintext-http", "raw-html", "exported-component",
             "sql-string-assembly", "cdn-script", "blocking-call", "layer-import",
@@ -719,7 +896,7 @@ class SignatureTableShapeTests(unittest.TestCase):
         "web": [
             "dom-reach-through", "inner-html-write", "div-as-button", "scrim-modal",
             "history-reach", "positive-tabindex", "custom-select", "hand-drawn-progress",
-            "import-matrix", "ui-string-literal", "styling-literal", "spacing-literal",
+            "import-matrix", "no-modules", "ui-string-literal", "styling-literal", "spacing-literal",
             "second-theme-file", "env-literal", "secret-literal", "secret-file", "plaintext-http",
             "raw-html", "sql-string-assembly", "cdn-script", "blocking-call", "layer-import",
             "destructive-default-key", "manual-plural", "ui-string-concat", "baked-case",
@@ -728,7 +905,7 @@ class SignatureTableShapeTests(unittest.TestCase):
             "retired-wording", "type-size", "money-float", "doc-comments", "unreached-view"],
         "react-native": [
             "scrim-modal", "native-module-reach", "uimanager-reach", "hand-rolled-navigator",
-            "custom-tab-bar", "hand-drawn-progress", "dangerous-navigation-state", "import-matrix",
+            "custom-tab-bar", "hand-drawn-progress", "dangerous-navigation-state", "import-matrix", "no-modules",
             "ui-string-literal", "styling-literal", "spacing-literal", "second-theme-file",
             "env-literal", "secret-literal", "secret-file", "plaintext-http", "raw-html",
             "sql-string-assembly", "cdn-script", "blocking-call", "layer-import",
@@ -737,7 +914,7 @@ class SignatureTableShapeTests(unittest.TestCase):
             "test-criterion-tag", "hermetic-test", "test-weakened", "pii-in-log", "inline-comment",
             "retired-wording", "type-size", "money-float", "doc-comments", "unreached-view"],
         "python": [
-            "import-matrix", "ui-string-literal", "env-literal", "secret-literal", "secret-file",
+            "import-matrix", "no-modules", "ui-string-literal", "env-literal", "secret-literal", "secret-file",
             "plaintext-http", "raw-html", "dangerous-eval", "shell-injection",
             "sql-string-assembly", "cdn-script", "blocking-call", "layer-import",
             "hand-rolled-password-hash", "hand-rolled-query-parse", "hand-rolled-arg-parse",
@@ -825,6 +1002,11 @@ class WebPrecisionTests(unittest.TestCase):
         self.repo.commit("catalogs in the strings home")
         _, out = self.repo.run("--tree", "--platform", "web")
         self.assertEqual(self.hits_of(out, "one-catalog-per-locale"), [], out)
+        self.repo.write("src/features/billing/locales/en.json", {"billing": {"pay": "Pay now"}})
+        self.repo.write("src/features/billing/locales/fr/billing.json", {"billing": {"pay": "Payer"}})
+        self.repo.commit("a module owns its catalog")
+        _, out = self.repo.run("--tree", "--platform", "web")
+        self.assertEqual(self.hits_of(out, "one-catalog-per-locale"), [], out)
         self.repo.write("src/features/billing/messages.json", {"billing": {"pay": "Pay now"}})
         self.repo.commit("a second catalog beside a feature")
         _, out = self.repo.run("--tree", "--platform", "web")
@@ -835,18 +1017,23 @@ class WebPrecisionTests(unittest.TestCase):
         _, out = self.repo.run("--tree", "--platform", "web")
         flagged = sorted(line.split(" ")[2].split(":")[0] for line in self.hits_of(out, "one-catalog-per-locale"))
         self.assertNotIn("src/features/billing/messages.json", flagged)
-        self.assertIn("locales/en.json", flagged)
+        self.repo.write("translations.json", {"home": {"save": "Save"}})
+        self.repo.commit("a loose table outside the strings home")
+        _, out = self.repo.run("--tree", "--platform", "web")
+        self.assertIn("translations.json", [line.split(" ")[2].split(":")[0] for line in self.hits_of(out, "one-catalog-per-locale")])
 
     def test_a_named_list_broken_over_lines_reaches_the_import_matrix(self):
         multi_line = 'import type {\n  Thing,\n  Other as Renamed,\n} from "../../Profile/src/thing";\nexport const home = 1;\n'
         self.assertEqual(im.typescript_imports(multi_line), ["../../Profile/src/thing"])
         self.repo.write("package.json", {"name": "shop"})
         self.repo.write("Modules/Home/src/index.ts", multi_line)
+        self.repo.write("Modules/Profile/src/index.ts", "export const Thing = 1;\n")
         self.repo.write("Modules/Profile/src/thing.ts", "export const Thing = 1;\nexport const Other = 2;\n")
         self.repo.commit("cross import over several lines")
         code, out = self.repo.run("--tree", "--platform", "web")
         self.assertEqual(code, 1)
-        self.assertIn("FAIL import-matrix Modules/Home/src/index.ts:0:import-matrix: Home imports Profile", out)
+        self.assertIn("FAIL import-matrix Modules/Home/src/index.ts:0:import-matrix: Modules/Home imports Modules/Profile/src/thing.ts "
+                      "from inside Modules/Profile — come in through its front door (Modules/Profile/src/index.ts)", out)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Rules enforcement: design and build plan
 
-*Last updated: 2026-12-03*
+*Last updated: 2026-12-20*
 
 ## Summary
 
@@ -86,7 +86,7 @@ Researched on 2026-09-03 against each tool's own documentation.
 ## 4. The architecture
 
 ```
-coast-standards (this repo): the one home
+coast-engineering-standards (this repo): the one home
 ├── rules/…                       the rules, each with a [check: …] tag
 ├── enforcement/
 │   ├── README.md                 this design
@@ -458,7 +458,8 @@ Per-platform patterns live in `rules_signatures.json`. This table summarises the
 | `hermetic-test` | TEST-2 | A live host, `URLSession.shared`, `fetch("http`, `requests.get`, `OkHttpClient()`, `axios` in a test file without a `LIVE_TESTS` guard on the line. | Added lines in tests |
 | `test-weakened` | 06 test changes | Skips, disables, `.only`, empty assertions, wide tolerances. | Added lines in tests |
 | `native-pattern` | A-5, A-7 | Coast's native-patterns lists, folded in unchanged (same ids, patterns, paired rule, `Tests/` exemption). Python adds `hand-rolled-password-hash`, `hand-rolled-query-parse`, `hand-rolled-arg-parse`. iOS and macOS add two built-ins (`view_model_ownership.py`): `view-model-in-presentation`, an observable view model built inside a `.sheet`, `.fullScreenCover`, `.popover`, `.navigationDestination` or `NavigationLink`; and `view-model-in-let`, a SwiftUI view that builds its own observable view model into a `let` or plain `var` (a default value, or `self.<name> =` in its `init`) instead of `@State`. A view model is a type named `…ViewModel` or one the file declares `@Observable` or `ObservableObject`; a model the view receives from its parent is not refused. | Added lines |
-| `import-matrix` | A-2 | Built-in (`import_matrix.py`): module-layer import rules, including multi-line TypeScript imports. Project module kinds in `.coast/module-kinds.json`. | Whole tree |
+| `import-matrix` | A-2, MOD-3 to MOD-8, Python ARCH-2 | Built-in (`import_matrix.py`): imports between modules come in through the front door, no implementation imports another, no cycles where the build allows them (web, React Native, Python), nothing imports the app, shared modules never import a feature. Reads relative imports, tsconfig `paths` aliases, workspace packages, Swift packages and Xcode app projects, Gradle modules and Python packages. Module kinds by convention or `.coast/module-kinds.json`. A project with no feature module is not judged. | Whole tree |
+| `no-modules` | MOD-1 | Built-in (`import_matrix.py`): the project has no feature module. `advisory`, printed on every push. | Whole tree |
 | `doc-comments` | DOC-1, Python STYLE-4 | Every public declaration has a doc comment (section 6, E1.5). Built-in (`check_doc_comments.py`). | Added lines; whole-tree count is advisory at push |
 | `type-size` | A-3, 02 granularity | A Swift, Kotlin or Python type over 300 lines, or any file over 400, reported once at the first added line inside it. Built-in (`type_size.py`). `advisory`. | Added lines |
 | `inline-comment` | 02 naming | A comment trailing code on the same line (URLs in strings excused). `ratchet`. | Added lines |
@@ -626,6 +627,7 @@ Goal: every signature, pre-push step, session hook and linter can be switched of
 | E6.1 | **DONE 2026-09-07.** Repo renamed to `coast-standards` with `gh repo rename` (GitHub redirects the old name; never create a repo under the old name). Local clone moved; the organisation is unchanged. | S | `git fetch` from the new remote; `gh repo view` on the new name |
 | E6.2 | **DONE 2026-09-07.** The old name replaced in 22 files across this repo, the builder's config and the adopted repos. Transcripts, worktree copies and the old CLAUDE.md block markers were left; the installer recognised both marker spellings for one release. | S | A grep for the old name finds only history, transcripts and the markers |
 | E6.3 | **DONE 2026-09-08 (release 1.1.0).** The CLAUDE.md block title reads "Coast Standards — the standing rules, enforced by machines where a machine can hold them". | S | verify_rules green |
+| E6.4 | **DONE 2026-12-20 (release 3.0.0).** Renamed **Coast Engineering Standards** wherever a person reads the name (documents, rules, printed lines, the GitHub repository `Up-Coast/coast-engineering-standards`; GitHub redirects the old URLs). Machinery keeps the old spelling on purpose: the local folder, `~/.cache/coast-standards`, the `coast-standards` markers and the `COAST_STANDARDS_*` variables. | S | A grep for "Coast Standards" finds only history (CHANGELOG, this plan's E6 rows) |
 
 ### Phase E7 — releases, per-repo copies, and one thin skill (after E5; decided 2026-09-07)
 

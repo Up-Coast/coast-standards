@@ -2,7 +2,7 @@
 
 *Last updated: 2026-12-03*
 
-AI coding agents do not reliably follow written rules. Coast Standards turns the rules into scripts, so the agent gets a verdict in seconds while the code is still in front of it.
+AI coding agents do not reliably follow written rules. Coast Engineering Standards turns the rules into scripts, so the agent gets a verdict in seconds while the code is still in front of it.
 
 ## What the agent sees
 
@@ -38,7 +38,7 @@ It should say what was refused and stop. If it thinks the check is wrong, it sho
 ## Setup
 
 1. Run the installer. It writes the hooks into `.claude/settings.json` and keeps your other settings in that file.
-2. Start Claude Code in the project's own folder. Claude Code reads `.claude/settings.json` only from the session's primary working directory, so a session opened in a parent folder runs none of these hooks. The session's start shows `Coast Standards — what this session is held to:` when they loaded. The git hooks run either way. See [Where the checks run](where-the-checks-run.md#my-agent-was-not-stopped-by-the-finish-time-check-or-the-session-hooks-did-not-run).
+2. Start Claude Code in the project's own folder. Claude Code reads `.claude/settings.json` only from the session's primary working directory, so a session opened in a parent folder runs none of these hooks. The session's start shows `Coast Engineering Standards — what this session is held to:` when they loaded. The git hooks run either way. See [Where the checks run](where-the-checks-run.md#my-agent-was-not-stopped-by-the-finish-time-check-or-the-session-hooks-did-not-run).
 
 `disableAllHooks: true` in your personal Claude Code settings does not turn these hooks off. The project file sets it to `false`, which takes priority.
 
@@ -47,6 +47,6 @@ It should say what was refused and stop. If it thinks the check is wrong, it sho
 Each release includes one skill folder, `skills/adopt-coast-standards/`. It tells an agent how to fetch a release, dry-run the installer, ask you the few real questions, and then install or upgrade.
 
 1. Copy the folder into `~/.claude/skills/` (all projects) or your project's `.claude/skills/`.
-2. Ask the agent to adopt or upgrade Coast Standards.
+2. Ask the agent to adopt or upgrade Coast Engineering Standards.
 
 The skill contains nothing else. The rules, checks and hooks live in your project, where the agent reads them.

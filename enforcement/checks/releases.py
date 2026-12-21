@@ -25,7 +25,7 @@ import shutil
 import tempfile
 import time
 
-RELEASES_REPO = "Up-Coast/coast-standards"
+RELEASES_REPO = "Up-Coast/coast-engineering-standards"
 RELEASES_BASE = os.environ.get("COAST_STANDARDS_RELEASES", f"https://github.com/{RELEASES_REPO}/archive/refs/tags/")
 MAIN_ARCHIVE = os.environ.get("COAST_STANDARDS_MAIN_ARCHIVE",
                               f"https://github.com/{RELEASES_REPO}/archive/refs/heads/main.tar.gz")

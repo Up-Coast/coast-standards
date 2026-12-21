@@ -7,11 +7,11 @@ Read this when a task adds or moves code, modules or names. Platform behavior ap
 - **Code lives in its layer:** views display, view models prepare, services hold business rules, repositories access data. The UI never touches storage. [check: scan:layer-import, review]
 - **Why services:** swappable, testable implementations. [check: context]
 - **Data is grabbed one way.** Only repositories touch the database. [check: scan:layer-import, scan:import-matrix]
-- **Module dependencies flow one way, no cycles.** No indirect ones, such as a domain service taking a wire DTO. [check: scan:import-matrix]
+- **Modules connect only through designed interfaces.** Each module's public interface is designed around what it does, as if it were published as a public API. Other modules use only that interface; an implementation depends only on other modules' interfaces; there are no cycles, direct or indirect; the app is the composition root that wires implementations in and composes screens. The platform rules file's Modules section (MOD) has the rules, and [Research: modular architecture](../docs/research/modular-architecture.md) has the reasons and sources. [check: scan:import-matrix]
 
 ## Granularity
 
-- **Modularize everything.** Small, decoupled parts with clear APIs. [check: advisory:type-size, review]
+- **Modularize everything.** Every project is split into modules, small and decoupled, each with a designed interface. [check: advisory:no-modules, advisory:type-size, review]
 - **SRP to the class level:** many small classes and functions. Size warnings never fail the build. [check: advisory:type-size, review]
 - **No speculative abstraction (YAGNI).** An interface needs a real substitute or a module seam. [check: review]
 
@@ -38,7 +38,7 @@ Read this when a task adds or moves code, modules or names. Platform behavior ap
 
 ## Boundaries the build system enforces
 
-- **Module boundaries are packages, not conventions.** A forbidden import fails compilation, or dependency-cruiser, import-linter or ArchUnit. [check: scan:import-matrix]
+- **Module boundaries are packages, not conventions.** A forbidden import fails compilation (SwiftPM, Gradle) or the module check (`import-matrix`), which also searches for the cycles a web, React Native or Python build allows. [check: scan:import-matrix]
 - **Why this matters beyond tidiness:** agents learn module APIs, not code. [check: context]
 - **And it draws the line of responsibility.** Each module has one owner. Use its API, never its internals or code; ask its owner for changes. [check: context]
 - **Enforcement is structural, not detection-only.** Make unauthorized changes impossible; detection is a backup. [check: process]

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Coast Standards — the project's pre-push hook: the full gate battery
+# Coast Engineering Standards — the project's pre-push hook: the full gate battery
 # for the platform (enforcement task E2.2; design enforcement/README.md
 # §4.4 and §5.3). Nothing is pushed unverified — a failure stays local.
 #
@@ -25,7 +25,8 @@
 #                    Swift linter's and formatter's findings ratchet the same
 #                    way under `lint-findings` / `format-findings` entries
 #   rules-scan       check_rules.py on the lines added since the remote,
-#                    then on the whole tree (tree signatures + ratchets)
+#                    then on the whole tree (tree signatures + ratchets);
+#                    the no-modules advisory prints on every push
 #   doc-comments     held on ADDED lines by the rules-scan seat (the scanner's
 #                    doc-comments built-in); this seat prints the whole-tree
 #                    count as an advisory — a legacy tree's debt is not a
@@ -1367,6 +1368,9 @@ if wants rules-scan; then
   # judged the tree as well ran the half-minute pass twice on a large repository.
   if scoped "rules-scan (tree + ratchets)"; then
     run "rules-scan (tree + ratchets)" python3 "$checks/check_rules.py" --tree --platform "$platform"
+  else
+    # The no-modules advisory is shown on every push, a push of documents included; it never refuses.
+    python3 "$checks/check_rules.py" --tree --only no-modules --platform "$platform" | grep '^ADVISORY' || true
   fi
 fi
 

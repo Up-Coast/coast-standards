@@ -1,8 +1,8 @@
-# Coast Standards documentation
+# Coast Engineering Standards documentation
 
 *Last updated: 2026-12-03*
 
-Coast Standards is a set of engineering rules, and a tool that installs checks for them into your project. The checks run on every commit and push, and stop changes that break a rule. Each refusal says what was wrong and where.
+Coast Engineering Standards is a set of engineering rules, and a tool that installs checks for them into your project. The checks run on every commit and push, and stop changes that break a rule. Each refusal says what was wrong and where.
 
 ## Pages
 

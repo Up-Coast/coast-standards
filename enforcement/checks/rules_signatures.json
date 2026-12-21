@@ -507,7 +507,7 @@
             "**/*.jsx"
           ],
           "pattern": "\\b(function|const)\\s+\\w*(Navigator|Router)\\b",
-          "words": "a hand-rolled navigator holding the current screen in state — navigation belongs to React Navigation",
+          "words": "a hand-rolled navigator holding the current screen in state — navigation belongs to Expo Router",
           "paired": "\\buseState\\b"
         }
       }
@@ -903,7 +903,7 @@
       "kind": "builtin",
       "severity": "block",
       "scope": "tree",
-      "words": "module layering: feature modules never import each other, only the app target imports Data, Domain imports nothing app-side",
+      "words": "modules: another module only through its front door, never one implementation from another, no cycles, nothing imports the app, shared modules never depend on features",
       "platforms": {
         "ios": {},
         "macos": {},
@@ -913,6 +913,22 @@
         "python": {
           "rule": "ARCH-2"
         }
+      }
+    },
+    {
+      "id": "no-modules",
+      "rule": "MOD-1",
+      "kind": "builtin",
+      "severity": "advisory",
+      "scope": "tree",
+      "words": "no modules found — split the project into modules, each with a designed public interface (docs/research/modular-architecture.md in the standards gives the reasons); advice, never a refusal",
+      "platforms": {
+        "ios": {},
+        "macos": {},
+        "android": {},
+        "react-native": {},
+        "web": {},
+        "python": {}
       }
     },
     {
@@ -2384,7 +2400,7 @@
         "plans"
       ],
       "once": true,
-      "words": "a second strings catalog — every locale has one catalog in the bound strings home; a table beside it is a second place the same sentence can live",
+      "words": "a second strings catalog — each module keeps one catalog per locale (web and React Native: <module>/locales/<lang>.json or <lang>/<namespace>.json); a table beside it is a second place the same sentence can live",
       "platforms": {
         "ios": {
           "files": [
@@ -2440,7 +2456,11 @@
             "**/i18n.json",
             "**/locales/**/*.json"
           ],
-          "pattern": "[\\s\\S]"
+          "pattern": "[\\s\\S]",
+          "files_excluded": [
+            "**/locales/*.json",
+            "**/locales/*/*.json"
+          ]
         },
         "web": {
           "excludes": [
@@ -2459,7 +2479,11 @@
             "**/i18n.json",
             "**/locales/**/*.json"
           ],
-          "pattern": "[\\s\\S]"
+          "pattern": "[\\s\\S]",
+          "files_excluded": [
+            "**/locales/*.json",
+            "**/locales/*/*.json"
+          ]
         }
       }
     },

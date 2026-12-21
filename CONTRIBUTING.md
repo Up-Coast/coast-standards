@@ -2,14 +2,14 @@
 
 *Last updated: 2026-09-16*
 
-Coast Standards is a set of rules plus the checks that enforce them. You can change either. The bar is the same for both:
+Coast Engineering Standards is a set of rules plus the checks that enforce them. You can change either. The bar is the same for both:
 
 - A rule is not done until a check holds it.
 - A check is not done until a test proves what it refuses and what it lets through.
 
 ## License
 
-Coast Standards is source-available under [LICENSE.md](LICENSE.md). When you submit a change, you license it to the project's owner for inclusion (section 5 of the license). You keep the copyright in what you wrote.
+Coast Engineering Standards is source-available under [LICENSE.md](LICENSE.md). When you submit a change, you license it to the project's owner for inclusion (section 5 of the license). You keep the copyright in what you wrote.
 
 ## Before you start
 
@@ -65,7 +65,7 @@ A false positive is a bug in the scanner signature. The fix adds a `.pass` test 
 
 ## The documentation site
 
-The site at [up-coast.github.io/coast-standards/](https://up-coast.github.io/coast-standards/) is built from the Markdown files in this repository. No page is copied and none has front matter, so each file reads the same on GitHub, on the site, and inside a project that adopted it. `mkdocs.yml` holds the navigation.
+The site at [up-coast.github.io/coast-engineering-standards/](https://up-coast.github.io/coast-engineering-standards/) is built from the Markdown files in this repository. No page is copied and none has front matter, so each file reads the same on GitHub, on the site, and inside a project that adopted it. `mkdocs.yml` holds the navigation.
 
 To build it locally:
 

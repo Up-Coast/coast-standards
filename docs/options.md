@@ -10,7 +10,7 @@ Every setting you can change, and where it lives. The installer creates all of t
 | `.coast/rules-exceptions.json` | Temporary excuses for a check | [Exceptions file](#exceptions-file) |
 | `.coast/paths.json` | Which of your files are which | [Paths file](#paths-file) |
 | `.coast/xcode-scheme` | The Xcode scheme to build | [Other project files](#other-project-files) |
-| `.coast/module-kinds.json` | Swift module layering | [Other project files](#other-project-files) |
+| `.coast/module-kinds.json` | Which folders and targets are modules, and of what kind | [Other project files](#other-project-files) |
 | `.coast/ratchet-baseline.json` | Baseline counts | [Baselines](#baselines) |
 | `.coast/standards-version` | The release your project carries | [Versions and releases](#versions-and-releases) |
 
@@ -275,7 +275,7 @@ The classes you will set most often:
 | File | What it does |
 |---|---|
 | `.coast/xcode-scheme` | For an Xcode project: the scheme name to build and test. Without it, the first scheme Xcode lists is used. |
-| `.coast/module-kinds.json` | For Swift packages: which targets are apps, feature modules and shared layers. The import check uses it to refuse one feature importing another. Example: `{"app": ["MyApp"], "feature": ["Onboarding", "Journal"], "shared": ["Core", "DesignKit"]}` |
+| `.coast/module-kinds.json` | Names a module's kind when the module check's conventions get it wrong: `app` (the composition root), `module`, `interface` or `shared`. An entry with a `/` or `*` is a folder pattern (`src/modules/*`, one module per folder); any other entry is a name (a Swift target, a Gradle module, a Python package). Example: `{"version": 2, "app": ["MyApp"], "module": ["src/modules/*"], "interface": ["JournalInterface"], "shared": ["DesignKit"]}`. The installer rewrites an older file (`feature` instead of `module`) in this shape. See [What gets checked](what-gets-checked.md#modules). |
 | Linter and formatter configs | `.swiftlint.yml`, `eslint.config.mjs`, `detekt.yml`, `ruff.toml` and so on. The installer adds one only if you have none. They are yours to edit. The installer does not touch a file you changed. |
 | `.claude/skills/write-developer-documentation/`, `.claude/skills/write-a-guide/` | The writing guides. Yours to edit. See [Writing guides](#writing-guides-writing_guidesoff). |
 | `docs/domain-rules.md` | Your project's copy of the rules. It is yours to edit. Its first line names the release its text comes from. The installer never replaces a copy from the same release. When a newer release changes the rules, the installer replaces your copy, and keeps it as `docs/domain-rules.v<release>.md` if you had edited it. |
@@ -311,7 +311,7 @@ With `auto_update` on (the default), every Claude Code session start does this b
 2. Compares it with `.coast/standards-version`. When the project is on the newest release, nothing else happens.
 3. Checks the remote's default branch. When it already has the newest release, nothing is installed. The session is told to merge or rebase onto that branch first, because the session that installed it there also fixed the code for the new rules.
 4. When the newest release is a new major version (`3.0.0` for a project on `2.9.0`), nothing is installed. The session is told the major exists and follows the release the project carries. A major version changes what a project must do, so it is adopted on purpose, per project: read its changelog, then run the installer with `--release <version>`.
-5. Otherwise downloads the release, runs its installer with `--yes`, and commits only the files the installer wrote, as one commit on the current branch: `Coast Standards <old> → <new> (self-update)`. Nothing is pushed.
+5. Otherwise downloads the release, runs its installer with `--yes`, and commits only the files the installer wrote, as one commit on the current branch: `Coast Engineering Standards <old> → <new> (self-update)`. Nothing is pushed.
 6. Tells the session what changed: the changelog sections between the two releases, and what the new or changed checks find in the existing code (findings, files and folders).
 7. Tells the session how to apply the new rules to the existing code, sized in story points:
 

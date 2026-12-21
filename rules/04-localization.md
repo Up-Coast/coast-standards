@@ -4,7 +4,7 @@ Read this when a task adds or changes user-facing text in an app or frontend (ty
 
 ## The rules (L)
 
-Rules **L-1 to L-12** live in the platform rules document (`rules/platform/domain-rules-<platform>.md`, a project's `docs/domain-rules.md`), not here. Build every project with a user interface localizable from the first commit, even with one language planned. [check: context]
+Rules **L-1 to L-12** live in the platform rules document (`rules/platform/domain-rules-<platform>.md`, a project's `docs/domain-rules.md`), not here. Build every project with a user interface localizable from the first commit, even with one language planned. Each module owns its strings with its platform's mechanism; only truly common words (Save, Cancel) live in a shared strings module (DRY-3, L-2). [check: context]
 
 ## Canadian defaults
 

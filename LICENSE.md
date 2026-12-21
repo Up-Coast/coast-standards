@@ -1,10 +1,10 @@
-# Coast Standards License
+# Coast Engineering Standards License
 
 Version 1.0, 2026-09-07. Copyright (c) 2026 Abbey Jackson.
 
 ## In plain words
 
-This is not an open-source license. You may use Coast Standards, including in a
+This is not an open-source license. You may use Coast Engineering Standards, including in a
 business, to build and ship your own software, and you may share it with others
 unchanged. You may not sell it, change it and pass the changed version off as the
 standards, or build a product or service whose main value comes from it. Keep the
@@ -60,7 +60,7 @@ e. use the Owner's name or product names to endorse or promote a product without
 
 a. Every copy or substantial portion of the Software you distribute must include
    this license and the copyright notice.
-b. Your Project may state that it follows Coast Standards. It must not state or
+b. Your Project may state that it follows Coast Engineering Standards. It must not state or
    imply that the Owner endorses it.
 c. If you breach section 3, this license ends automatically. It is reinstated if
    you cure the breach within 30 days of learning of it, unless the Owner has

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Coast Standards: the checks Xcode Cloud runs before it builds.
+# Coast Engineering Standards: the checks Xcode Cloud runs before it builds.
 #
 # Save as ci_scripts/ci_post_clone.sh in the project (Xcode Cloud runs a script of this name
 # after it clones the repository) and make it executable: chmod +x ci_scripts/ci_post_clone.sh

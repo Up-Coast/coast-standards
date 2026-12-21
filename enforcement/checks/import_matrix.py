@@ -1,243 +1,155 @@
 #!/usr/bin/env python3
-"""Import-matrix checker — absorbed from Coast's own check_import_matrix.py under the rules scanner in E1.1; the judgments are unchanged, check_rules.py calls failures_for(). Original docstring follows.
+"""The module check: imports between a project's modules follow the module rules (MOD, A-2,
+Python's ARCH-2). check_rules.py runs it as the tree-scope built-in ``import-matrix``.
 
-Coast import-matrix checker — the deterministic layering gate (taxonomy §2; M5 H54a).
+The model, one for every platform (docs/research/modular-architecture.md has the sources):
 
-The structural taxonomy's module layering is enforced here as a pure function
-of the checkout, so CI holds it even when the compiler would happily link a
-forbidden import:
+  - a module or interface has a front door, its designed public interface, and other modules
+    come in only through it (web and React Native: the module folder's ``index`` or ``server``
+    entry, or what a workspace package's package.json exports; Python: the package itself,
+    never a submodule or an underscore name; Swift and Kotlin: the compiler's access control,
+    plus the next rule). A shared module may be imported file by file;
+  - one implementation never imports another implementation: where a module has an interface
+    (a Swift ``<Name>Interface`` target, a Gradle ``api``/``public`` module beside ``impl``),
+    only the app imports the implementation;
+  - no cycles between modules (searched on web, React Native and Python; SwiftPM and Gradle
+    refuse a cycle at build time);
+  - the app is the composition root: it may import any module and wire implementations in,
+    and nothing imports the app;
+  - shared modules (design system, theme, utilities, common strings, data behind its own
+    interface) never import a feature module, an interface of one, or the app.
 
-  - feature modules never import each other (cross-feature needs route
-    through Domain or DesignSystem);
-  - nothing but the app target imports Data (features see repositories only
-    as Domain protocols);
-  - Domain imports nothing app-side — no other module, no UI or data framework.
+Module KINDS: ``app``, ``module``, ``interface``, ``shared``. They come from the state dir's
+``module-kinds.json`` when the project wrote one, else from the conventions below. Version 2:
 
-Module KINDS come from the state dir's `module-kinds.json` when the project wrote one
-({"app": [...], "feature": [...], "shared": [...]}), else from the taxonomy's
-standard names: Domain, Data, DesignSystem, Strings, AppFoundation, Shared and
-SharedUI are shared; a target named App or ending in "App" is the app target;
-every other target is a feature module.
+    {"version": 2, "app": [...], "module": [...], "interface": [...], "shared": [...]}
 
-This is the ONE implementation (T164): Coast's own local gate battery runs
-this file before every push, and the gates workflow runs it in CI. There is
-no Swift copy. Ships in the scaffolded repo under the GOVERNING class
-(agents cannot touch it — D12). No network, no ledger access, no model calls.
+An entry with a ``/`` or a ``*`` is a folder pattern (``src/modules/*`` makes each folder one
+level below ``src/modules`` a module); any other entry is a module name (a Swift target, a
+Gradle module's path or last segment, a Python package). A version-1 file (``app``,
+``feature``, ``shared``) is still read, ``feature`` as ``module``; adopt.py rewrites it.
 
-WHICH layout is walked is the project's platform (P3): iOS and macOS read the
-Swift package tree (`Sources/<T>/**`, `Modules/<M>/Sources/**`); Android the
-Gradle tree (any `<name>/src/main/{kotlin,java}/**`, imports resolved by
-declared package); React Native and Web the Node tree (`Modules/<M>/src/**`,
-else the package's root `src/` as one module named after the package,
-relative imports resolved by path); Python the packages under `src/`, else at
-the root, each found by its `__init__.py`: ONE package is the project package,
-whose subpackages are the modules and whose root files are the app target (the
-composition root, where Data is wired in); SEVERAL packages side by side are
-each a module. Imports are read with `ast`, relative ones made absolute from
-the file's own package. Tests, generated trees and dependencies are never
-product code.
+WHICH layout is walked is the project's platform:
+  - iOS and macOS: every Swift package target (``<anything>/Sources/<Target>/``; legacy
+    ``Modules/<M>/Sources/<file>`` is one module ``M``), and every Xcode project's source
+    folders (beside a ``*.xcodeproj``, an XcodeGen ``project.yml`` or a Tuist ``Project.swift``):
+    an app or extension target's folder is the app, a framework target's folder a module;
+  - Android: every Gradle module (``<path>/src/main/{kotlin,java}``), named by its path
+    (``feature/foo/impl``), imports resolved by declared package and type name;
+  - React Native and web: module roots by the kinds file, else by convention (each folder
+    directly under a ``modules`` or ``features`` folder, each workspace package, legacy
+    ``Modules/<M>``); the route tree (``app/``, ``pages/``, ``src/app``, ``src/pages``), every
+    ``apps/*`` workspace and the files in a package's root or ``src/`` root are the app; folders
+    such as ``lib``, ``components`` and ``ui`` are shared. Relative imports, tsconfig ``paths``
+    aliases (``@/…``) and workspace package names are all resolved to files;
+  - Python: the packages under ``src/``, else at the root: ONE package is the project package,
+    whose subpackages are the modules and whose root files are the app; SEVERAL packages side
+    by side are each a module. Imports are read with ``ast``.
+Tests, generated trees and dependencies are never product code.
 
-Usage: check_import_matrix.py [--platform <name>]   (run from the repository root;
-       the platform also comes from COAST_PLATFORM, which the shipped workflow sets)
+A project with no feature module (no ``module`` or ``interface`` kind) is not judged: it gets
+``modules_advisory(platform)``, the advisory shown on every push (``no-modules``), never a refusal.
+
+Usage: import_matrix.py [--platform <name>] [--advisory]   (run from the repository root;
+       the platform also comes from COAST_PLATFORM)
 """
 import ast
+import collections
+import fnmatch
 import json
 import os
 import re
 import sys
 
-import layout as _layout  # noqa: E402 — the state dir's name comes from the layout table (E5.1)
+import layout as _layout  # noqa: E402 — the state dir's name comes from the layout table
+
 KINDS_FILE = _layout.load().state_file("module-kinds.json")
-SHARED_NAMES = {"Domain", "Data", "DesignSystem", "Strings", "AppFoundation", "Shared", "SharedUI"}
-STANDARD_NAME = {name.lower(): name for name in SHARED_NAMES}  # a Python package is `domain`, the taxonomy says Domain
-DOMAIN = "Domain"
-DATA = "Data"
-# Frameworks Domain never imports: UI and data on Apple platforms; web, data and transport on Python.
-DOMAIN_FORBIDDEN_FRAMEWORKS = {"SwiftUI", "UIKit", "AppKit", "CoreData", "SwiftData", "GRDB", "SQLite3", "Realm",
-                               "django", "fastapi", "flask", "starlette", "sqlalchemy", "sqlite3", "psycopg",
-                               "psycopg2", "asyncpg", "pymongo", "redis", "boto3", "requests", "httpx", "aiohttp"}
+KINDS = ("app", "module", "interface", "shared")
+KINDS_VERSION = 2
+RESEARCH = "docs/research/modular-architecture.md"
+
+# Names the conventions read as shared lower modules (compared lower-case, without - and _).
+SHARED_NAMES = {"domain", "data", "designsystem", "strings", "appfoundation", "shared", "sharedui", "theme",
+                "utilities", "utils", "common", "core", "ui", "lib", "libraries", "components", "hooks", "styles",
+                "i18n", "locales", "types", "config", "model", "models", "network", "database", "testing"}
+GRADLE_INTERFACE_SEGMENTS = ("api", "public", "interface")
+GRADLE_IMPLEMENTATION_SEGMENTS = {"impl", "impl-real", "impl-fake", "real", "fake", "implementation"}
+NODE_MODULE_PARENTS = {"modules", "features"}
+NODE_APP_FOLDERS = ("app", "pages", "src/app", "src/pages")
+NODE_SHARED_FOLDERS = ("lib", "shared", "components", "ui", "utils", "hooks", "styles", "theme", "i18n",
+                       "locales", "types", "config", "design-system", "designsystem")
+NODE_EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
+NODE_FRONT_DOOR_STEMS = ("index", "server", "index.server")
+NODE_ROOT_NAME = "the root files"
 DECLARATION_WORDS = {"struct", "class", "enum", "protocol", "typealias", "func", "let", "var"}
 HEAVY_DIRECTORIES = {".git", ".gradle", "node_modules", ".build", "intermediates",
-                     "Pods", ".idea", "DerivedData", "caches", "tmp",
+                     "Pods", ".idea", "DerivedData", "caches", "tmp", ".next", ".expo", ".turbo",
                      ".venv", "venv", "__pycache__", ".tox", ".mypy_cache", ".ruff_cache", "site-packages", ".eggs"}
 PYTHON_TEST_DIRECTORIES = {"tests", "test"}
+NODE_TEST_DIRECTORIES = {"__tests__", "__mocks__", "e2e", "tests", "test"}
 
-LAYOUT_OF_PLATFORM = {"ios": "swift-package", "macos": "swift-package", "android": "gradle",
+LAYOUT_OF_PLATFORM = {"ios": "swift", "macos": "swift", "android": "gradle",
                       "react-native": "node", "web": "node", "python": "python"}
-EXTENSIONS_OF_LAYOUT = {"swift-package": (".swift",), "gradle": (".kt", ".java"),
-                        "node": (".ts", ".tsx", ".js", ".jsx"), "python": (".py",)}
+# The layouts whose build refuses a cycle between modules: the check does not search them.
+BUILD_REFUSES_CYCLES = {"swift", "gradle"}
+# The kinds whose front door is the only way in; a shared module may be imported file by file.
+FRONT_DOOR_KINDS = {"module", "interface"}
 
 
-def standard(module):
-    """The taxonomy's spelling of a module name (`domain` and `Domain` are the same module)."""
-    return STANDARD_NAME.get(module.lower(), module)
+def squashed(name):
+    return re.sub(r"[-_]", "", name.lower())
 
 
-def default_kind(module):
-    if standard(module) in SHARED_NAMES:
-        return "shared"
-    if module.lower() == "app" or module.endswith("App"):
-        return "app"
-    return "feature"
+def is_pattern(entry):
+    return "/" in entry or "*" in entry
 
 
-def kinds_for(modules, app_modules=()):
-    """The kind of every module: the state dir's declarations first, then the layout's own
-    app targets (`app_modules` — a Python package root), then the taxonomy's default by name."""
-    by_module = {}
-    if os.path.exists(KINDS_FILE):
-        with open(KINDS_FILE, encoding="utf-8") as handle:
-            declared = json.load(handle)
-        for kind in ("app", "feature", "shared"):
-            for name in declared.get(kind, []):
-                by_module[name] = kind
-    for module in modules:
-        by_module.setdefault(module, "app" if module in app_modules else default_kind(module))
-    return by_module
+def folder_matches(folder, pattern):
+    """True when a folder matches a folder pattern segment by segment (``*`` never crosses a ``/``)."""
+    folder_parts, pattern_parts = folder.strip("/").split("/"), pattern.strip("/").split("/")
+    return len(folder_parts) == len(pattern_parts) and all(
+        fnmatch.fnmatchcase(f, p) for f, p in zip(folder_parts, pattern_parts))
 
 
-# ---- The walk (one layout rule, the same as Coast's own source walker) ----
+# ---------------------------------------------------------------- the kinds file
 
-def is_product_file(layout, name):
-    if not name.endswith(EXTENSIONS_OF_LAYOUT[layout]):
-        return False
-    if layout == "node":
-        if name.endswith(".d.ts"):
-            return False
-        if any(marker in name for marker in (".test.", ".spec.", ".stories.")):
-            return False
-    if layout == "python":
-        if name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py":
-            return False
-    return True
+def read_kinds_file(path=None):
+    """{kind: [entries]} from the state dir's module-kinds.json, version 1 read as version 2;
+    {} when there is none. Raises ValueError for a file that is not a JSON object."""
+    path = path or KINDS_FILE
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as handle:
+        declared = json.load(handle)
+    if not isinstance(declared, dict):
+        raise ValueError(f"{path} is not a JSON object")
+    return migrated(declared)
 
 
-def location(parts, layout, root_module):
-    """(module, root) for a repository-relative path, or None. `root_module` is the
-    layout's root: node's package name, python's packages (see python_packages)."""
-    if len(parts) < 2 or any(p in HEAVY_DIRECTORIES for p in parts[:-1]):
-        return None
-    if layout == "swift-package":
-        if len(parts) >= 3 and parts[0] == "Sources":
-            return parts[1], "Sources/" + parts[1]
-        if len(parts) >= 4 and parts[0] == "Modules" and parts[2] == "Sources":
-            return parts[1], "Modules/" + parts[1] + "/Sources"
-        return None
-    if layout == "gradle":
-        if "src" not in parts:
-            return None
-        src = parts.index("src")
-        if src < 1 or src + 1 >= len(parts) or parts[src + 1] != "main" or "build" in parts[:src]:
-            return None
-        return parts[src - 1], "/".join(parts[:src + 2])
-    if layout == "node":
-        if any(p in ("__tests__", "__mocks__") for p in parts[:-1]):
-            return None
-        if len(parts) >= 4 and parts[0] == "Modules" and parts[2] == "src":
-            return parts[1], "Modules/" + parts[1] + "/src"
-        if len(parts) >= 2 and parts[0] == "src" and root_module:
-            return root_module, "src"
-        return None
-    if layout == "python":
-        if any(p in PYTHON_TEST_DIRECTORIES for p in parts[:-1]):
-            return None
-        for package, prefix in root_module or ():
-            if parts[:len(prefix)] != prefix or len(parts) <= len(prefix):
-                continue
-            rest = parts[len(prefix):]
-            if len(rest) == 1 or not python_has_project_package(root_module):
-                return package, "/".join(prefix)
-            return rest[0], "/".join(prefix + [rest[0]])
-        return None
+def migrated(declared):
+    """A kinds table in the version-2 shape: ``feature`` (version 1) becomes ``module``."""
+    table = {"version": KINDS_VERSION}
+    for kind in KINDS:
+        entries = [e for e in declared.get(kind) or [] if isinstance(e, str)]
+        if kind == "module":
+            entries += [e for e in declared.get("feature") or [] if isinstance(e, str) and e not in entries]
+        table[kind] = entries
+    return table
+
+
+def declared_kind(table, name, path=None):
+    """The kind the kinds file gives a module by its name, its path or a folder pattern; None."""
+    for kind in KINDS:
+        for entry in table.get(kind, []):
+            if is_pattern(entry):
+                if path is not None and folder_matches(path, entry):
+                    return kind
+            elif entry == name or (path is not None and entry in (path, path.rsplit("/", 1)[-1])):
+                return kind
     return None
 
 
-def python_has_project_package(packages):
-    """True when the tree holds ONE package — the project package, whose subpackages are
-    the modules. Several packages side by side are each a module themselves."""
-    return len(packages) == 1
-
-
-def python_package_of(parts, packages):
-    """The dotted package a Python file belongs to, as parts (`src/app/billing/x.py` →
-    ["app", "billing"]) — what its relative imports are resolved against."""
-    for package, prefix in packages:
-        if parts[:len(prefix)] == prefix and len(parts) > len(prefix):
-            return [package] + parts[len(prefix):-1]
-    return []
-
-
-def skips_directory(parts, layout):
-    name = parts[-1]
-    if name in HEAVY_DIRECTORIES:
-        return True
-    if layout == "gradle":
-        return name == "build"
-    if layout == "node":
-        return len(parts) == 1 and name in ("dist", "build")
-    if layout == "python":
-        return name.endswith(".egg-info") or (len(parts) == 1 and name in ("dist", "build"))
-    return False
-
-
-def python_packages():
-    """The project's packages as (name, path prefix parts): every `<dir>/__init__.py` under
-    `src/` (the src layout), else at the repository root (the flat layout). Nothing here
-    reads a config: the tree itself says which packages exist."""
-    found = []
-    for base in (["src"], []):
-        parent = "/".join(base) or "."
-        if not os.path.isdir(parent):
-            continue
-        for name in sorted(os.listdir(parent)):
-            if name in HEAVY_DIRECTORIES or name in PYTHON_TEST_DIRECTORIES:
-                continue
-            if os.path.isfile("/".join(base + [name, "__init__.py"])):
-                found.append((name, base + [name]))
-        if found:
-            return found
-    return found
-
-
-def root_module_name(layout):
-    """The layout's root: node's package name, python's packages, else None."""
-    if layout == "python":
-        return python_packages()
-    if layout != "node":
-        return None
-    name = None
-    if os.path.exists("package.json"):
-        try:
-            with open("package.json", encoding="utf-8") as handle:
-                name = json.load(handle).get("name")
-        except (ValueError, OSError):
-            name = None
-    if name:
-        name = name.split("/")[-1]
-    return name or "app"
-
-
-def walk(layout, root_module):
-    by_module = {}
-    for dirpath, dirnames, filenames in os.walk("."):
-        rel_dir = os.path.relpath(dirpath, ".")
-        keep = []
-        for d in sorted(dirnames):
-            rel = d if rel_dir == "." else rel_dir + "/" + d
-            if not skips_directory(rel.split("/"), layout):
-                keep.append(d)
-        dirnames[:] = keep
-        for name in sorted(filenames):
-            if not is_product_file(layout, name):
-                continue
-            rel = name if rel_dir == "." else rel_dir + "/" + name
-            found = location(rel.split("/"), layout, root_module)
-            if found:
-                by_module.setdefault(found[0], []).append(rel)
-    return by_module
-
-
-# ---- The import readers, per language ----
+# ---------------------------------------------------------------- the import readers, per language
 
 def string_opener(text, i):
     """If text[i:] opens a Swift string literal, return (closing delimiter,
@@ -257,18 +169,15 @@ def string_opener(text, i):
 
 
 def strip_comments(text):
-    """Swift text with comments removed. A character scan, not a regex:
-    string literals are tracked — plain, MULTILINE and raw forms, so a
-    bare quote or a "/*" inside a string body cannot swallow the rest of
-    the file — and Swift's NESTED block comments close where Swift closes
-    them. Newlines survive so nothing shifts lines. String contents are
-    blanked (never scanned for imports)."""
+    """Swift text with comments removed. A character scan, not a regex: string literals are
+    tracked (plain, multiline and raw), and Swift's nested block comments close where Swift
+    closes them. Newlines survive so nothing shifts lines. String contents are blanked."""
     out = []
     i, n = 0, len(text)
-    depth = 0            # block-comment nesting
-    in_line = False      # inside //
-    closing = None       # the delimiter that ends the current string
-    escape = "\\"        # the current string's escape prefix
+    depth = 0
+    in_line = False
+    closing = None
+    escape = "\\"
     while i < n:
         c = text[i]
         nxt = text[i + 1] if i + 1 < n else ""
@@ -292,7 +201,7 @@ def strip_comments(text):
             if text.startswith(escape, i):
                 i += len(escape) + 1
             elif text.startswith(closing, i):
-                out.append('""')  # a blank literal keeps the line's shape
+                out.append('""')
                 i += len(closing)
                 closing = None
             else:
@@ -315,8 +224,7 @@ def strip_comments(text):
 
 
 def imports_in(text):
-    """Swift: `import X`, `@testable import X`, `import struct X.Y` —
-    every statement on a line (`import A; import B` hides nothing)."""
+    """Swift: `import X`, `@testable import X`, `import struct X.Y` — every statement on a line."""
     found = []
     for raw in strip_comments(text).split("\n"):
         for statement in raw.split(";"):
@@ -334,6 +242,12 @@ def imports_in(text):
     return found
 
 
+KOTLIN_DECLARATION = re.compile(
+    r"^\s*(?:(?:public|internal|private|protected|data|sealed|abstract|open|enum|annotation|value|inline|"
+    r"expect|actual|final|static)\s+)*(?:class|interface|object|typealias|fun|record)\s+(?:<[^>]*>\s*)?"
+    r"(?:[\w.]+\.)?([A-Za-z_]\w*)", re.M)
+
+
 def kotlin_read(text):
     """(declared package, [imports]) — Kotlin and Java."""
     package = None
@@ -348,16 +262,22 @@ def kotlin_read(text):
                 name = name[7:]
             if " as " in name:
                 name = name.split(" as ")[0]
-            imports.append(name)
+            imports.append(name.strip())
     return package, imports
 
 
+def kotlin_declarations(text):
+    """The top-level type and function names a Kotlin or Java file declares."""
+    return set(KOTLIN_DECLARATION.findall(text))
+
+
 NAMED_LIST_OPEN = re.compile(r"^(?:import|export)\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?\{[^}]*$")
+DYNAMIC_IMPORT = re.compile(r"""\bimport\(\s*(["'])([^"']+)\1\s*\)""")
 
 
 def typescript_imports(text):
-    """The module specifiers of the real import forms only. A named list broken over
-    several lines (`import {\n  a,\n  b,\n} from "x"`) is read as one statement."""
+    """The module specifiers of the real import forms: static imports and re-exports (a named
+    list broken over lines read as one statement), ``require("…")`` and ``import("…")``."""
     def quoted(fragment):
         fragment = fragment.lstrip()
         if not fragment or fragment[0] not in "\"'":
@@ -366,9 +286,11 @@ def typescript_imports(text):
         return fragment[1:end] if end > 1 else None
 
     specifiers = []
-    pending = None  # an `import {` / `export {` whose named list is still open (prettier's one-name-per-line form)
+    pending = None
     for raw in text.split("\n"):
         line = raw.strip()
+        if line.startswith("//"):
+            continue
         if pending is not None:
             pending += " " + line
             if "}" not in line:
@@ -390,17 +312,16 @@ def typescript_imports(text):
             spec = quoted(search)
             if spec:
                 specifiers.append(spec)
+        specifiers.extend(match.group(2) for match in DYNAMIC_IMPORT.finditer(line))
     return specifiers
 
 
 def python_read(text, package, project_names):
-    """(foreign top-level names, project imports) for one Python file. Every import is
-    made absolute — a relative one from `package`, the file's own dotted package as
-    parts — and split: a name outside the project's packages (`project_names`) is
-    foreign (judged by its top-level name, the framework check); one inside is a
-    project import, as parts, for resolve(). `from pkg import billing` names the
-    subpackage through its alias, so each alias is a candidate too. A file that does
-    not parse has no imports."""
+    """(foreign top-level names, project imports) for one Python file. Every import is made
+    absolute — a relative one from `package`, the file's own dotted package as parts — and
+    split: a name outside the project's packages (`project_names`) is foreign; one inside is a
+    project import, as parts. `from pkg import billing` names the subpackage through its alias,
+    so each alias is a candidate too. A file that does not parse has no imports."""
     foreign = []
     own = []
     try:
@@ -431,133 +352,732 @@ def python_read(text, package, project_names):
     return foreign, own
 
 
-def resolve(layout, module, path, imports, modules, packages, root_module):
-    """The project modules a file's imports resolve to (never its own)."""
-    resolved = set()
-    for name in imports:
-        if layout == "swift-package":
-            if name in modules:
-                resolved.add(name)
-        elif layout == "gradle":
-            for other, declared in packages.items():
-                if any(name == p or name.startswith(p + ".") for p in declared):
-                    resolved.add(other)
-        elif layout == "python":
-            # `name` is the dotted import as parts. Under the project package its
-            # subpackage is the module and a name at the root is the app target;
-            # side by side, the package itself is the module.
-            target = name[0]
-            if python_has_project_package(root_module) and len(name) > 1 and name[1] in modules:
-                target = name[1]
-            if target in modules:
-                resolved.add(target)
-        else:
-            if not name.startswith("."):
-                continue
-            target = os.path.normpath(os.path.join(os.path.dirname(path), name))
-            if target.startswith(".."):
-                continue
-            probe = target if "." in os.path.basename(target) else target + "/index.ts"
-            found = location(probe.split("/"), layout, root_module)
-            if found and found[0] in modules:
-                resolved.add(found[0])
-    resolved.discard(module)
-    return resolved
+# ---------------------------------------------------------------- the walk
+
+class Module:
+    """One module: its name (what the messages say), kind, root folder, the files it holds,
+    its front door files (web and React Native), and the interface other modules must import
+    instead of it, when it is an implementation (Swift and Gradle)."""
+
+    def __init__(self, name, kind, root):
+        self.name, self.kind, self.root = name, kind, root
+        self.files = []
+        self.front_doors = set()
+        self.interface = None
+
+    @property
+    def is_implementation(self):
+        return self.interface is not None
 
 
-def judge(importer, imported, kinds):
-    importer_kind = kinds.get(importer, default_kind(importer))
-    imported_is_module = imported in kinds
-    if standard(importer) == DOMAIN:
-        if imported_is_module:
-            return ("domain-imports-nothing",
-                    f"Domain imports {imported} — Domain is the stable centre and imports nothing app-side")
-        if imported in DOMAIN_FORBIDDEN_FRAMEWORKS:
-            return ("domain-imports-nothing", f"Domain imports {imported} — no UI, data or transport framework belongs in Domain")
+def tree_files(extensions, skip_dir):
+    """Every file under the root with one of the extensions, as repository-relative paths."""
+    found = []
+    for dirpath, dirnames, filenames in os.walk("."):
+        rel_dir = os.path.relpath(dirpath, ".")
+        parts = [] if rel_dir == "." else rel_dir.split("/")
+        dirnames[:] = [d for d in sorted(dirnames) if d not in HEAVY_DIRECTORIES and not skip_dir(parts + [d])]
+        for name in sorted(filenames):
+            if name.endswith(extensions):
+                found.append("/".join(parts + [name]))
+    return found
+
+
+def read_text(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+def joined(*parts):
+    return "/".join(p for p in parts if p)
+
+
+# ---- Swift
+
+def swift_location(parts, app_folders):
+    """(module name, root) of a Swift file, or None: a package target, else an app folder."""
+    if any(p.endswith("Tests") for p in parts[:-1]):
         return None
-    if not imported_is_module:
+    for index in range(len(parts) - 2, -1, -1):
+        if parts[index] != "Sources":
+            continue
+        if index + 2 < len(parts):
+            return parts[index + 1], "/".join(parts[:index + 2])
+        if index >= 1:   # legacy: Modules/<M>/Sources/<file> is one module M
+            return parts[index - 1], "/".join(parts[:index + 1])
         return None
-    if standard(imported) == DATA and importer_kind != "app":
-        return ("only-app-imports-data",
-                f"{importer} imports Data — only the app target wires Data in; features see repositories as Domain protocols")
-    if importer_kind == "feature" and kinds.get(imported) == "feature":
-        return ("features-never-import-each-other",
-                f"{importer} imports {imported} — feature modules never import each other; route shared logic through Domain or shared UI through DesignSystem")
+    for folder in app_folders:
+        if parts[:len(folder)] == folder and len(parts) > len(folder):
+            return folder[-1], "/".join(folder)
     return None
 
 
+PBX_TARGET = re.compile(r"isa = PBXNativeTarget;.*?name = \"?([^\";]+)\"?;.*?productType = \"([^\"]+)\";", re.S)
+TUIST_TARGET = re.compile(r"name:\s*\"([^\"]+)\".*?product:\s*\.(\w+)", re.S)
+XCODE_PROJECT_FILES = ("project.yml", "project.yaml", "Project.swift")
+
+
+def xcode_target_kinds(folder):
+    """{target name: kind} an Xcode project declares, read from its ``project.pbxproj``, an XcodeGen
+    ``project.yml`` or a Tuist ``Project.swift``: an application or extension is ``app``, a
+    framework or library is ``module``; test bundles are left out."""
+    def kind_of(product):
+        product = product.lower()
+        if "test" in product:
+            return None
+        if any(word in product for word in ("framework", "library", "bundle.static", "staticlibrary", "dynamiclibrary")):
+            return "module"
+        return "app"
+    kinds = {}
+    for name in os.listdir(folder or "."):
+        path = joined(folder, name)
+        if name.endswith(".xcodeproj"):
+            for target, product in PBX_TARGET.findall(read_text(joined(path, "project.pbxproj"))):
+                kinds[target.strip()] = kind_of(product)
+        elif name in ("project.yml", "project.yaml"):
+            in_targets, current = False, None
+            for line in read_text(path).splitlines():
+                if re.match(r"^targets:\s*$", line):
+                    in_targets = True
+                elif in_targets and re.match(r"^\S", line):
+                    in_targets = False
+                elif in_targets and re.match(r"^  [\w.-]+:\s*$", line):
+                    current = line.strip().rstrip(":")
+                    kinds[current] = "app"
+                elif in_targets and current and re.match(r"^\s+type:\s*(\S+)", line):
+                    kinds[current] = kind_of(re.match(r"^\s+type:\s*(\S+)", line).group(1))
+        elif name == "Project.swift":
+            for target, product in TUIST_TARGET.findall(read_text(path)):
+                kinds[target] = kind_of(product)
+    return {target: kind for target, kind in kinds.items() if kind}
+
+
+def xcode_app_folders(swift_files):
+    """{folder parts: kind} of an Xcode app project's own source folders: the folders beside a
+    ``*.xcodeproj``, an XcodeGen ``project.yml`` or a Tuist ``Project.swift`` that hold Swift
+    files and are not a package or a test target. A folder named like one of the project's
+    targets takes that target's kind (an app or extension is ``app``, a framework ``module``);
+    any other is ``app``."""
+    projects = {}
+    for dirpath, dirnames, filenames in os.walk("."):
+        rel = os.path.relpath(dirpath, ".")
+        if any(d.endswith(".xcodeproj") for d in dirnames) or any(f in XCODE_PROJECT_FILES for f in filenames):
+            folder = "" if rel == "." else rel
+            projects[() if rel == "." else tuple(rel.split("/"))] = xcode_target_kinds(folder)
+        dirnames[:] = [d for d in dirnames if d not in HEAVY_DIRECTORIES and not d.endswith((".xcodeproj", ".xcworkspace"))]
+    folders = {}
+    for path in swift_files:
+        parts = path.split("/")
+        if "Sources" in parts:
+            continue
+        for project, kinds in projects.items():
+            if tuple(parts[:len(project)]) != project or len(parts) < len(project) + 2:
+                continue
+            folder = list(project) + [parts[len(project)]]
+            if folder[-1].endswith("Tests") or os.path.exists("/".join(folder + ["Package.swift"])):
+                continue
+            folders[tuple(folder)] = kinds.get(folder[-1], "app")
+    return folders
+
+
+def swift_default_kind(name, app_names):
+    if name in app_names or name == "App" or name.endswith("App"):
+        return "app"
+    if name.endswith("Interface"):
+        return "interface"
+    if squashed(name) in SHARED_NAMES:
+        return "shared"
+    return "module"
+
+
+def walk_swift(table):
+    files = tree_files((".swift",), lambda parts: False)
+    project_folders = xcode_app_folders(files)
+    app_folders = [list(f) for f in sorted(project_folders, key=len, reverse=True)]
+    app_names = {folder[-1] for folder, kind in project_folders.items() if kind == "app"}
+    modules = {}
+    for path in files:
+        found = swift_location(path.split("/"), app_folders)
+        if not found:
+            continue
+        name, root = found
+        if name not in modules:
+            project_kind = project_folders.get(tuple(root.split("/")))
+            kind = declared_kind(table, name, root) or project_kind or swift_default_kind(name, app_names)
+            modules[name] = Module(name, kind, root)
+        modules[name].files.append(path)
+    for name, module in modules.items():
+        if name + "Interface" in modules and module.kind not in ("interface", "app"):
+            module.interface = name + "Interface"
+    return modules
+
+
+# ---- Gradle
+
+def gradle_location(parts):
+    """(module path, root) of a Kotlin or Java file under ``<path>/src/main/``, or None."""
+    if "src" not in parts or "build" in parts:
+        return None
+    src = parts.index("src")
+    if src < 1 or src + 2 >= len(parts) or parts[src + 1] != "main":
+        return None
+    return "/".join(parts[:src]), "/".join(parts[:src])
+
+
+def gradle_default_kind(path):
+    segments = path.split("/")
+    last = segments[-1]
+    if last == "app":
+        return "app"
+    if last in GRADLE_INTERFACE_SEGMENTS:
+        return "interface"
+    if squashed(segments[0]) in SHARED_NAMES and last not in GRADLE_IMPLEMENTATION_SEGMENTS:
+        return "shared"
+    return "module"
+
+
+def walk_gradle(table):
+    files = tree_files((".kt", ".java"), lambda parts: parts[-1] == "build")
+    modules = {}
+    for path in files:
+        found = gradle_location(path.split("/"))
+        if not found:
+            continue
+        name, root = found
+        if name not in modules:
+            modules[name] = Module(name, declared_kind(table, name, root) or gradle_default_kind(name), root)
+        modules[name].files.append(path)
+    for name, module in modules.items():
+        group, _, last = name.rpartition("/")
+        if last not in GRADLE_IMPLEMENTATION_SEGMENTS or module.kind == "app":
+            continue
+        module.interface = next((joined(group, s) for s in GRADLE_INTERFACE_SEGMENTS if joined(group, s) in modules), None)
+    return modules
+
+
+def gradle_index(modules, texts):
+    """({(package, name): {module}}, {package: {module}}) — what a Kotlin or Java import resolves by."""
+    by_name, by_package = {}, {}
+    for module in modules.values():
+        for path in module.files:
+            package, _ = kotlin_read(texts[path])
+            if not package:
+                continue
+            by_package.setdefault(package, set()).add(module.name)
+            for declared in kotlin_declarations(texts[path]):
+                by_name.setdefault((package, declared), set()).add(module.name)
+    return by_name, by_package
+
+
+def gradle_resolve(name, by_name, by_package):
+    """The modules a Kotlin/Java import names: by package and type name, else by the longest
+    declared package that is a prefix of it."""
+    parts = name.split(".")
+    for cut in range(len(parts) - 1, 0, -1):
+        hit = by_name.get((".".join(parts[:cut]), parts[cut]))
+        if hit:
+            return hit
+    for cut in range(len(parts), 0, -1):
+        hit = by_package.get(".".join(parts[:cut]))
+        if hit:
+            return hit
+    return set()
+
+
+# ---- Node (web and React Native)
+
+def package_roots():
+    """{folder: package.json} of the root package and every workspace package (not in node_modules)."""
+    roots = {}
+    for dirpath, dirnames, filenames in os.walk("."):
+        rel = os.path.relpath(dirpath, ".")
+        depth = 0 if rel == "." else rel.count("/") + 1
+        dirnames[:] = [d for d in sorted(dirnames) if d not in HEAVY_DIRECTORIES and depth < 4]
+        if "package.json" in filenames:
+            try:
+                with open(os.path.join(dirpath, "package.json"), encoding="utf-8") as handle:
+                    data = json.load(handle)
+            except (OSError, ValueError):
+                data = {}
+            roots["" if rel == "." else rel] = data if isinstance(data, dict) else {}
+    return roots
+
+
+def node_module_roots(table, packages, files):
+    """{root folder: kind} of every module root: the kinds file's patterns, then the conventions."""
+    folders = set(p for p in packages if p)
+    for path in files:
+        parts = path.split("/")[:-1]
+        folders.update("/".join(parts[:index]) for index in range(1, len(parts) + 1))
+    roots = {}
+    for kind in KINDS:
+        for entry in table.get(kind, []):
+            if is_pattern(entry):
+                roots.update({folder: kind for folder in folders if folder_matches(folder, entry)})
+    declared = set(roots)
+    for folder in sorted(folders - declared):
+        parts = folder.split("/")
+        if len(parts) >= 2 and parts[-2] in NODE_MODULE_PARENTS:
+            roots[folder] = "shared" if squashed(parts[-1]) in SHARED_NAMES else "module"
+        elif len(parts) >= 2 and parts[-2] == "Modules":
+            roots[folder] = "module"
+    for folder, data in packages.items():
+        if folder and folder not in declared and folder not in roots:
+            name = (data.get("name") or folder).split("/")[-1]
+            roots[folder] = "app" if folder.split("/")[0] == "apps" else (
+                "shared" if squashed(name) in SHARED_NAMES else "module")
+    for base in {""} | {folder for folder, kind in roots.items() if kind == "app" and folder in packages}:
+        for name in NODE_APP_FOLDERS:
+            folder = joined(base, name)
+            if folder in folders and folder not in declared:
+                roots.setdefault(folder, "app")
+        for name in NODE_SHARED_FOLDERS:
+            for folder in (joined(base, name), joined(base, "src", name)):
+                if folder in folders and folder not in declared:
+                    roots.setdefault(folder, "shared")
+    return roots
+
+
+def node_root_of(path, roots, packages):
+    """The module root that holds a file (the longest), else ``.`` (the app) when the file sits
+    in the repository's root or its ``src/`` root, the composition root; else None."""
+    parts = path.split("/")
+    for index in range(len(parts) - 1, 0, -1):
+        folder = "/".join(parts[:index])
+        if folder in roots:
+            return folder
+    return "." if "/".join(parts[:-1]) in ("", "src") else None
+
+
+def probe(target, present):
+    """The file an import of ``target`` (a path with or without its extension, or a folder) lands on."""
+    target = target.replace("\\", "/")
+    if target.startswith("./"):
+        target = target[2:]
+    if target in present:
+        return target
+    stem = target
+    for extension in (".js", ".jsx", ".mjs", ".cjs"):
+        if target.endswith(extension):   # TypeScript's ESM form names the .js of a .ts file
+            stem = target[:-len(extension)]
+    for extension in NODE_EXTENSIONS:
+        if stem + extension in present:
+            return stem + extension
+    for extension in NODE_EXTENSIONS:
+        if joined(target, "index" + extension) in present:
+            return joined(target, "index" + extension)
+    return None
+
+
+def export_targets(exports):
+    if isinstance(exports, str):
+        yield exports
+    elif isinstance(exports, dict):
+        for value in exports.values():
+            yield from export_targets(value)
+    elif isinstance(exports, list):
+        for value in exports:
+            yield from export_targets(value)
+
+
+def node_front_doors(root, data, present):
+    """The files that are a module root's front door: its ``index``/``server`` entries (in the
+    root or its ``src/``) and what its package.json ``main``/``module``/``types``/``exports`` name."""
+    doors = set()
+    for base in (root, joined(root, "src")):
+        for stem in NODE_FRONT_DOOR_STEMS:
+            for extension in NODE_EXTENSIONS:
+                if joined(base, stem + extension) in present:
+                    doors.add(joined(base, stem + extension))
+    targets = [data.get(key) for key in ("main", "module", "types", "react-native", "source")]
+    for target in targets + list(export_targets(data.get("exports"))):
+        if isinstance(target, str):
+            found = probe(os.path.normpath(joined(root, target)), present)
+            if found:
+                doors.add(found)
+    return doors
+
+
+class TsConfigs:
+    """The ``paths`` aliases of the nearest tsconfig.json (or jsconfig.json) to a file, with
+    ``baseUrl`` and relative ``extends`` followed."""
+
+    def __init__(self):
+        self.cache = {}
+        self.nearest = {}
+
+    def aliases_for(self, path):
+        folder = os.path.dirname(path)
+        if folder not in self.nearest:
+            found, probe_folder = [], folder
+            while True:
+                config = next((joined(probe_folder, n) for n in ("tsconfig.json", "jsconfig.json")
+                               if os.path.isfile(joined(probe_folder, n))), None)
+                if config:
+                    found = self.load(config)
+                    break
+                if not probe_folder:
+                    break
+                probe_folder = os.path.dirname(probe_folder)
+            self.nearest[folder] = found
+        return self.nearest[folder]
+
+    def load(self, config, depth=0):
+        if config in self.cache:
+            return self.cache[config]
+        import jsonc  # beside this file
+        self.cache[config] = []
+        try:
+            data = jsonc.load(config)
+        except (OSError, ValueError):
+            return []
+        if not isinstance(data, dict):
+            return []
+        options = data.get("compilerOptions") or {}
+        folder = os.path.dirname(config)
+        inherited = []
+        extends = data.get("extends")
+        if isinstance(extends, str) and extends.startswith(".") and depth < 3:
+            parent = os.path.normpath(joined(folder, extends if extends.endswith(".json") else extends + ".json"))
+            inherited = self.load(parent, depth + 1)
+        base = os.path.normpath(joined(folder, options["baseUrl"])) if options.get("baseUrl") else folder
+        aliases = []
+        for key, targets in (options.get("paths") or {}).items():
+            if isinstance(targets, list):
+                aliases.append((key, [os.path.normpath(joined(base, t)) for t in targets if isinstance(t, str)]))
+        self.cache[config] = aliases or inherited
+        return self.cache[config]
+
+
+def node_resolve(specifier, path, present, tsconfigs, package_names):
+    """(file, workspace package folder) an import specifier reaches inside the tree: the file it
+    lands on, or the package it names when it names a package's front door; (None, None) for
+    anything outside the tree."""
+    if specifier.startswith("."):
+        target = os.path.normpath(joined(os.path.dirname(path), specifier))
+        return (None if target.startswith("..") else probe(target, present)), None
+    for key, targets in tsconfigs.aliases_for(path):
+        if key.endswith("*") and specifier.startswith(key[:-1]):
+            rest = specifier[len(key) - 1:]
+            for target in targets:
+                found = probe(os.path.normpath(target.replace("*", rest, 1)), present)
+                if found:
+                    return found, None
+        elif specifier == key:
+            for target in targets:
+                found = probe(target, present)
+                if found:
+                    return found, None
+    for name, folder in package_names.items():
+        if specifier == name:
+            return None, folder
+        if specifier.startswith(name + "/"):
+            sub = specifier[len(name) + 1:]
+            return probe(joined(folder, sub), present) or probe(joined(folder, "src", sub), present), folder
+    return None, None
+
+
+def walk_node(table):
+    packages = package_roots()
+    files = [p for p in tree_files(NODE_EXTENSIONS, lambda parts: parts[-1] in NODE_TEST_DIRECTORIES
+                                   or (len(parts) == 1 and parts[0] in ("dist", "build", "coverage", "out")))
+             if not p.endswith(".d.ts") and not any(m in p.rsplit("/", 1)[-1] for m in (".test.", ".spec.", ".stories."))]
+    roots = node_module_roots(table, packages, files)
+    modules = {}
+    for path in files:
+        root = node_root_of(path, roots, packages)
+        if root is None:
+            continue
+        if root not in modules:
+            modules[root] = Module(NODE_ROOT_NAME if root == "." else root, roots.get(root, "app"), root)
+        modules[root].files.append(path)
+    present = set(files)
+    for root, module in modules.items():
+        if root != ".":
+            module.front_doors = node_front_doors(root, packages.get(root, {}), present)
+    return modules, packages, present
+
+
+# ---- Python
+
+def python_packages():
+    """The project's packages as (name, path prefix parts): every `<dir>/__init__.py` under
+    `src/` (the src layout), else at the repository root (the flat layout)."""
+    found = []
+    for base in (["src"], []):
+        parent = "/".join(base) or "."
+        if not os.path.isdir(parent):
+            continue
+        for name in sorted(os.listdir(parent)):
+            if name in HEAVY_DIRECTORIES or name in PYTHON_TEST_DIRECTORIES:
+                continue
+            if os.path.isfile("/".join(base + [name, "__init__.py"])):
+                found.append((name, base + [name]))
+        if found:
+            return found
+    return found
+
+
+def python_location(parts, packages):
+    """(module, root parts) of a Python file, or None: under ONE project package its subpackage
+    (a file at the package root is the app, named after the package); side by side, the package."""
+    if any(p in PYTHON_TEST_DIRECTORIES for p in parts[:-1]):
+        return None
+    name = parts[-1]
+    if name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py":
+        return None
+    for package, prefix in packages:
+        if parts[:len(prefix)] != prefix or len(parts) <= len(prefix):
+            continue
+        rest = parts[len(prefix):]
+        if len(rest) == 1 or len(packages) != 1:
+            return package, prefix
+        return rest[0], prefix + [rest[0]]
+    return None
+
+
+def walk_python(table):
+    packages = python_packages()
+    project = packages[0][0] if len(packages) == 1 else None
+    files = tree_files((".py",), lambda parts: parts[-1].endswith(".egg-info") or (len(parts) == 1 and parts[0] in ("dist", "build")))
+    modules = {}
+    for path in files:
+        found = python_location(path.split("/"), packages)
+        if not found:
+            continue
+        name, root = found
+        if name not in modules:
+            default = "app" if name == project else ("shared" if squashed(name) in SHARED_NAMES else "module")
+            modules[name] = Module(name, declared_kind(table, name, "/".join(root)) or default, "/".join(root))
+        modules[name].files.append(path)
+    return modules, packages, project
+
+
+def python_target(parts, modules, project):
+    """(module, the import's parts below that module) for one project import, else (None, None).
+    The bare project package (``from shop import billing`` names ``shop`` too) is not the app;
+    a file at its root (``shop.settings``) is."""
+    if project is not None:
+        if len(parts) > 1 and parts[1] in modules and parts[1] != project:
+            return modules[parts[1]], parts[2:]
+        app = modules.get(project)
+        if app and len(parts) > 1 and os.path.isfile(f"{app.root}/{parts[1]}.py"):
+            return app, parts[1:]
+        return None, None
+    if parts[0] in modules:
+        return modules[parts[0]], parts[1:]
+    return None, None
+
+
+def python_inside(module, rests):
+    """The first import that reaches inside a Python module (a submodule or an underscore name), or None."""
+    for rest in rests:
+        if not rest:
+            continue
+        base = f"{module.root}/{rest[0]}"
+        if rest[0].startswith("_") or os.path.isfile(base + ".py") or os.path.isfile(base + "/__init__.py"):
+            return f"{module.name}.{'.'.join(rest)}"
+    return None
+
+
+# ---------------------------------------------------------------- the judgments
+
+def judge(importer, imported):
+    """The rule an import from one module into another breaks, as (slug, words), or None."""
+    if imported.kind == "app" and importer.kind != "app":
+        return ("app-is-the-composition-root",
+                f"{importer.name} imports {imported.name}, the app — nothing imports the app; it is where modules are connected")
+    if importer.kind == "shared" and imported.kind != "shared":
+        return ("shared-never-depends-on-features",
+                f"{importer.name} (shared) imports {imported.name} — a shared module never depends on a feature module or the app")
+    if imported.is_implementation and importer.kind != "app":
+        return ("implementation-never-imports-implementation",
+                f"{importer.name} imports {imported.name}, an implementation — depend on its interface, {imported.interface}; "
+                "only the app wires implementations in")
+    return None
+
+
+def shortest_cycle(start, group, edges):
+    """The shortest path from ``start`` back to itself inside one strongly connected group."""
+    previous = {start: None}
+    queue = collections.deque([start])
+    while queue:
+        node = queue.popleft()
+        for other in sorted(edges.get(node, ())):
+            if other == start:
+                path = [node]
+                while previous[path[-1]] is not None:
+                    path.append(previous[path[-1]])
+                return list(reversed(path)) + [start]
+            if other in group and other not in previous:
+                previous[other] = node
+                queue.append(other)
+    return [start, start]
+
+
+def cycles(edges):
+    """One dependency cycle per strongly connected group of modules, each as a list of names
+    that starts and ends with the same one (Tarjan's algorithm, without recursion)."""
+    index_of, low, on_stack, stack, groups = {}, {}, set(), [], []
+    counter = 0
+    for root in sorted(edges):
+        if root in index_of:
+            continue
+        work = [(root, iter(sorted(edges.get(root, ()))))]
+        index_of[root] = low[root] = counter
+        counter += 1
+        stack.append(root)
+        on_stack.add(root)
+        while work:
+            node, children = work[-1]
+            child = next(children, None)
+            if child is not None:
+                if child not in index_of:
+                    index_of[child] = low[child] = counter
+                    counter += 1
+                    stack.append(child)
+                    on_stack.add(child)
+                    work.append((child, iter(sorted(edges.get(child, ())))))
+                elif child in on_stack:
+                    low[node] = min(low[node], index_of[child])
+                continue
+            work.pop()
+            if work:
+                low[work[-1][0]] = min(low[work[-1][0]], low[node])
+            if low[node] == index_of[node]:
+                group = set()
+                while True:
+                    top = stack.pop()
+                    on_stack.discard(top)
+                    group.add(top)
+                    if top == node:
+                        break
+                if len(group) > 1:
+                    groups.append(group)
+    return sorted(shortest_cycle(min(group), group, edges) for group in groups)
+
+
 def failures_for(platform):
-    """The layering failures for one platform, as (path, words) pairs — the
-    same judgments main() prints, for check_rules.py to fold under its runner."""
+    """The module failures for one platform, as (path, words) pairs, with the layout walked and
+    whether any feature module was found — what main() prints and check_rules.py folds in."""
     layout = LAYOUT_OF_PLATFORM.get(platform)
     if layout is None:
         raise SystemExit(f"import_matrix: unknown platform '{platform}' "
                          f"(expected one of {', '.join(sorted(LAYOUT_OF_PLATFORM))})")
-    root_module = root_module_name(layout)
-    by_module = walk(layout, root_module)
-    modules = set(by_module)
-    package_names = {package for package, _ in root_module} if layout == "python" else set()
-    app_modules = package_names if layout == "python" and python_has_project_package(root_module) else ()
-    kinds = kinds_for(modules, app_modules)
-
-    texts = {}
-    packages = {}
-    for module, paths in by_module.items():
-        for path in paths:
-            with open(path, encoding="utf-8", errors="replace") as handle:
-                texts[path] = handle.read()
-            if layout == "gradle":
-                package, _ = kotlin_read(texts[path])
-                if package:
-                    packages.setdefault(module, []).append(package)
-
+    table = read_kinds_file()
     failures = []
-    for module in sorted(by_module):
-        for path in sorted(by_module[module]):
-            text = texts[path]
-            if layout == "swift-package":
-                raw = project_imports = imports_in(text)
-            elif layout == "gradle":
-                raw = project_imports = kotlin_read(text)[1]
-            elif layout == "python":
-                raw, project_imports = python_read(text, python_package_of(path.split("/"), root_module), package_names)
-            else:
-                raw = project_imports = typescript_imports(text)
-            imported = set(raw) | resolve(layout, module, path, project_imports, modules, packages, root_module)
-            for name in sorted(imported):
-                if name == module:
-                    continue
-                verdict = judge(module, name, kinds)
-                if verdict:
-                    rule, words = verdict
-                    failures.append((path, f"{words} [{rule}]"))
-    return failures, layout, bool(by_module)
+    edges = {}
+    first_edge = {}
+
+    def note(importer, imported, path):
+        if (importer.name, imported.name) not in first_edge:
+            first_edge[(importer.name, imported.name)] = path
+            edges.setdefault(importer.name, set()).add(imported.name)
+        verdict = judge(importer, imported)
+        if verdict:
+            failures.append((path, f"{verdict[1]} [{verdict[0]}]"))
+
+    if layout == "swift":
+        modules = walk_swift(table)
+        for module in sorted(modules.values(), key=lambda m: m.name):
+            for path in sorted(module.files):
+                for name in sorted(set(imports_in(read_text(path))) & set(modules) - {module.name}):
+                    note(module, modules[name], path)
+    elif layout == "gradle":
+        modules = walk_gradle(table)
+        texts = {path: read_text(path) for module in modules.values() for path in module.files}
+        by_name, by_package = gradle_index(modules, texts)
+        for module in sorted(modules.values(), key=lambda m: m.name):
+            for path in sorted(module.files):
+                reached = set()
+                for name in kotlin_read(texts[path])[1]:
+                    reached |= gradle_resolve(name, by_name, by_package)
+                for name in sorted(reached - {module.name}):
+                    note(module, modules[name], path)
+    elif layout == "node":
+        modules, packages, present = walk_node(table)
+        tsconfigs = TsConfigs()
+        package_names = {data["name"]: folder for folder, data in packages.items()
+                         if folder and isinstance(data.get("name"), str)}
+        owner = {path: module for module in modules.values() for path in module.files}
+        for module in sorted(modules.values(), key=lambda m: m.name):
+            for path in sorted(module.files):
+                for specifier in typescript_imports(read_text(path)):
+                    target, package_folder = node_resolve(specifier, path, present, tsconfigs, package_names)
+                    imported = owner.get(target) if target else modules.get(package_folder)
+                    if imported is None or imported is module:
+                        continue
+                    if target and imported.kind in FRONT_DOOR_KINDS and target not in imported.front_doors:
+                        doors = ", ".join(sorted(imported.front_doors)) or f"an index file in {imported.root}"
+                        failures.append((path, f"{module.name} imports {target} from inside {imported.name} — come in "
+                                               f"through its front door ({doors}) [front-door]"))
+                    note(module, imported, path)
+    else:
+        modules, packages, project = walk_python(table)
+        names = {package for package, _ in packages}
+        for module in sorted(modules.values(), key=lambda m: m.name):
+            for path in sorted(module.files):
+                parts = path.split("/")
+                package = next(([p] + parts[len(prefix):-1] for p, prefix in packages if parts[:len(prefix)] == prefix), [])
+                reached = {}
+                for imported_parts in python_read(read_text(path), package, names)[1]:
+                    target, rest = python_target(imported_parts, modules, project)
+                    if target is not None and target is not module:
+                        reached.setdefault(target.name, (target, []))[1].append(rest)
+                for name in sorted(reached):
+                    target, rests = reached[name]
+                    inside = python_inside(target, rests) if target.kind in FRONT_DOOR_KINDS else None
+                    if inside:
+                        failures.append((path, f"{module.name} imports {inside} from inside {target.name} — come in "
+                                               f"through its front door, the package {target.name} itself (its "
+                                               "__init__ and __all__); a submodule or an _underscore name is internal [front-door]"))
+                    note(module, target, path)
+    if layout not in BUILD_REFUSES_CYCLES:
+        for cycle in cycles(edges):
+            failures.append((first_edge[(cycle[0], cycle[1])],
+                             f"{' → '.join(cycle)} is a dependency cycle — break it with a lower shared module or an "
+                             "interface the app wires in [no-cycles]"))
+    judged = any(m.kind in FRONT_DOOR_KINDS for m in modules.values())
+    # A project not yet split into modules is advised, never refused (modules_advisory).
+    return (failures if judged else []), layout, judged
+
+
+def modules_advisory(platform):
+    """The no-modules advisory, as words, when the project holds no feature module; else None."""
+    _failures, layout, judged = failures_for(platform)
+    if judged:
+        return None
+    return (f"no modules found under the {layout} layout — every project is split into modules, each with a "
+            f"designed public interface (MOD-1; the reasons are in {RESEARCH} in the standards). Advice, never a refusal.")
 
 
 def main():
     args = sys.argv[1:]
     platform = os.environ.get("COAST_PLATFORM") or None
+    advisory = "--advisory" in args
+    args = [a for a in args if a != "--advisory"]
     if len(args) == 2 and args[0] == "--platform":
         platform = args[1]
     elif args:
-        print("usage: import_matrix.py [--platform <name>]")
+        print("usage: import_matrix.py [--platform <name>] [--advisory]")
         return 2
     if platform is None:
         raise SystemExit("import_matrix.py: the project's platform is not known — set COAST_PLATFORM "
-                         "(the shipped workflow does) or pass --platform <name>; expected one of "
-                         + ", ".join(sorted(LAYOUT_OF_PLATFORM)))
-    failures, layout, judged = failures_for(platform)
-    if failures:
-        for path, words in failures:
-            print(f"FAIL import-matrix {path}: {words}")
-        return 1
-    if not judged:
-        # Honest, never silent: nothing matched the platform's layout, so
-        # nothing was judged. Still a pass (a repo may predate the layout),
-        # but a misconfigured platform must be visible in the check's words.
-        print(f"PASS import-matrix (taxonomy §2) — no modules found under the {layout} layout; nothing was judged")
+                         "or pass --platform <name>; expected one of " + ", ".join(sorted(LAYOUT_OF_PLATFORM)))
+    if advisory:
+        words = modules_advisory(platform)
+        if words:
+            print(f"ADVISORY no-modules: {words}")
         return 0
-    print("PASS import-matrix (taxonomy §2)")
+    failures, layout, judged = failures_for(platform)
+    for path, words in failures:
+        print(f"FAIL import-matrix {path}: {words}")
+    if failures:
+        return 1
+    print("PASS import-matrix" + ("" if judged else f" — no modules found under the {layout} layout"))
     return 0
 
 

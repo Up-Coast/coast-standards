@@ -1,4 +1,4 @@
-<!-- coast-standards-release: 2.2.0 -->
+<!-- coast-standards-release: 3.0.0 -->
 # Project rules
 
 Your project's rules: edit, delete or add any; reviewers check every change against this file. Each rule ends with what checks it: `review` a reviewer, `scan:` the scanner refuses it, `ratchet:` a count that may only fall, `advisory:` reported only, `tool:`, `tsc`, `eslint` or `prettier` the pre-push hook, `process` the pipeline or a person. Write every rule so a reviewer can answer yes or no.
@@ -9,7 +9,7 @@ DRY comes before every other rule: each piece of knowledge lives in one place.
 
 - **DRY-1** Reuse an existing component, helper or combination before creating one, and state why none fit; a near-duplicate fails review. [check: review]
 - **DRY-2** Every colour, font, size, weight and spacing is a token in the one theme file (`theme.ts` or the tokens stylesheet); no second theme file, no styling value in a feature file. [check: scan:styling-literal, scan:second-theme-file]
-- **DRY-3** Strings live in one catalog per locale (`locales/<lang>/…`); reuse a key before adding a near-duplicate. [check: scan:one-catalog-per-locale]
+- **DRY-3** Each module owns its strings in its own catalog, one file per locale (`<module>/locales/<lang>.json`, or an i18next namespace `<module>/locales/<lang>/<namespace>.json`); only truly common words (Save, Cancel) live in the shared strings module; reuse a key before adding a near-duplicate. [check: scan:one-catalog-per-locale]
 - **DRY-4** Error messages live in the catalog; never build error text where it is thrown or shown. [check: scan:ui-string-literal]
 - **DRY-5** Shared behaviour (routing, gestures, animations, formatting, validation, error and after-save paths) lives in one place; one module decides where every screen, overlay and action goes next, Back, Close, Cancel and errors included, and a screen never names its own destinations or calls the navigation API itself. [check: tool:jscpd, review]
 - **DRY-6** Compute each derived value (total, score, status, rounding) in one place. [check: tool:jscpd, review]
@@ -18,7 +18,7 @@ DRY comes before every other rule: each piece of knowledge lives in one place.
 ## Strings and localization (L)
 
 - **L-1** From the first commit, every user-visible string is a catalog key: labels, errors, empty states, loading text, tooltips, accessibility labels, titles, notifications, units; the build fails on a bare string in view code. [check: scan:ui-string-literal]
-- **L-2** The `locales/<lang>/…` catalog is each locale's only string source (see DRY-3). [check: scan:one-catalog-per-locale]
+- **L-2** A module's own `locales/` catalog is its only string source; no second table (`messages.json`, `strings.json`, `translations.json`) beside it (see DRY-3). [check: scan:one-catalog-per-locale]
 - **L-3** Keys name the meaning, not the English (`vehicle.status.doNotDispatch`, not `do_not_dispatch_text`). [check: scan:english-key]
 - **L-4** Never join strings into sentences; use the i18n library's ICU MessageFormat named placeholders, with the template itself a catalog entry. [check: scan:ui-string-concat]
 - **L-5** Plurals use the i18n library's CLDR plural rules, never `if count == 1`. [check: scan:manual-plural]
@@ -89,11 +89,32 @@ DRY comes before every other rule: each piece of knowledge lives in one place.
 ## Architecture (A)
 
 - **A-1** Pages and components display, presentation logic prepares display state, only services hold business rules, repositories access data; no business rules in components or route handlers, and the UI never touches storage. [check: scan:layer-import, review]
-- **A-2** Dependencies go one way with no cycles; features depend on domain abstractions, never on each other or concrete data code. [check: scan:import-matrix]
+- **A-2** Modules depend on each other only through designed interfaces, in one direction and with no cycles, and the app wires them together; the Modules section (MOD) says how, and [the research](https://github.com/Up-Coast/coast-engineering-standards/blob/main/docs/research/modular-architecture.md) says why. [check: scan:import-matrix]
 - **A-3** One job per module or component; split rather than add a second. Size warnings are hints, not failures. [check: advisory:type-size, review]
 - **A-4** Add an interface only for a second implementation, a test fake or a module boundary. [check: review]
 - **A-5** Use the framework's standard routing, state and data fetching, never a home-made framework. [check: scan:native-pattern]
 - **A-6** Names use standard terms and never claim a role the code does not play (a page or route is navigable, a component is reusable presentation, a repository accesses data). [check: review]
+
+<!-- shared-section: shared/modules.md -->
+## Modules (MOD)
+
+Why, with every source and where practitioners disagree: [Research: modular architecture](https://github.com/Up-Coast/coast-engineering-standards/blob/main/docs/research/modular-architecture.md).
+
+- **MOD-1** Split every project into modules, each named for what it does. A project with no modules gets an advisory on every push, never a refusal. [check: advisory:no-modules, review]
+- **MOD-2** Each module has a public interface designed around what it does, as if it were published as a public API: never every function, never its internals. [check: review]
+- **MOD-3** Other modules use a module only through its interface (its front door), never a file or type inside it. [check: scan:import-matrix]
+- **MOD-4** A module's implementation depends only on other modules' interfaces, never on another module's implementation. [check: scan:import-matrix]
+- **MOD-5** No dependency cycles between modules, direct or indirect; break one with a lower shared module or an interface. [check: scan:import-matrix]
+- **MOD-6** The app is the composition root: it alone wires implementations to interfaces (dependency injection) and composes screens; a module never knows another module's screens, and nothing imports the app. [check: scan:import-matrix, review]
+- **MOD-7** Business modules call each other through interfaces and use events for reactions (MOD-13 names the mechanisms). [check: review]
+- **MOD-8** Shared lower modules (design system and theme, utilities, truly common strings, data and services behind their own interfaces) never depend on a feature module or the app. [check: scan:import-matrix]
+- **MOD-9** Code used by one feature stays in that feature; it moves to a shared module only when a second feature needs it. [check: review]
+- **MOD-10** Basics and theme modules hold no business logic; a reviewer judges this, no check can. [check: review]
+- **MOD-11** Split a module into an interface and an implementation where another module needs its interface; a module nothing else depends on needs no split, because each split costs build configuration. [check: review]
+<!-- end shared-section -->
+
+- **MOD-12** A module is a folder (for example `src/modules/<name>/`) whose `index.ts` is its interface and whose `server.ts` is its server-only entry (it imports `server-only`); every other file in the folder is internal. In a workspace, a module is a package whose `exports` are its interface. The route tree (Next.js `app/`) is the composition root: pages import modules' front doors and compose them. [check: scan:import-matrix, review]
+- **MOD-13** Modules call each other's interfaces with async functions. A reaction that must happen is an event row written to the jobs or outbox table in the same transaction as the change, run by an idempotent handler. A reaction inside the same request registers a listener on the module it depends on. Never use `after()` for work that must happen; `LISTEN`/`NOTIFY` only wakes a worker and never carries the event. [check: review]
 
 ## Coding (C)
 
@@ -135,4 +156,4 @@ DRY comes before every other rule: each piece of knowledge lives in one place.
 
 ## Sources
 
-DRY, L and DES are Coast Standards rules; the rest are original statements drawn from OWASP, WCAG 2.2, PCI DSS, TypeScript, React, ESLint and Prettier ([links](https://github.com/Up-Coast/coast-standards/blob/main/rules/README.md#sources)).
+DRY, L and DES are Coast Engineering Standards rules; the rest are original statements drawn from OWASP, WCAG 2.2, PCI DSS, TypeScript, React, ESLint and Prettier ([links](https://github.com/Up-Coast/coast-engineering-standards/blob/main/rules/README.md#sources)).

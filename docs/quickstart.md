@@ -23,7 +23,7 @@ The checks use your platform's own linter, formatter and test runner. Install th
 This command downloads the newest release to `~/.cache/coast-standards/<version>/` and sets `$v` to the version. No clone is needed.
 
 ```bash
-v=$(curl -fsSL https://api.github.com/repos/Up-Coast/coast-standards/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))') && mkdir -p ~/.cache/coast-standards && curl -fsSL "https://github.com/Up-Coast/coast-standards/archive/refs/tags/v$v.tar.gz" | tar xz -C ~/.cache/coast-standards && rm -rf ~/.cache/coast-standards/"$v" && mv ~/.cache/coast-standards/coast-standards-"$v" ~/.cache/coast-standards/"$v" && echo "Coast Standards $v is at ~/.cache/coast-standards/$v"
+v=$(curl -fsSL https://api.github.com/repos/Up-Coast/coast-engineering-standards/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))') && mkdir -p ~/.cache/coast-standards && curl -fsSL "https://github.com/Up-Coast/coast-engineering-standards/archive/refs/tags/v$v.tar.gz" | tar xz -C ~/.cache/coast-standards && rm -rf ~/.cache/coast-standards/"$v" && mv ~/.cache/coast-standards/coast-engineering-standards-"$v" ~/.cache/coast-standards/"$v" && echo "Coast Engineering Standards $v is at ~/.cache/coast-standards/$v"
 ```
 
 Run the next steps in the same shell, so `$v` is still set. To change the rules or checks themselves, clone the repository instead; see [CONTRIBUTING.md](../CONTRIBUTING.md).
@@ -68,7 +68,7 @@ What it adds:
 
 ```bash
 git add -A
-git commit -m "Adopt Coast Standards"
+git commit -m "Adopt Coast Engineering Standards"
 git push
 ```
 

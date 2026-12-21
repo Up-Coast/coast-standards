@@ -1,4 +1,4 @@
-<!-- coast-standards-release: 1.12.1 -->
+<!-- coast-standards-release: 3.0.0 -->
 # Project rules
 
 Your project's rules: edit, delete or add any; reviewers check every change against this file. Each rule ends with what checks it: `review` a reviewer, `scan:` the scanner refuses it, `ratchet:` a count that may only fall, `advisory:` reported only, `tool:`, `ruff` or `mypy` the pre-push hook, `process` the pipeline or a person. Write every rule so a reviewer can answer yes or no.
@@ -7,14 +7,35 @@ For Python backends and services (web APIs, data pipelines, workers, scripts); a
 
 ## Structure and modules (ARCH)
 
-- **ARCH-1** Organize code as feature or domain packages with clear public interfaces, not a flat pile of scripts. [check: review]
-- **ARCH-2** Dependencies go one way with no cycles (a cycle fails the build); features depend on domain abstractions, never on each other or concrete data code. Modules are the project package's subpackages (`src/<pkg>/<module>/` or `<pkg>/<module>/`; the root is the entry point wiring in data access), else the top-level packages; `domain` and `data` are the shared layers, and the state directory's `module-kinds.json` names other modules' kinds. [check: scan:import-matrix]
+- **ARCH-1** Organize code as feature packages with designed public interfaces (the Modules section, MOD), not a flat pile of scripts. [check: review]
+- **ARCH-2** Modules depend on each other only through designed interfaces, in one direction and with no cycles; the entry point wires them together ([why](https://github.com/Up-Coast/coast-engineering-standards/blob/main/docs/research/modular-architecture.md)). Modules are the project package's subpackages (`src/<pkg>/<module>/` or `<pkg>/<module>/`; the package root is the entry point), else the top-level packages; the state directory's `module-kinds.json` names a module's kind when the conventions do not. Python itself does not refuse a cycle; the module check does. [check: scan:import-matrix]
 - **ARCH-3** Handlers (FastAPI, Flask, Django views) only parse and validate, then call business logic a worker, test or script could call. [check: review]
 - **ARCH-4** Only the data-access layer touches the database; no raw queries or ORM sessions elsewhere. [check: scan:layer-import, review]
 - **ARCH-5** One job per module or function; create a shared helper at its second real caller, not its first. A module-boundary seam is always justified. [check: advisory:type-size, review]
 - **ARCH-6** Compute each derived value (score, total, status, threshold, rounding) in one place; never reimplement it in a second module. [check: tool:jscpd, review]
 - **ARCH-7** Load and validate configuration from the environment or a config object at startup; no per-deployment module constants, no `os.environ` reads deep in feature code. [check: scan:env-literal, review]
 - **ARCH-8** Never hardcode outside facts (branch, path, URL, port, tier, external names or limits); get them from their owner or their one configured place, through one shared function. [check: scan:env-literal]
+
+<!-- shared-section: shared/modules.md -->
+## Modules (MOD)
+
+Why, with every source and where practitioners disagree: [Research: modular architecture](https://github.com/Up-Coast/coast-engineering-standards/blob/main/docs/research/modular-architecture.md).
+
+- **MOD-1** Split every project into modules, each named for what it does. A project with no modules gets an advisory on every push, never a refusal. [check: advisory:no-modules, review]
+- **MOD-2** Each module has a public interface designed around what it does, as if it were published as a public API: never every function, never its internals. [check: review]
+- **MOD-3** Other modules use a module only through its interface (its front door), never a file or type inside it. [check: scan:import-matrix]
+- **MOD-4** A module's implementation depends only on other modules' interfaces, never on another module's implementation. [check: scan:import-matrix]
+- **MOD-5** No dependency cycles between modules, direct or indirect; break one with a lower shared module or an interface. [check: scan:import-matrix]
+- **MOD-6** The app is the composition root: it alone wires implementations to interfaces (dependency injection) and composes screens; a module never knows another module's screens, and nothing imports the app. [check: scan:import-matrix, review]
+- **MOD-7** Business modules call each other through interfaces and use events for reactions (MOD-13 names the mechanisms). [check: review]
+- **MOD-8** Shared lower modules (design system and theme, utilities, truly common strings, data and services behind their own interfaces) never depend on a feature module or the app. [check: scan:import-matrix]
+- **MOD-9** Code used by one feature stays in that feature; it moves to a shared module only when a second feature needs it. [check: review]
+- **MOD-10** Basics and theme modules hold no business logic; a reviewer judges this, no check can. [check: review]
+- **MOD-11** Split a module into an interface and an implementation where another module needs its interface; a module nothing else depends on needs no split, because each split costs build configuration. [check: review]
+<!-- end shared-section -->
+
+- **MOD-12** A module is a package: its `__init__.py` and `__all__` are its interface, and a name or submodule with a leading underscore is internal. Other modules import the package, never a submodule inside it. [check: scan:import-matrix, review]
+- **MOD-13** Modules call each other's interfaces. A reaction that must happen is written to an outbox or job queue in the same transaction as the change and run by an idempotent handler. [check: review]
 
 ## Security (SEC)
 
@@ -53,7 +74,7 @@ For Python backends and services (web APIs, data pipelines, workers, scripts); a
 - **OBS-1** Catch exceptions only where you can handle them; a bare `except:` or a failure-hiding `except Exception: pass` fails review. [check: review]
 - **OBS-2** Logs are structured and levelled, and never hold secrets, credentials, tokens or personal data. [check: ratchet:pii-in-log, review]
 - **OBS-3** Every background job, worker and scheduled task reports success and failure where a person will see it; a silent death is a defect. [check: review]
-- **OBS-4** Keep user-facing messages (API error text, emails, notifications) in one place, never as literals in handlers. [check: scan:ui-string-literal]
+- **OBS-4** Keep user-facing messages (API error text, emails, notifications) in one place per module, never as literals in handlers. [check: scan:ui-string-literal]
 
 ## Concurrency and async (ASYNC)
 
@@ -82,4 +103,4 @@ For Python backends and services (web APIs, data pipelines, workers, scripts); a
 
 ## Sources
 
-The rules are original statements drawn from OWASP, the Python documentation, PEP 8, PEP 257, PEP 484, PyPA packaging guidance and the Twelve-Factor App ([links](https://github.com/Up-Coast/coast-standards/blob/main/rules/README.md#sources)).
+The rules are original statements drawn from OWASP, the Python documentation, PEP 8, PEP 257, PEP 484, PyPA packaging guidance and the Twelve-Factor App ([links](https://github.com/Up-Coast/coast-engineering-standards/blob/main/rules/README.md#sources)).
