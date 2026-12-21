@@ -98,6 +98,10 @@ To have an AI agent do the install, give it the skill in [`skills/adopt-coast-st
 
 Every task starts with two documents. The [priority rules](rules/00-priority-rules.md) set the order of decisions. The project's `docs/domain-rules.md` gives the rules for its platform. The installer puts both in the project and lists the other numbered guides by task in `CLAUDE.md`. Read all the guides that apply. An agent can use these files offline in a fresh checkout.
 
+### Project documentation
+
+The installer generates a local [module and function reference](docs/project-documentation.md) in Markdown and JSON. Run `python3 .coast-eng-standards/checks/project_docs.py --write` after editing sources. A successful full verification also refreshes the files. Review them before sharing. Use the module guide and the working product to write user instructions.
+
 ### What the installer adds
 
 | Where | What |

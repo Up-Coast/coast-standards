@@ -33,7 +33,8 @@ Read this when a task adds or moves code, modules or names. Platform behavior ap
 
 - **No abbreviations or shortcuts in names.** Use standard terms that match the code's role. [check: review]
 - **No inline comments** unless explaining something non-obvious. [check: ratchet:inline-comment]
-- **Doc comments required** on every public type and function, with structured parameter docs. [check: scan:doc-comments]
+- **Document every public type and operation.** Use a native documentation comment. Describe inputs, constraints, results, failures, permissions and side effects as applicable. The scanner checks for a comment on recognized public declarations. A reviewer checks accuracy. [check: scan:doc-comments, review]
+- **Document named internal functions and methods too.** A concise statement of purpose or an important invariant is enough for a small helper. Keep one overview per module in `MODULE.md` or its existing README. Include public operations, consumers, effects and verification. See [Document a project](../docs/project-documentation.md). [check: review]
 - **Zero new compiler warnings + clean linter run** on every change: SwiftLint, ktlint/Android lint, ESLint/Prettier with strict TypeScript, ruff/mypy. [check: tool:warnings-as-errors]
 
 ## DRY mechanics (the how of priority rule 1)

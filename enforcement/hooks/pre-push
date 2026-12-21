@@ -1566,4 +1566,9 @@ if [ "$any_failed" = 1 ]; then
   printf 'gate: the battery is red — the gate-time lines above name the seats that failed\n'
   exit 1
 fi
+# Index the verified checkout once on a wider run. Normal pushes and editor checks stay fast.
+if [ "$mode" = full ] && [ "$seats" = all ] && [ -f "$checks/project_docs.py" ]; then
+  python3 "$checks/project_docs.py" --platform "$platform" --write ||
+    printf 'gate: WARNING — project reference was not refreshed. Run project_docs.py --write to diagnose.\n' >&2
+fi
 printf 'gate: every check green\n'

@@ -1327,6 +1327,15 @@ def main(argv=None):
         adoption.codex = args.codex
         adoption.migrated = migrated
         secrets = adoption.run()
+        if not args.dry_run and not secrets:
+            # Keep generated internal reference files in Git metadata, never in the staged installation.
+            command = [sys.executable, os.path.join(CHECKS_DIR, "project_docs.py"),
+                       "--platform", platform, "--write"]
+            reference = subprocess.run(command, cwd=project, capture_output=True, text=True)
+            if reference.returncode:
+                adoption.say("warning", "project reference", reference.stderr.strip() or "could not generate")
+            else:
+                adoption.say("note", "project reference", reference.stdout.strip())
         if args.ci:
             adoption.lines += install_ci(project, platform, args.dry_run)
 

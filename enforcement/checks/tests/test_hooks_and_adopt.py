@@ -291,6 +291,10 @@ class AdoptTests(unittest.TestCase):
         claude_md = self.project.read("CLAUDE.md")
         self.assertIn("Rules enforced by a check", claude_md)
         self.assertIn("coast-standards: end", claude_md)
+        self.assertIn("project_docs.py", claude_md)
+        reference = self.project.read(".git/coast-eng-standards-gate/reference.json")
+        self.assertIn("Sources/App/One.swift", reference)
+        self.assertNotIn("reference.json", self.project.read(".coast-eng-standards/installed.json"))
 
         code, second = self.project.adopt()
         self.assertEqual(code, 0, second)

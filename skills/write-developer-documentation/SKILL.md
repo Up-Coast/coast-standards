@@ -9,6 +9,10 @@ Developer documentation tells a developer what something is, how to install it, 
 
 The same pages are often read by AI coding agents. Write so that both can act on every sentence.
 
+## Build from the current source
+
+Run `project_docs.py --write` from the installed checks directory for a fresh local reference. Compare the module overview, documented inputs, errors, permissions and effects with the implemented public operations and their consumer tests. Run each published example. Correct the source descriptions first, then regenerate. Keep private declarations and confidential data out of public pages.
+
 ## The standard, in one list
 
 1. Lead with what the reader does.

@@ -369,6 +369,10 @@ To stay on one release, set `"auto_update": false` in `.coast-eng-standards/conf
 | `COAST_STANDARDS_VERSION_URL` | The address of `main`'s `CHECKS-VERSION`, read to find the newest version. |
 | `JSCPD_BIN` | The `jscpd` program to use. |
 
+## Project reference
+
+[Document a project](project-documentation.md) covers `project_docs.py`, local storage and the optional documentation coverage check. The reference uses the installation’s platform and module declarations. Nothing is published automatically.
+
 ## The finish-time check
 
 When Claude Code ends its turn, the `own-checks-at-stop` session hook checks the files that agent changed in this session. It runs the formatter, the linter, the type checker and the changed files' own tests. While any of them fails, the agent cannot end its turn, and it is shown the failures.

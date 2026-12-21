@@ -10,6 +10,7 @@ Coast Engineering Standards is a set of engineering rules, and a tool that insta
 - [How it works](how-it-works.md): what runs, and when.
 - [Where the checks run](where-the-checks-run.md): which machine runs each check, what it costs, and the nightly deploy.
 - [What gets checked](what-gets-checked.md): the mistakes it catches.
+- [Document a project](project-documentation.md) using local module and function references.
 - [Protect module APIs](module-contracts.md) with trusted consumer evidence and a separate verifier.
 - [Options](options.md): every setting, installer flag and file you can change.
 - [When a check stops you](when-a-check-stops-you.md): what to do after a refusal.

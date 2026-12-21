@@ -90,6 +90,7 @@ nav:
       - How it works: docs/how-it-works.md
       - Where the checks run: docs/where-the-checks-run.md
       - What gets checked: docs/what-gets-checked.md
+      - Document a project: docs/project-documentation.md
       - Protect module APIs: docs/module-contracts.md
       - Options: docs/options.md
       - When a check stops you: docs/when-a-check-stops-you.md
