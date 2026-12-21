@@ -150,6 +150,7 @@ def sanitize(source, char_literals=False):
             triple = quote_at + 2 < n and chars[quote_at + 1] == '"' and chars[quote_at + 2] == '"'
             out.append('"')
             i = quote_at + (3 if triple else 1)
+            content_start = i
             interpolation = 0
             while i < n:
                 s = chars[i]
@@ -176,9 +177,9 @@ def sanitize(source, char_literals=False):
                     elif pound_run(i + 1) >= pounds:
                         i += 1 + pounds
                         break
-                if s == "\n":
-                    out.append("\n")
                 i += 1
+            # Count physical lines even when an escape or interpolation skipped the newline.
+            out.append("\n" * chars.count("\n", content_start, i))
             out.append('"')
             continue
         out.append(c)

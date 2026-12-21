@@ -111,6 +111,23 @@ def swift_entries(source):
 class SwiftShapeTests(unittest.TestCase):
     """One fixture per declaration shape the check once missed (the compiler's parser reads all four)."""
 
+    def test_swift_multiline_escapes_preserve_the_next_declaration_line(self):
+        for pounds in ("", "#"):
+            with self.subTest(pounds=pounds):
+                escape = "\\" + pounds
+                source = (
+                    'func first() {\n'
+                    f'    let text = {pounds}"""\n'
+                    f'    continued {escape}\n'
+                    f'    text {escape}(max(\n'
+                    '        1, 2))\n'
+                    f'    """{pounds}\n'
+                    '}\n'
+                    'public func after() {}\n'
+                )
+                self.assertEqual([(item.name, item.line) for item in dc.swift_declarations(source)],
+                                 [("first", 1), ("after", 8)])
+
     def test_a_multi_name_binding_is_one_declaration_per_name(self):
         found = swift_entries("public struct S {\n    public var x, y: Int\n}\n")
         self.assertEqual([e[0] for e in found], ["S", "S.x", "S.y"])
