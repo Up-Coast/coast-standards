@@ -1,4 +1,4 @@
-<!-- coast-standards-release: 3.0.0 -->
+<!-- coast-standards-release: 3.4.0 -->
 # Project rules
 
 Your project's rules: edit, delete or add any; reviewers check every change against this file. Each rule ends with what checks it: `review` a reviewer, `scan:` the scanner refuses it, `ratchet:` a count that may only fall, `advisory:` reported only, `tool:`, `ruff` or `mypy` the pre-push hook, `process` the pipeline or a person. Write every rule so a reviewer can answer yes or no.
@@ -92,12 +92,12 @@ Why, with every source and where practitioners disagree: [Research: modular arch
 
 ## Testing (TEST)
 
-- **TEST-1** Every required behaviour has a test that fails when it breaks; a test that always passes is a defect, not coverage. [check: scan:test-criterion-tag]
+- **TEST-1** Name the acceptance criterion in the test or its adjacent comment. [check: scan:test-criterion-tag]
 - **TEST-2** Tests are deterministic and independent of run order, the clock, the network and local databases; fake outside services at an interface the code owns. [check: scan:hermetic-test]
-- **TEST-3** Every bug fix adds a test that reproduces the bug and fails before the fix. [check: review]
+- **TEST-3** Cover every required behaviour with a test that fails when it breaks. Reproduce each bug before fixing it. Reuse or extend existing tests that prove the outcome. [check: review]
 - **TEST-4** Test transformation and scoring logic against known inputs and outputs, including missing fields, malformed rows and out-of-range values. [check: review]
-- **TEST-6** Test each result a model, network service or file can return (answer, refusal, timeout, empty, wrong shape), checking what the person sees, in the product's words, and can do next; an always-answering fake is not enough. [check: review]
-- **TEST-7** A flow is done only when its builder has used it in the built product through its screens, buttons and links (window, title, settings, navigation, relaunch), saving screen captures and reading stored data back after each action; a screenshot of the new pane alone does not count. [check: process, review]
+- **TEST-6** Cover distinct responses from models, network services and files. Test each recovery decision where it occurs and verify the observable outcome. [check: review]
+- **TEST-7** Exercise the affected API, command or flow through the built product. Verify results, persistent effects and recovery where applicable. Record the evidence. [check: process, review]
 
 ---
 

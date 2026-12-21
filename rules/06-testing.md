@@ -1,28 +1,30 @@
 # Testing
 
-Read this when a task writes, changes or runs tests. The floor always applies; other types scale with risk. Never switch off a safety check.
+*Last updated: 2026-12-21*
+
+Read this when a task writes, changes or runs tests. Use the platform’s TEST rules. Keep all safety checks in force.
 
 ## The floor (always required)
 
-- **TDD:** failing test first, then code. Run relevant tests before and after each session; full suite green before any commit to shared files. [check: process]
-- **Unit tests: every function has one.** [check: review]
-- **Every acceptance criterion has ≥1 automated test, and each test states which criterion it verifies.** [check: scan:test-criterion-tag]
+- **TDD.** Identify the observable behaviour and the failure it would expose. Run the relevant tests. For a changed behaviour, reproduce the failure before the fix. For a refactor, characterize behaviour first. [check: process]
+- **Cover distinct behaviours.** Start at the smallest public boundary that can prove the outcome. One test may cover several helpers or acceptance criteria. Test a helper directly when it has an independent contract or a failure the boundary test cannot isolate. [check: review]
+- **Trace acceptance criteria to evidence.** Reuse existing tests. State each criterion in the test or its adjacent comment. The scanner checks for a reference. Use a criterion reference such as `AC-1` or the word `criterion` beside the test declaration. [check: scan:test-criterion-tag]
 - **Never weaken a test to make it pass. Never mark a failing task complete. Never start the next task with the app broken.** [check: scan:test-weakened]
-- **Merge-gating tests are hermetic**: no live services. Live-service tests sit behind an opt-in flag and never block a merge. [check: scan:hermetic-test]
+- **Merge-gating tests are hermetic.** Isolate external services. Run live-service tests separately with explicit opt-in. [check: scan:hermetic-test]
 
 ## What counts as coverage
 
-A test fails when its behaviour breaks. Reject tautologies (self or copied-constant checks), "no error" as sole assertion, testing a mock, assertions any code passes, cosmetic variants of a tested path. A non-author reviews tests for meaning, never editing them. [check: review]
+A reviewer other than the author checks that each acceptance criterion has evidence and asks what would break if the implementation were wrong. For example, submit a form twice and verify one durable write. Counting occurrences of a function name cannot prove that outcome. Use a structural check for an actual structural rule, such as a forbidden import. Reject tautologies, assertions only about a mock and duplicate cases that catch the same defect. Use tables for cases that share setup and assertions. [check: review]
 
 ## Test-first for existing code
 
-Before a change, write missing tests for existing code it touches **or affects** downstream. [check: process]
+Trace the affected callers. Fill gaps in changed behaviour, downstream contracts and high-risk failure paths. Keep a regression test for each distinct defect. Before consolidating existing tests, show where each original assertion and failure mode remains covered. [check: process]
 
-## Required test types per feature (risk/cost dials)
+## Choose cases by risk
 
-- **Negative tests:** what should fail still fails; keep a visible list. [check: review]
-- **Data-variation tests, exhaustive** on user text: ALL CAPS, leading, trailing and multiple spaces, punctuation, empty, very long. [check: review]
-- **Domain-invariant tests** generated from the project's rules doc. [check: review]
+- **Negative tests.** Cover denials, invalid data and meaningful boundaries. Include a success control so that refusing everything cannot pass. [check: review]
+- **Data variation.** Choose inputs that exercise different rules. For a normalized name, test meaningful whitespace and case boundaries together. Avoid repeating those cases in every screen that displays the name. [check: review]
+- **Domain invariants.** Test each business invariant where it is enforced. Add integration coverage when the risk crosses a boundary. [check: review]
 - **Localization robustness:** long strings, pseudo-localization, right-to-left when in scope, locale-correct dates and numbers. [check: review]
 - **Accessibility tests:** labels, large text without clipping, contrast, touch target size. [check: review]
 - **Interaction tests**, including leaving mid-action and returning to check what was saved. [check: review]
@@ -32,15 +34,15 @@ Before a change, write missing tests for existing code it touches **or affects**
 
 ## Verification discipline
 
-Verify live on the real data path, never in demo or fixture mode. A task is done only when its tracking record gives a verdict. Design screenshot comparison scales with risk; a full product walk is always required. [check: process]
+Walk the affected journey in the built product with controlled data. Verify the real data path, permissions and durable effects where applicable. Record the verdict. Widen the walkthrough for changes affecting shared navigation, authentication or other journeys. Reserve a complete product walkthrough for release or a change that genuinely spans the product. [check: process]
 
-## Every failure path gets a test
+## Failure paths
 
-Anything calling a model, network service or file has one test per outcome: answer, refusal, timeout, empty, wrong shape. Each asserts what the person sees, in product words, and what they can do next. [check: review]
+Test distinct responses and recovery decisions at the boundary that handles them. If three transport errors produce one retry decision, exercise the mappings together and prove the visible retry once. If an error changes permissions, persistence or compensation, cover it separately. [check: review]
 
 ## Done means used
 
-Close a screen or flow task only after its builder uses it through the built product's UI, never code or a debug route, saving captures and reading stored data after each action. Include window, title, settings, navigation, discard and relaunch. [check: process, review]
+For a screen or flow, use the actual entry point and controls. Verify the affected states, persistence and recovery. Save evidence of any visible change. Test relaunch when the state must survive it. [check: process, review]
 
 ## The build result is the truth — never an agent's word for it
 
@@ -66,13 +68,12 @@ When main fails, nobody starts new work until it passes, whoever broke it. [chec
 
 ## Cadence — verify everything, waste nothing
 
-- Streams run their own test target while working and the **full suite once** before their final commit; a serial merge step re-runs it after each merge.
-- **Parallel work streams that build the same kind of thing do not run at once.** One lands first, or the shared pieces go in one small serial commit both cut from, named in each brief. Run the duplicate-code check on the merged tree before main. Any fan-out plan has a "shared pieces first" step. [check: process]
-- **No more than two background agents run at once.** Check free memory before starting a second; below about 40% free, run one at a time. A type check and a full test run each use gigabytes, so the cap protects the machine every session shares. [check: process]
-- **A background builder tests only what it changed.** It runs the tests of the files it touched, by path, and never the full suite or a whole-project type check. The coordinator runs one type check and one full suite on the merged work. [check: session:full-run-once, process]
-- **One review pass per task, at the end**: not per file or commit. [check: process]
-- Run the full suite once per batch, never on unchanged code.
-- **After a failure, re-run only what failed.** Re-run the failures plus tests for code changed since. A push or merge gate records results per commit and runs fast checks, last failures and tests touched since the last pass; it never skips a last failure. The full suite runs once per integration, never per feature or push. [check: session:full-run-once, process]
+- **During development**, run focused tests. Review the changed behaviour once per task. For a shared-file edit, include evidence from affected callers. Let the configured gate decide the wider run. [check: process]
+- **Parallel work.** Resolve overlapping ownership before parallel changes. Use separate worktrees and check memory before starting a second builder. Run at most two builders at once. [check: process]
+- **One coordinator owns integration.** A background builder tests the changed behaviour. The coordinator uses the configured gate on the integrated revision. Avoid a manual whole-suite or whole-project type run before every commit, branch or merge. [check: session:full-run-once, process]
+- **At the default branch**, follow `full_checks.where`. With `push`, the hook selects build and test scope. With `after-merge`, it defers the build and wider tests. A separate runner must check the merged revision or the scheduled deployment must run the checks before publication. A configuration value alone starts no runner. [check: process]
+- **After a failure**, rerun every failure plus tests affected by subsequent changes. Use the full check when the last failure cannot be isolated or coverage is uncertain. Record the revision, scope, result and timings. Never report a focused pass as a complete suite. [check: session:full-run-once, process]
+
 - **Parallel sessions do not share one mutable test database without coordination.** Give each stream its own data or schema, or sequence full runs and record unmerged migrations on the shared one. [check: process]
 
 ## Never re-run a proven paid pipeline as routine verification
@@ -93,7 +94,7 @@ Prove it by **recent file activity on disk**, never process count or launch conf
 
 ## Fixtures the size of the real thing, and pressure past it
 
-Test data matches real size, shape and mess: overflowing lists, truncating names, industry wording. Also go beyond: far more items, values past limits, empty and huge inputs, slow and missing responses. Every data surface is tested at and beyond real size. Fix mocks, not data, when real data breaks something. [check: review]
+Use representative data in routine tests. Exercise real limits, overflow and slow responses where the risk occurs. Share expensive datasets across tests of the same contract. Run large load scenarios separately from fast examples and record which release checks cover them. Reproduce real data failures by improving the fixtures. [check: review]
 
 ## A stand-in must fail the way production fails
 
