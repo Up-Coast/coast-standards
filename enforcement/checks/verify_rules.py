@@ -243,6 +243,7 @@ class Ref:
     linter: str = ""  # the linter kind for kind == "linter"
     severity: str = ""  # for kind == "scan": block | ratchet | advisory
     off: bool = False  # the project's config switched this check off (E5.4)
+    partial: bool = False  # some signatures in the group are off or advisory
 
 
 def parse_ref(raw, linter_kinds):
@@ -546,10 +547,22 @@ class Battery:
 TOOL_SEATS = {"warnings-as-errors": "build"}   # a tool whose pre-push seat has another name
 
 
+def apply_scan_config(ref, config, battery, platforms):
+    """Count the same enabled signatures as the scanner, including members of a named group."""
+    signatures = [entry for platform in platforms for entry in (battery.signatures or {}).get(platform, [])
+                  if entry["id"] == ref.name or entry.get("group") == ref.name]
+    if not signatures:
+        return
+    active = _config.apply_to_signatures(config, signatures)
+    ref.off = not active
+    blocking = sum(entry["severity"] != "advisory" for entry in active)
+    if not blocking:
+        ref.severity = "advisory"
+    ref.partial = 0 < blocking < len(signatures)
+
+
 def ref_is_off(ref, config):
-    """Whether the project's config switches this reference off (E5.4)."""
-    if ref.kind == "scan":
-        return ref.name in config["rules"]["off"]
+    """Whether the project's config switches a linter, tool or session hook off."""
     if ref.kind == "linter":
         return _config.is_off(config, "linters", ref.linter)
     if ref.kind == "tool":
@@ -569,7 +582,7 @@ def categorize(rule):
     switched_off = any(ref.off for ref in rule.refs)
     advisory = any(ref.kind == "scan" and ref.severity == "advisory" for ref in live)
     machine = any(ref.kind in MACHINE_KINDS and not (ref.kind == "scan" and ref.severity == "advisory") for ref in live)
-    soft = advisory or bool(kinds & {"review", "process"})
+    soft = advisory or any(ref.partial for ref in live) or bool(kinds & {"review", "process"})
     if machine and not soft and not switched_off:
         return "machine"
     if machine:
@@ -601,7 +614,13 @@ def verify_document(path, text, platforms, battery, config=None):
                 rule.gaps.append("'context' cannot share a tag with a check")
             for ref in rule.refs:
                 rule.gaps.extend(battery.resolve(ref, platforms))
-                ref.off = ref_is_off(ref, config)
+                if ref.kind == "scan":
+                    try:
+                        apply_scan_config(ref, config, battery, platforms)
+                    except _config.ConfigError as error:
+                        rule.gaps.append(str(error))
+                else:
+                    ref.off = ref_is_off(ref, config)
         rule.category = categorize(rule)
     return rules
 
@@ -702,7 +721,9 @@ def ratchet_verdict(report, baseline, today):
         return False, f"the gap count rose from {count} to {gaps} — a rule lost its check, or a new rule has none"
     if gaps < count:
         return False, f"the gap count fell from {count} to {gaps} — lower the baseline to {gaps} in the same commit"
-    if today > deadline_date and gaps > 0:
+    if not gaps:
+        return True, "0 gaps, all check references resolved"
+    if today > deadline_date:
         return False, f"the baseline deadline {deadline} has passed with {gaps} gaps still open — the check is now blocking"
     days_left = (deadline_date - today).days
     return True, f"{gaps} gaps, equal to the baseline; {days_left} days until the deadline {deadline}"
@@ -750,9 +771,9 @@ def main(argv=None):
         ok, sentence = ratchet_verdict(report, baseline, today)
         verdict = f"{'OK' if ok else 'FAIL'} {CHECK_NAME} baseline: {sentence}"
     elif gaps:
-        ok, verdict = False, f"FAIL {CHECK_NAME}: {gaps} gaps — every rule names its check and every check runs, or this fails"
+        ok, verdict = False, f"FAIL {CHECK_NAME}: {gaps} gaps — unresolved check references or missing rule tags"
     else:
-        ok, verdict = True, f"OK {CHECK_NAME}: every rule names its check and every check runs"
+        ok, verdict = True, f"OK {CHECK_NAME}: all check references resolved"
     report["verdict"] = verdict
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))

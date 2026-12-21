@@ -1,5 +1,7 @@
 # The rules
 
+*Last updated: 2026-12-21*
+
 An agent holds two files on every task and reads the others only when its task touches their area.
 
 1. **[00-priority-rules.md](00-priority-rules.md)**: the non-negotiables, in priority order. Always loaded.
@@ -41,17 +43,23 @@ For example, `04-localization.md` holds the locale defaults; the twelve checked 
 
 ## The checkable layer: pick one
 
-Copy one of these into your project when you adopt. "Enforced by a check" counts the rules a machine enforces today; a reviewer holds the rest. That number may only go up.
+Choose the platform document when you adopt. The number of rules fully enforced by a check may only go up. To get current counts for every platform, run the verifier from the standards repository root.
 
-| Platform | Document | Rules | Enforced by a check |
-|---|---|---|---|
-| iOS | [platform/domain-rules-ios.md](platform/domain-rules-ios.md) | 76 | 24 |
-| macOS | [platform/domain-rules-macos.md](platform/domain-rules-macos.md) | 83 | 25 |
-| Android | [platform/domain-rules-android.md](platform/domain-rules-android.md) | 77 | 25 |
-| React Native | [platform/domain-rules-react-native.md](platform/domain-rules-react-native.md) | 77 | 26 |
-| Web (TypeScript) | [platform/domain-rules-web.md](platform/domain-rules-web.md) | 79 | 24 |
-| Python (backend) | [platform/domain-rules-python.md](platform/domain-rules-python.md) | 49 | 15 |
-| AI features — **on top of the above** | [platform/ai-features.md](platform/ai-features.md) | 41 | 0 |
+```bash
+python3 enforcement/checks/verify_rules.py --summary
+```
+
+The verifier checks the references in each rule. A zero gap count means those references resolve. Use the test results and project check logs to confirm what ran. See [How it works](../docs/how-it-works.md) for the categories.
+
+| Platform | Document |
+|---|---|
+| iOS | [platform/domain-rules-ios.md](platform/domain-rules-ios.md) |
+| macOS | [platform/domain-rules-macos.md](platform/domain-rules-macos.md) |
+| Android | [platform/domain-rules-android.md](platform/domain-rules-android.md) |
+| React Native | [platform/domain-rules-react-native.md](platform/domain-rules-react-native.md) |
+| Web (TypeScript) | [platform/domain-rules-web.md](platform/domain-rules-web.md) |
+| Python (backend) | [platform/domain-rules-python.md](platform/domain-rules-python.md) |
+| AI features — **on top of the above** | [platform/ai-features.md](platform/ai-features.md) |
 
 [platform/ai-features.md](platform/ai-features.md) is not a platform on its own. Add it if your product calls an AI model. It covers disclosure, consent and data flow, prompt injection, output handling, agent permissions, cost, evaluation, logging, retrieval and supply chain.
 

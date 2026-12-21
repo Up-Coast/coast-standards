@@ -1,6 +1,6 @@
 # FAQ
 
-*Last updated: 2026-12-20*
+*Last updated: 2026-12-21*
 
 **Will this slow down my commits?**
 
@@ -36,7 +36,7 @@ Yes, a person can, in `.coast/config.json`. You can also set aside one rule on o
 
 **What does "rules enforced by a check: 24 of 74" mean?**
 
-24 of the 74 rules in your rules file are enforced by a check that exists and runs. The rest need a reviewer, are advisory, or are process rules.
+In this example, 24 rules name only enabled machine checks. The remaining rules include partial checks, advice, reviews and process requirements. See [How it works](how-it-works.md) for what the number measures.
 
 **Why can't I use `--no-verify` when I'm in a hurry?**
 
