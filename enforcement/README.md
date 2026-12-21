@@ -20,7 +20,7 @@ The parts:
 | The whole set, once | `enforcement/checks/full_check.py`, `runs.py` | Runs every check once per set of commits and keeps one record per run on a branch of its own. |
 | Red main and the nightly deploy | `enforcement/checks/nightly.py` | Hands a red default branch to a fixer agent, and checks then deploys each night. |
 | Hours | `enforcement/checks/runs.py report`, `xcode_cloud.py` | The time each runner used this month, and the Xcode Cloud pace against the free hours. |
-| CI templates | `enforcement/ci/` | The run after the merge on a self-hosted runner with a GitHub-hosted fallback, or on Xcode Cloud. |
+| CI templates | `enforcement/ci/` | The run after the merge on an optional self-hosted runner, or on Xcode Cloud. |
 
 The user manual for what is built is [DEVELOPER-GUIDE.md](DEVELOPER-GUIDE.md). This document is the design and the build plan. Every design decision is taken (section 7): a session builds, it does not re-ask.
 
@@ -416,7 +416,7 @@ The reasons:
 - **Running it after the merge.** A push that runs the whole suite blocks the builder's machine and queues every other session behind it. After the merge, the cost moves to a machine that has nothing else to do.
 - **Deploys need the builder's words.** A merge and a deploy are separate decisions. The hook reads the builder's own message, so an agent cannot decide on its own that work should go live.
 - **The fixer has a fixed number of attempts.** After `fixer.attempts`, the builder is told, so a red branch never loops unattended.
-- **Free first.** Self-hosted runners are not billed by GitHub. The GitHub-hosted fallback carries a monthly cap read from the run records, and `xcode_cloud.py` warns before the 25 free Xcode Cloud hours run out.
+- **Free first.** Self-hosted runners are not billed by GitHub. New installations have no scheduled GitHub-hosted fallback, and `xcode_cloud.py` warns before the 25 free Xcode Cloud hours run out.
 
 ## 5. Every rule, its bin, its check
 

@@ -19,8 +19,8 @@ A module boundary narrows the search for affected tests. A caller can still depe
 | Claude Code ends its turn with session hooks loaded | Format, lint, types and the direct tests of the files the agent changed ([the finish-time check](options.md#the-finish-time-check)) | The machine the agent runs on | Seconds for format and lint. A type check loads every file the changed files import. Stopped after `own_checks.seconds` (600 by default). |
 | You commit | The scanner on the lines you added, the commit-message check, and the finish-time check on the staged code files | Yours | Seconds when the session's finish-time check already passed those files. Otherwise the same as the finish-time check. |
 | You push to the default branch | With `full_checks.where: push`: every check on what the push changed, build and tests included. With `after-merge`: the quick checks only (below). | The machine that pushes | `push`: the affected build and tests. With `after-merge`, the finish-time check can still run direct tests and the project type check. |
-| After the merge | When a runner is configured, it checks the merged revision ([Checks after the merge](options.md#checks-after-the-merge)) | A self-hosted runner, a GitHub-hosted runner, or Xcode Cloud | The project's full build and test suite. `runs.py report` prints the median and worst seconds per check. |
-| Each night | Pull the default branch, check it, hand a failure to the fixer agent, deploy when green ([The nightly deploy](options.md#the-nightly-deploy)) | The machine that holds the nightly schedule | Reuses a passing record for this revision. Otherwise runs the checks first. Deployment still takes time. |
+| After the merge | When a runner is configured, it checks the merged revision ([Checks after the merge](options.md#checks-after-the-merge)) | A local checkout, a self-hosted runner, or Xcode Cloud | The configured checks, including any reused results. `runs.py report` prints the median and worst seconds per check. |
+| Each night | Pull the default branch, check it, report failures, optionally invoke a configured fixer, deploy when green ([The nightly deploy](options.md#the-nightly-deploy)) | The machine that holds the nightly schedule | Reuses a passing record for this revision. Otherwise runs the checks first. Deployment still takes time. |
 
 A push that updates only work branches runs no check. The default branch is where the checks apply.
 
@@ -44,71 +44,34 @@ For a slow merge, separate timings in the checkout’s `coast-eng-standards-gate
 
 ## Choose a setup
 
-| You have | Web, React Native, Android, Python | iOS, macOS |
-|---|---|---|
-| A second machine that stays on | `after-merge`, a self-hosted runner, and the nightly schedule on that machine | `after-merge`, Xcode Cloud, and the nightly schedule on that machine |
-| Only your own computer | `push`, or `after-merge` with the GitHub-hosted fallback and its monthly cap | `push`, or `after-merge` with Xcode Cloud; the nightly schedule on your computer |
+The default is local. All supported platforms can use the Git hooks on a developer machine. You can keep a second checkout on an always-on Mac or Linux machine with the project’s toolchain. Apple builds require macOS. Neither local setup requires a GitHub Actions runner, Claude SDK, model API key or automatic fixer.
 
-The finish-time check and the commit checks are the same in every setup.
+### Local checks before release
 
-## With a second machine that stays on
+1. Start with the default `full_checks.where` of `push` until the release checks are working. Keep the installer’s `--ci` flag off for a local setup.
+2. Use a dedicated, clean clone of the project. Update the default branch, install dependencies and verify the revision. Run the following from its root.
 
-1. In `.coast-eng-standards/config.json`, set the whole set to run after the merge. Agents cannot edit this file.
-
-   ```json
-   {"full_checks": {"where": "after-merge"}}
+   ```sh
+   git pull --ff-only
+   git rev-parse HEAD
+   python3 .coast-eng-standards/checks/nightly.py check --runner local
    ```
 
-2. Install the CI template:
+3. Verify an expected failure prevents the candidate from releasing in a disposable rehearsal. Check that required integration tests, migrations, consumer contracts and production builds actually ran. Check the revision again before releasing. Keep credentials separate from untrusted code.
+4. Once the scheduled job or release process can enforce this, the owner can set `full_checks.where` to `after-merge` in `.coast-eng-standards/config.json`. Local commits and default-branch pushes keep their focused checks. Check the runner’s record for the exact release commit.
+5. Leave `fixer.command` empty to have failures reported without starting an AI agent. Upgrading preserves existing choices. Review the saved command before scheduling. A local process may use a subscription or a metered API depending on the tool and its authentication.
 
-   ```bash
-   python3 <standards>/enforcement/adopt.py <project> --ci
-   ```
+### Optional self-hosted GitHub Actions
 
-   This writes `.github/workflows/coast-eng-standards-main-check.yml` on web, React Native, Android and Python.
-3. Register the second machine as a self-hosted runner for the repository, with the extra label `coast-eng-standards` (Settings > Actions > Runners > New self-hosted runner).
-4. In the workflow, replace the placeholder install step in both jobs with the project's install command, for example `npm ci`.
-   - The runner reads its `PATH` from the `.path` file in its folder and other variables from `.env` there. Put the folders of the project's tools (Node, the package manager, the deploy tool) in `.path`. A type check that needs more memory than Node's default gets `NODE_OPTIONS=--max-old-space-size=8192` in `.env`.
-   - On macOS, `./svc.sh install` starts the runner in its own security session, which cannot read the login keychain. An agent program that keeps its sign-in there then reports that it is not signed in. Remove the `SessionCreate` key from the runner's file in `~/Library/LaunchAgents`, then unload and load it.
-5. Install and sign in the agent program named in `fixer.command` on that machine. The fixer runs there when the default branch is red.
-6. Clone the project on that machine into a folder used only for the nightly run. The nightly run refuses a checkout that is not on the default branch, or has changed tracked files.
-7. In that clone, print the schedule, then save and load it as the printed comment says:
+Only use `adopt.py <project> --ci` if you want workflow files. On web, React Native, Android and Python the template targets the self-hosted runner label `coast-eng-standards`. Set up that runner, choose the correct default branch and replace the dependency step with your install command before enabling it. A queue remains pending if the runner is off. The template has no daily hosted fallback and starts no model.
 
-   ```bash
-   python3 .coast-eng-standards/checks/nightly.py schedule --print launchd
-   ```
-
-   Use `cron` or `systemd` in place of `launchd` on Linux.
-8. Set `deploy.command`, and `notify.command` if you want a message when the default branch stays red or a deploy does not happen.
-
-GitHub does not bill the minutes a self-hosted runner uses.
-
-## With no second machine
-
-### Web, React Native, Android, Python
-
-Choose one:
-
-- **Keep `full_checks.where: push`** (the default). Every check runs inside the push, on your computer, on what the push changed. Nothing runs anywhere else.
-- **Use `after-merge` with the GitHub-hosted fallback.** Install the CI template as above. With no self-hosted runner online, the `check` job waits in the queue. Once a day the `fallback` job runs on a GitHub-hosted Linux runner: when the default branch's newest commit has no run record, it cancels the waiting `check` runs and runs the whole set itself.
-
-What the fallback costs:
-
-| Fact | Value |
-|---|---|
-| Included usage on GitHub Free, personal or organisation | US$12 a month, shared by every private repository of the account. At $0.006 a minute for a Linux 2-core runner, that is about 2,000 minutes. |
-| macOS runner | $0.062 a minute, about ten times Linux |
-| Public repositories | Standard GitHub-hosted runners are free |
-| Rounding | Each job is rounded up to a whole minute. The fallback's first step costs one minute a day even when it stops at once. |
-| No payment method on the account | GitHub blocks usage when the included amount is used up. Nothing is charged. |
-| The template's own cap | `CAP_MINUTES` in the workflow, 600 by default. The fallback stops once the run records show that many GitHub-hosted minutes this calendar month. |
-| One run | At most 20 minutes (`timeout-minutes`) |
-
-Sources: GitHub's [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and [runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing) pages.
+An existing workflow belongs to the project. Review previous versions for scheduled runs, `ubuntu-latest` fallbacks and automatic fixer steps. Reinstalling the standards leaves edited workflows in place. Standard hosted runners are free in public repositories. For private repositories check [GitHub billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) before opting into any hosted service.
 
 ### The nightly deploy from your own computer
 
-The nightly run works from your own computer, with the same steps 6 to 8 as above. Use a separate clone for it: the nightly run refuses a checkout that is on a work branch or has changed tracked files, and sends `notify.command` "not deployed tonight" with the reason.
+For an approved automated deploy, set `deploy.command` and optionally `notify.command` in the dedicated clone’s configuration. Preview the schedule with `python3 .coast-eng-standards/checks/nightly.py schedule --print launchd`. Use `cron` or `systemd` on Linux. Review the printed command and use the scheduler’s installation instructions. Printing a schedule does not start it.
+
+For a check without deployment, schedule the local check above in a checkout that updates dependencies for the target revision. The deploy command pulls the branch itself. A custom release outside this command must enforce its own checks.
 
 When the computer is not running at `deploy.time`:
 
@@ -192,10 +155,10 @@ A second whole test run or whole type check is refused by the `full-run-once` se
 
 ### The default branch is red. Who fixes it?
 
-The fixer agent, then you.
+The person responsible for the change. A fixer agent is optional and off in new installations.
 
 1. The run after the merge records the failure on the run records branch.
-2. `nightly.py fix` hands the failures to the agent in `fixer.command`, up to `fixer.attempts` times (2 by default). The agent is told to fix the cause on the default branch, never weaken a test, run only the failed and related tests, land the fix on the default branch (a push, or on a protected branch a pull request it merges itself once its checks pass), and not deploy. A fix that does not reach the remote counts as a failed attempt; it is never recorded green or deployed.
+2. With an explicitly configured fixer, `nightly.py fix` hands the failures to the agent in `fixer.command`, up to `fixer.attempts` times (2 by default). The agent is told to fix the cause on the default branch, never weaken a test, run only the failed and related tests, land the fix on the default branch (a push, or on a protected branch a pull request it merges itself once its checks pass), and not deploy. A fix that does not reach the remote counts as a failed attempt; it is never recorded green or deployed.
 3. After each attempt, the checks run again on what failed and on what changed. The build and the type check run whole.
 4. When it is still red after the last attempt, `notify.command` gets one line.
 
@@ -221,11 +184,11 @@ Read the nightly log, `.git/coast-eng-standards-gate/nightly.log` in the nightly
 
 - **Through an agent:** say so in your own message, using one of `deploy.ask_words` (`deploy`, `release`, `ship`, in any form). The `deploy-needs-ask` session hook refuses a deploy command when your latest message has none of them.
 - **For testing on your device:** list the server deploy command in `deploy.test_commands`. A session then runs it straight from its work, with no ask and no wait for the checks. See [Deploying for device testing](options.md#deploying-for-device-testing).
-- **Yourself:** run the deploy command. The session hooks do not apply to you.
-- **Checked first:** in the nightly clone, run `python3 .coast-eng-standards/checks/nightly.py deploy`. It checks the default branch, hands a failure to the fixer, and deploys only when green.
+- **Manual release.** Use the checked path below. Running a raw deploy command can bypass the verification step.
+- **Checked first:** in the nightly clone, run `python3 .coast-eng-standards/checks/nightly.py deploy`. It checks the default branch, reports a failure or invokes the configured fixer, and deploys only when green.
 
 ### Will I run out of Xcode Cloud hours or GitHub minutes?
 
 - **Xcode Cloud:** run `xcode_cloud.py hours`. It prints the month-end pace and exits 3 when the month is on pace to pass the 25 free hours. App Store Connect's usage page is the billing figure.
-- **GitHub-hosted minutes:** only the fallback job uses them. It stops at `CAP_MINUTES` a month (600 by default), and one run is at most 20 minutes. With no payment method on the account, GitHub blocks usage when the included amount runs out, so nothing is charged. `runs.py report` prints the hours each runner used this month.
+- **GitHub-hosted minutes** are unnecessary for the local setup and the current self-hosted template. Check older workflow files for a separate scheduled fallback.
 - **Self-hosted runner:** free. The cost is the machine's power.

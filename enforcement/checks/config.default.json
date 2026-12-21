@@ -44,7 +44,7 @@
     "custom": ""
   },
   "fixer": {
-    "command": "claude -p --permission-mode auto",
+    "command": "",
     "attempts": 2
   },
   "notify": {

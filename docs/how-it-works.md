@@ -11,7 +11,7 @@
 | You commit | The scanner, on the lines you added, and a commit-message check | Seconds |
 | You push to the default branch | The pre-push hook's checks, on what the push changed (see below) | Seconds for documents; the affected build and tests for code |
 | After the merge, when `full_checks.where` is `after-merge` | The whole set of checks, once per commit, on another machine | The project's full build and test suite |
-| Each night, when scheduled | Check the default branch, hand a failure to a fixer agent, deploy when green | Nothing when the commit already passed |
+| Each night, when scheduled | Check the default branch, report a failure or use an explicitly configured fixer, deploy when green | Nothing when the commit already passed |
 
 The pre-push hook runs: build, tests, linter, formatter, the scanner, duplicate-code detection, and a check that your main branch is protected on GitHub. With `full_checks.where: after-merge`, the build and the tests leave the push and run after the merge instead.
 
@@ -97,5 +97,5 @@ In your project. The installer copies the checks, hooks and rules into it. It re
 ## What it never does
 
 - The checks never send your code anywhere. The CI templates run only where you install them.
-- The checks never call an AI model. The one exception is the fixer: when the default branch is red, or the nightly deploy command fails, `nightly.py` starts the agent in `fixer.command`. Set it to `""` to start none.
+- The checks never call an AI model. The one exception is the fixer: when the default branch is red, or the nightly deploy command fails, `nightly.py` starts an agent only when `fixer.command` is configured. Set it to `""` to start none.
 - The checks never edit your code. They only refuse. The fixer agent edits code only to make a red default branch pass or a failed nightly deploy finish.

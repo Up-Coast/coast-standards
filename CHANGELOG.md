@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.3.0 — 2026-12-21
+
+Make the local verification and release path independent of hosted runners and model accounts.
+
+### Changed
+
+- **Run locally without a model account.** New installations leave the fixer command empty. The optional self-hosted workflow no longer starts a model or schedules a hosted fallback. Existing choices and workflow files stay in place. Check them before scheduling an upgrade.
+
 ## 4.2.0 — 2026-12-21
 
 Verify module compatibility against independent consumer evidence.
