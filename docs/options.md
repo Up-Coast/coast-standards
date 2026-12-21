@@ -387,7 +387,7 @@ The `pre-commit` hook runs the same check on the staged code files, because Clau
 | Android | `ktlint` on the files | not run | not run (the test task compiles) | `gradlew :<module>:test` for the affected modules |
 | Python | `ruff format --check` on the files | `ruff check` on the files | `mypy` on the files | the test files whose imports reach the changed files |
 
-- The check runs once per set of file contents. Ending the turn again with the same contents gives the same answer without running anything.
+- The check can reuse a pass for matching paths, contents and checkout inputs.
 - Checks from several sessions on one machine run one at a time.
 - A check that has not finished after `own_checks.seconds` is stopped and reported as not judged. The turn ends.
 - Switch off one piece with `own_checks.off`, or the whole check with `session_hooks.off`.

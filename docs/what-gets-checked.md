@@ -101,7 +101,9 @@ python3 .coast-eng-standards/checks/import_matrix.py --platform web
 
 - A test that does not name the acceptance criterion it proves.
 - Tests that reach the real network.
-- Tests weakened in a change: skipped, disabled, or assertions removed.
+- Common patterns in added code that skip, disable, focus or trivially pass tests. The scanner cannot tell whether an assertion was removed or a changed expected value is correct.
+
+The optional [contract guard](module-contracts.md) compares approved evidence and can run an independent verifier on a clean candidate. It takes explicit paths and commit IDs.
 
 ## Environment
 
@@ -112,9 +114,9 @@ python3 .coast-eng-standards/checks/import_matrix.py --platform web
 
 - A commit message must have a subject line under 100 characters.
 - On GitHub, the default branch protection check looks for a pull request rule, deletion and force-push protection, and an empty bypass list. A project can have zero required GitHub approvals and run its checks locally. Review still follows the project's process.
-- An AI agent's changed files must pass format, lint, types and their own tests before it ends its turn.
+- Claude Code can run the finish-time check automatically. Other editors can run it explicitly. A timeout is unverified.
 - The whole test suite and the whole type check run once per set of commits. After that, only what failed and what changed run.
-- An AI agent deploys only when your own message asks for a deploy.
+- The Claude Code deploy hook checks for a request in the latest message. Other tools need their own permissions.
 
 ## What a machine does not check
 
