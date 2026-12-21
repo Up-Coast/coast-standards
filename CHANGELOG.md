@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 3.2.1 — 2026-12-21
+
+Keep built-in checks running under configured severity levels.
+
+### Fixed
+
+- **Built-in checks honour the configured severity.** An added-line check set to `ratchet` now counts findings in the whole tree. The module and route checks respect warnings and dated baselines. Default settings stay the same.
+
 ## 3.2.0 — 2026-12-21
 
 Check the server-only guard on public Next.js module entries.

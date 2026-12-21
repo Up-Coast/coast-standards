@@ -231,7 +231,7 @@ check_rules.py --has-baseline <id> [--per-file] exit 0 if the baseline has an en
 
 Run it from the repository root. It applies the project's config on every run, and refuses a config that raises a severity.
 
-Only `--tree` counts ratchets, and a push runs it once. Other modes check only the change, so they take seconds.
+Only `--tree` counts ratchets. This includes added-line built-ins when the project sets their severity to `ratchet`. The module and route checks apply the same severity settings and preserve the specific diagnosis for each finding.
 
 - Renames are detected, so a `git mv` adds nothing.
 - A new file named like a secret (`.env`, `.p12`, `.sqlite`, `.jks`, …) hits `secret-file` without its content being read.
