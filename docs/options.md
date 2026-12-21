@@ -15,13 +15,13 @@ Every setting you can change, and where it lives. The installer creates all of t
 | `.coast-eng-standards/ratchet-baseline.json` | Baseline counts | [Baselines](#baselines) |
 | `.coast-eng-standards/standards-version` | The release your project carries | [Versions and releases](#versions-and-releases) |
 
-`.coast-eng-standards/config.json` and `.coast-eng-standards/rules-exceptions.json` define what is enforced. AI agents are refused when they try to edit them, so only a person changes them.
+`.coast-eng-standards/config.json` and `.coast-eng-standards/rules-exceptions.json` define what is enforced. Only the owner approves changes. Claude Code session hooks can block edits. For Codex or a shell, protect these files with project permissions and an [independent comparison](module-contracts.md).
 
 ## Upgrade from version 2 or 3
 
 Version 4 reserves `.coast-eng-standards/` for Coast Engineering Standards. Coast is a separate Mac application. Major upgrades require an explicit install.
 
-1. Finish active sessions and pushes. Start from a clean branch with a committed copy of the current installation. Run `python3 enforcement/adopt.py /path/to/project --release 4.1.0 --dry-run` from a standards checkout. For an older installation this previews the folder migration only.
+1. Finish active sessions and pushes. Start from a clean branch with a committed copy of the current installation. From the approved release of Coast Engineering Standards, run `python3 enforcement/adopt.py /path/to/project --dry-run`. Include `--codex` if you want project instructions for both editors. For an older installation this previews the folder migration only.
 2. Run the same command without `--dry-run`. The installer moves known state files and files listed in the old manifest. It keeps your config, dates, baselines, module declarations and chosen history branch. It leaves unrelated files in `.coast/`. Resolve competing installations or linked state files before retrying.
 3. Review `git diff` and search the project for old paths with `git grep -n -F '.coast/'`. Update your scripts, edited linter exclusions, product integrations and scheduled commands. Regenerate the schedule with `python3 .coast-eng-standards/checks/nightly.py schedule --print launchd` on a Mac and replace the old job. Keep only one job.
 4. The default environment prefix is now `COAST_STANDARDS_`. Update custom environment settings, including `COAST_SCOPE` to `COAST_STANDARDS_SCOPE`. Chained pre-push hooks also receive `COAST_GATE=1` for compatibility. New checks and logs use `coast-eng-standards-gate` in Git’s metadata. Old local logs stay in place.

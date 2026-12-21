@@ -224,7 +224,7 @@ The same file can also excuse one scanner rule on one file. See [Options](docs/o
 
 ### Who may change these files
 
-`.coast-eng-standards/config.json`, `.coast-eng-standards/rules-exceptions.json` and the installed checks define what is enforced. AI agents are refused when they try to edit them. A switch or an exception is always a person's decision.
+`.coast-eng-standards/config.json`, `.coast-eng-standards/rules-exceptions.json` and the installed checks define what is enforced. A switch or an exception is always a person’s decision. Claude Code session hooks can refuse edits. Protect these files independently if you use [Codex or other editors](docs/ai-agents.md).
 
 When a newer instruction from a project's builder conflicts with a rule here, the newer instruction wins. Update the rules in the same session so they do not stay out of date.
 

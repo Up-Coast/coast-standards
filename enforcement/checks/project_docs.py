@@ -169,7 +169,7 @@ def literal(value):
 def markdown(report):
     groups = report["modules"]
     count = sum(len(rows) for group in groups.values() for rows in group["files"].values())
-    lines = ["# Project reference", "", f'{report["platform"]} · {len(groups)} groups · {count} declarations', "",
+    lines = ["# Project reference", "", f'{report["platform"]} · Groups {len(groups)} · Declarations {count}', "",
              "Local source inventory including internal helpers. A listed declaration is not necessarily public.",
              "Check the source and consumer tests for behaviour. Review before sharing.", ""]
     for root, group in sorted(groups.items()):
