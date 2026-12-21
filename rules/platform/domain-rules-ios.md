@@ -1,4 +1,4 @@
-<!-- coast-standards-release: 3.0.0 -->
+<!-- coast-standards-release: 3.4.0 -->
 # Project rules
 
 Your project's rules: edit, delete or add any; reviewers check every change against this file. Each rule ends with what checks it: `review` a reviewer, `scan:` the scanner refuses it, `ratchet:` a count that may only fall, `advisory:` reported only, `tool:`, `swiftlint` or `swiftformat` the pre-push hook, `process` the pipeline or a person. Write every rule so a reviewer can answer yes or no.
@@ -152,13 +152,13 @@ Why, with every source and where practitioners disagree: [Research: modular arch
 <!-- shared-section: shared/tests.md -->
 ## Tests (TEST)
 
-- **TEST-1** Every acceptance criterion has an automated test that names it. [check: scan:test-criterion-tag]
+- **TEST-1** Name the acceptance criterion in the test or its adjacent comment. [check: scan:test-criterion-tag]
 - **TEST-2** Merge-gating tests fake every outside service; live tests never block a merge. [check: scan:hermetic-test]
-- **TEST-3** A test fails when its behaviour breaks; assertions any code passes are not coverage. [check: review]
+- **TEST-3** Cover every acceptance criterion with an automated assertion that fails when its behaviour breaks. Reuse an existing test where it proves the outcome. [check: review]
 - **TEST-4** Fixtures match real data's size and mess (overflowing lists, truncating names), and fakes return real failures (403, 404, empty, unreachable, slow). [check: review]
-- **TEST-5** Every screen showing project data has a stress test past its limits: huge, empty and boundary inputs, slow and missing responses. [check: review]
-- **TEST-6** Test each result an outside call can return (answer, refusal, timeout, empty, wrong shape), checking what the person sees and can do next. [check: review]
-- **TEST-7** A flow is done only when its builder has used it in the built product (window, settings, navigation, relaunch), saving screen captures and reading stored data back after each action. [check: process, review]
+- **TEST-5** Exercise empty, oversized, slow and missing data where each distinct risk arises. Verify each affected screen handles its own limits. [check: review]
+- **TEST-6** Cover distinct outcomes of outside calls, including refusals, timeouts and malformed responses. Verify each visible recovery path once per distinct behaviour. [check: review]
+- **TEST-7** Exercise the affected flow in the built product. Verify visible changes, saved data and recovery where applicable. Record the evidence. [check: process, review]
 <!-- end shared-section -->
 
 <!-- shared-section: shared/documentation-native.md -->

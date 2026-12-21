@@ -1,8 +1,14 @@
 # Where the checks run
 
-*Last updated: 2026-12-03*
+*Last updated: 2026-12-21*
 
 This page says which checks run at each moment, on which machine, and how long they take. Pick a setup below, then set the keys it names in `.coast/config.json`. Every key and flag is described once, in [Options](options.md).
+
+## Choose tests by behaviour
+
+Start with a failure the change could cause. A test that submits a form twice and checks the database for one write can catch a duplicate charge. Counting calls in a source file misses that behaviour. Keep checks for structural rules, such as a forbidden dependency, in the scanner.
+
+Reuse existing coverage. One test can prove a criterion across several helpers. Introduce a second test when it catches a distinct failure, such as a denied request making a write. Preserve existing coverage when consolidating similar cases.
 
 ## The five moments
 
@@ -10,9 +16,9 @@ This page says which checks run at each moment, on which machine, and how long t
 |---|---|---|---|
 | An AI agent ends its turn | Format, lint, types and the direct tests of the files the agent changed ([the finish-time check](options.md#the-finish-time-check)) | The machine the agent runs on | Seconds for format and lint. A type check loads every file the changed files import. Stopped after `own_checks.seconds` (600 by default). |
 | You commit | The scanner on the lines you added, the commit-message check, and the finish-time check on the staged code files | Yours | Seconds when the session's finish-time check already passed those files. Otherwise the same as the finish-time check. |
-| You push to the default branch | With `full_checks.where: push`: every check on what the push changed, build and tests included. With `after-merge`: the quick checks only (below). | The machine that pushes | `push`: the affected build and tests. `after-merge`: no build or tests; the finish-time check runs only on content it has not already passed. |
-| After the merge | The whole set of checks, once per commit ([Checks after the merge](options.md#checks-after-the-merge)) | A self-hosted runner, a GitHub-hosted runner, or Xcode Cloud | The project's full build and test suite. `runs.py report` prints the median and worst seconds per check. |
-| Each night | Pull the default branch, check it, hand a failure to the fixer agent, deploy when green ([The nightly deploy](options.md#the-nightly-deploy)) | The machine that holds the nightly schedule | Nothing, when the commit already passed after the merge. Otherwise the whole set, then the deploy. |
+| You push to the default branch | With `full_checks.where: push`: every check on what the push changed, build and tests included. With `after-merge`: the quick checks only (below). | The machine that pushes | `push`: the affected build and tests. With `after-merge`, the finish-time check can still run direct tests and the project type check. |
+| After the merge | When a runner is configured, it checks the merged revision ([Checks after the merge](options.md#checks-after-the-merge)) | A self-hosted runner, a GitHub-hosted runner, or Xcode Cloud | The project's full build and test suite. `runs.py report` prints the median and worst seconds per check. |
+| Each night | Pull the default branch, check it, hand a failure to the fixer agent, deploy when green ([The nightly deploy](options.md#the-nightly-deploy)) | The machine that holds the nightly schedule | Reuses a passing record for this revision. Otherwise runs the checks first. Deployment still takes time. |
 
 A push that updates only work branches runs no check. The default branch is where the checks apply.
 
@@ -25,6 +31,14 @@ Under `full_checks.where: after-merge`, the push to the default branch runs:
 - `own-checks`: the finish-time check on the changed files whose exact content no finish-time check has already passed
 
 The build and the tests print `gate: build — runs after the merge (full_checks.where)` and are left to the run after the merge.
+
+### What actually reaches deployment
+
+`after-merge` changes the push hook. It does not install a runner or schedule a deployment. A scheduled `nightly.py deploy` checks the revision before deploying. Running a raw deploy command directly can miss that check. Confirm the deployment entry point and the revision in the run record.
+
+The wider run can reuse an earlier result. When the same commit has passed, it can skip the checks. With a passing ancestor it selects tests for changes since that ancestor. A changed manifest or an unavailable test graph can require a full run. A passing default test command covers only the suites it includes. Check whether database, integration and browser suites have their own runner.
+
+For a slow merge, separate timings in the checkout’s `coast-gate/last-push.log` and `coast-gate/own-checks.jsonl` under the Git directory from those in `runs.py report`. The latter records wider runs, including nightly checks. A long nightly test step alone cannot establish the duration of a local push.
 
 ## Choose a setup
 

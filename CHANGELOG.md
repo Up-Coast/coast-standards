@@ -4,6 +4,15 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 3.4.0 — 2026-12-21
+
+Test distinct behaviours and follow the configured verification schedule.
+
+### Changed
+
+- **Test behaviour at the boundary that proves it.** Cover every acceptance criterion and distinct failure. Reuse existing tests and avoid repeating the same assertion for each helper. The reviewer checks what a test proves.
+- **Follow the configured verification schedule.** The testing rules and agent instructions no longer ask for a full run before every shared-file commit. The guide explains how to confirm the merged revision was checked before deployment.
+
 ## 3.3.0 — 2026-12-21
 
 Make the agent's rule references portable across project checkouts.

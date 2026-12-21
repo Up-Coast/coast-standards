@@ -47,28 +47,15 @@ The files below define the checks. They are GOVERNING: you may not edit them.
 | `{{CONFIG_FILE}}` | The switches and names: which rules, pre-push checks, linters and session hooks are off, and who to ask. It belongs to a person; an agent cannot write it. The number above counts what it switches off. |
 | `{{STATE_DIR}}/platform`, `{{STATE_DIR}}/paths.json` (when present), `{{CHECKS_DIR}}/` | The platform, the project's paths, and the checks themselves. |
 
-The pre-push hook runs:
-
-- the build, with warnings treated as errors
-- the tests
-- the linter and the formatter
-- the scanner, on everything added since the remote and on the whole tree
-- the whole-tree doc-comment count (advisory only)
-- jscpd: no duplicated code outside tests, ever (there is no allowance for existing copies)
-- the protected-main ruleset check
-
-What runs depends on what the push changed:
-
-- **Documents only:** none of the code checks.
-- **Code:** the linter and formatter on the changed files, and the tests of the modules that depend on the change.
-- **The checks themselves:** everything.
-- **Work branches only** (the push names no default branch and no tag): no check runs. Pushing a work branch is a backup of work in progress and nothing more: push it every time you commit, compiling or not, but the work is finished only when it is merged into the default branch and pushed there, in the same session. The push to the default branch checks every commit it brings in.
-
 ### Where the checks run
 
-- **When you end your turn:** format, lint, types and the direct tests of the files you changed in this session must pass (`own-checks-at-stop`). Fix what fails, or say plainly what you could not fix and why.
-- **On the push to the default branch:** `full_checks.where` in `{{CONFIG_FILE}}` decides. `push`: every check on what the push changed. `after-merge`: the quick checks, plus the finish-time check on changed files it has not passed; the build and the whole test suite run after the merge on another machine.
-- **The whole suite runs once per set of commits.** Never start a second whole test run or whole type check on commits that already had one; `full-run-once` refuses it. Run the failed tests and the tests related to what changed.
+Read `full_checks.where` in `{{CONFIG_FILE}}` before choosing commands. Keep each test tied to an observable result. Reuse coverage that already proves the criterion.
+
+- **While working**, run the tests that prove the change. Before commit and at the end of a turn the hooks check format, lint, types and direct tests for changed code.
+- **On a default-branch push**, Coast checks the diff and, for code changes, runs the whole-tree scanner, duplication check, lint and formatting. It checks branch protection and runs the project's own hooks. A work-branch push alone provides no evidence of a passing gate.
+- **With `push`**, the default-branch gate also runs the build and tests selected by the change. A change to the checks or a manifest can select the whole project.
+- **With `after-merge`**, the push defers the build and wider tests. It checks changed code without a recorded finish-time pass. Identify the configured runner or nightly deployment that checks the merged revision. A push alone cannot confirm that the later checks ran.
+- **Reuse recorded results.** Run failures and tests affected by subsequent edits. Let the configured gate decide when wider checks are necessary. Never treat a timed-out check as a pass.
 - **Deploy only when the builder's latest message asks for it.** Otherwise merge to the default branch, stop, and say in one line that the work is merged and not deployed. `deploy-needs-ask` refuses the rest. The one exception is a command the owner listed in `deploy.test_commands` for device testing: run it straight from your work, then say in one line what you deployed.
 - **Decide the version before you cut any build or release.** Work out what changed since the last release and pick the version by the scheme in `versioning` in `{{CONFIG_FILE}}`. {{VERSIONING}} The build number is a separate counter that rises on every upload; it is never part of the version and never the patch number. A product that has not launched publicly is never 1.0 or higher.
 - **A red default branch comes first.** When the session starts with `The default branch is RED on record`, fix that before other work.
