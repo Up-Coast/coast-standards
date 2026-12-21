@@ -967,6 +967,19 @@ swiftlint_seat() { findings_seat lint-findings lint swift swiftlint lint --stric
 swift_format_seat() { findings_seat format-findings format swift swift-format lint --strict; }
 ktlint_files() { listed_seat format 'kt|kts' ktlint; }
 eslint_files() { listed_seat lint 'ts|tsx|js|jsx|mjs|cjs' npx --no-install eslint --max-warnings 0; }
+# The installer and the project may have different formatting conventions. Keep the
+# project's own ignores and files, including its docs and any unmanaged agent instructions.
+prettier_project() (
+  set -- . "!$layout_state_dir/**" "!$layout_checks_dir/**" \
+    "!$layout_rules_document" "!$layout_ai_rules_document" \
+    "!$layout_skills_dir/write-a-guide/SKILL.md" "!$layout_skills_dir/write-developer-documentation/SKILL.md"
+  for context in "$layout_context_file" AGENTS.md; do
+    if [ -f "$context" ] && grep -qF '<!-- coast-standards: begin' "$context"; then
+      set -- "$@" "!$context"
+    fi
+  done
+  npx --no-install prettier --check "$@"
+)
 prettier_files() { listed_seat format '[a-z]+' npx --no-install prettier --check --ignore-unknown; }
 ruff_check_files() { listed_seat lint py ruff check --extend-exclude "$layout_state_dir"; }
 ruff_format_files() { listed_seat format py ruff format --check --extend-exclude "$layout_state_dir"; }
@@ -1313,7 +1326,7 @@ case "$platform" in
       if [ "$scope_kind" = files ]; then
         prettier_files
       else
-        run "format (prettier --check)" npx --no-install prettier --check .
+        run "format (prettier --check)" prettier_project
       fi
     fi
     ;;

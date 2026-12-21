@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.4.2 — 2026-12-21
+
+Prevent installed rules and agent instructions from failing a project's Prettier check.
+
+### Fixed
+
+- **Check the project's formatting without rewriting the standards.** A full Prettier run on web and React Native projects could fail immediately after installation. Skip the installed rules, checks, writing guides and managed instruction files. Keep project sources, ordinary documentation and unmanaged instructions in scope.
+
 ## 4.4.1 — 2026-12-21
 
 Prevent deployment when verification was refused, empty or performed on a different checkout.
