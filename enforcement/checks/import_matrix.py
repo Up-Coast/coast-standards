@@ -275,51 +275,57 @@ def kotlin_declarations(text):
     return set(KOTLIN_DECLARATION.findall(text))
 
 
-NAMED_LIST_OPEN = re.compile(r"^(?:import|export)\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?\{[^}]*$")
-DYNAMIC_IMPORT = re.compile(r"""\bimport\(\s*(["'])([^"']+)\1\s*\)""")
+# Read complete tokens before looking for imports. A code sample inside a comment or
+# string must never count as the marker protecting a Next.js server entry.
+TS_TOKEN = re.compile(
+    r"""//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'"""
+    r"""|`(?:\\[\s\S]|[^`\\])*`|[\w$]+|[^\s]""")
+
+
+def type_only_clause(clause):
+    """An explicit 'type' clause, or a named list made up entirely of type specifiers."""
+    if clause[0] == "type" and len(clause) > 1 and clause[1] != ",":
+        return True
+    if clause[0] != "{" or clause[-1] != "}":
+        return False
+    names = [name.strip().split() for name in " ".join(clause[1:-1]).split(",") if name.strip()]
+    return bool(names) and all(len(parts) > 1 and parts[0] == "type" and parts[1] != "as" for parts in names)
+
+
+def typescript_dependencies(text, *, include_types=True):
+    """Yield (specifier, bare import) for each literal dependency in source order."""
+    if not any(word in text for word in ("import", "export", "require")):
+        return
+    tokens = [token for token in TS_TOKEN.findall(text) if not token.startswith(("//", "/*"))]
+    tokens.extend(["", "", ""])  # look ahead through the closing parenthesis of import("…")
+    for index, word in enumerate(tokens):
+        if word not in ("import", "export", "require") or tokens[index - 1] == ".":
+            continue
+        first = tokens[index + 1]
+        if first == "(" and word != "export":
+            spec = tokens[index + 2]
+            if len(spec) > 2 and spec[0] in "\"'`" and "${" not in spec and tokens[index + 3] in (")", ","):
+                yield spec[1:-1], False
+        elif word == "import" and len(first) > 2 and first[0] in "\"'":
+            yield first[1:-1], True
+        elif word in ("import", "export") and first:
+            # Stop at punctuation outside the grammar of an import/export clause.
+            pos = index + 1
+            while tokens[pos] and (tokens[pos][0].isalnum() or tokens[pos][0] in "_$" or
+                                   tokens[pos] in ("{", "}", ",", "*")):
+                if tokens[pos] == "from" and len(tokens[pos + 1]) > 2 and tokens[pos + 1][0] in "\"'":
+                    clause = tokens[index + 1:pos]
+                    if clause and (include_types or not type_only_clause(clause)):
+                        yield tokens[pos + 1][1:-1], False
+                    break
+                if pos > index + 1 and tokens[pos] in ("import", "export"):
+                    break
+                pos += 1
 
 
 def typescript_imports(text, *, include_types=True):
-    """The module specifiers of the real import forms: static imports and re-exports (a named
-    list broken over lines read as one statement), ``require("…")`` and ``import("…")``."""
-    def quoted(fragment):
-        fragment = fragment.lstrip()
-        if not fragment or fragment[0] not in "\"'":
-            return None
-        end = fragment.find(fragment[0], 1)
-        return fragment[1:end] if end > 1 else None
-
-    specifiers = []
-    pending = None
-    for raw in text.split("\n"):
-        line = raw.strip()
-        if line.startswith("//"):
-            continue
-        if pending is not None:
-            pending += " " + line
-            if "}" not in line:
-                continue
-            line, pending = pending, None
-        elif NAMED_LIST_OPEN.match(line):
-            pending = line
-            continue
-        if not include_types and line.startswith(("import type ", "export type ")):
-            continue
-        if line.startswith("import ") or line.startswith("export "):
-            at = line.rfind(" from ")
-            spec = quoted(line[at + 6:]) if at >= 0 else None
-            if spec is None and line.startswith("import "):
-                spec = quoted(line[7:])
-            if spec:
-                specifiers.append(spec)
-        search = line
-        while "require(" in search:
-            search = search[search.index("require(") + 8:]
-            spec = quoted(search)
-            if spec:
-                specifiers.append(spec)
-        specifiers.extend(match.group(2) for match in DYNAMIC_IMPORT.finditer(line))
-    return specifiers
+    """The module and route checks read the same literal imports and re-exports."""
+    return [name for name, _ in typescript_dependencies(text, include_types=include_types)]
 
 
 def python_read(text, package, project_names):
@@ -834,6 +840,26 @@ def walk_node(table):
     return modules, packages, present
 
 
+def next_server_entries(packages, modules):
+    """Only apply Next.js rules inside a package that declares Next.js itself."""
+    fields = ("dependencies", "devDependencies", "peerDependencies")
+    next_roots = {root for root, data in packages.items()
+                  if any(isinstance(data.get(field), dict) and "next" in data[field] for field in fields)}
+    entries = set()
+    if next_roots:
+        for module in modules.values():
+            for path in module.front_doors or ():
+                name, extension = os.path.splitext(os.path.basename(path))
+                if name not in ("server", "index.server") or extension in (".cjs", ".cts"):
+                    continue
+                folder = os.path.dirname(path)
+                while folder and folder not in packages:
+                    folder = os.path.dirname(folder)
+                if folder in next_roots:
+                    entries.add(path)
+    return entries
+
+
 def has_feature_module(modules):
     """Whether the project has a feature module or interface that activates the check."""
     return any(m.kind in FRONT_DOOR_KINDS for m in modules.values())
@@ -1053,10 +1079,15 @@ def failures_for(platform):
         modules, packages, present = walk_node(table)
         tsconfigs = TsConfigs()
         package_names = workspace_names(packages)
+        guarded = next_server_entries(packages, modules) if platform == "web" else set()
         owner = {path: module for module in modules.values() for path in module.files}
         for module in sorted(modules.values(), key=lambda m: m.name):
             for path in sorted(module.files):
-                for specifier in typescript_imports(read_text(path)):
+                dependencies = list(typescript_dependencies(read_text(path)))
+                if path in guarded and ("server-only", True) not in dependencies:
+                    failures.append((path, 'add import "server-only" to this Next.js server entry so a client '
+                                           'import fails the build [server-only]'))
+                for specifier, _ in dependencies:
                     target, package_folder = node_resolve(specifier, path, present, tsconfigs, package_names)
                     imported = owner.get(target) if target else modules.get(package_folder)
                     if imported is None or imported is module:

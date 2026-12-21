@@ -549,6 +549,49 @@ class ImportMatrixTests(unittest.TestCase):
         self.assertEqual(len(failures), 1, failures)
         self.assertIn("billing/internal/bill.ts", failures[0][1])
 
+    def test_next_server_entries_need_a_side_effect_import_even_in_shared_modules(self):
+        repo = self.web()
+        repo.write("package.json", {"dependencies": {"next": "16"}})
+        repo.write("src/modules/core/server.ts", '/*\nimport "server-only";\n*/\nexport const x = 1;\n')
+        repo.write("src/modules/orders/server.ts", 'import type { Guard } from "server-only";\n')
+        repo.write("src/modules/orders/lib/server.ts", 'export const internal = 1;\n')
+        repo.write("src/modules/billing/index.server.ts", 'import /* poison */ "server-only";\n')
+        repo.write("src/app/page.tsx", 'import { Button } from "@/components/ui/button";\n')
+        repo.commit("unguarded server entries")
+        code, out = repo.run("--tree", "--platform", "web")
+        self.assertEqual(code, 1, out)
+        self.assertEqual([line.split()[2].split(":")[0] for line in self.lines(out)],
+                         ["src/modules/core/server.ts", "src/modules/orders/server.ts"], out)
+        for line in self.lines(out):
+            self.assertIn('import "server-only"', line)
+        self.assertEqual(self.failures(repo, "react-native")[0], [])
+        repo.write("src/modules/core/server.ts", "import 'server-only'\n")
+        repo.write("src/modules/orders/server.ts", "import\n'server-only'; export * from './lib/server';\n")
+        self.assertEqual(self.failures(repo, "web")[0], [])
+        repo.commit("guarded server entries")
+        code, out = repo.run("--tree", "--platform", "web")
+        self.assertEqual(code, 0, out)
+
+    def test_next_detection_uses_the_owning_package(self):
+        repo = self.web()
+        repo.write("src/modules/orders/server.ts", 'export const order = 1;\n')
+        repo.write("apps/site/package.json", {"devDependencies": {"next": "16"}})
+        repo.write("apps/site/src/modules/shop/server.ts", 'const sample = `import "server-only";`;\n')
+        repo.write("apps/tools/package.json", {"name": "tools"})
+        repo.write("apps/tools/src/modules/tools/server.ts", "export const x = 1;\n")
+        failures, _, _ = self.failures(repo, "web")
+        self.assertEqual([path for path, _ in failures], ["apps/site/src/modules/shop/server.ts"])
+        repo.write("apps/site/src/modules/shop/server.ts", 'import("server-only");\n')
+        self.assertEqual(len(self.failures(repo, "web")[0]), 1)
+
+    def test_typescript_reads_multiple_real_imports_but_skips_samples(self):
+        text = ('/* import "sample"; */ import "./one"; import{type T}from"./types";\n'
+                'export *\nfrom "./two"; const load = () => import( /* chunk */ "./three");\n'
+                'const sample = "require(\'no\')"; // import("./comment")\n'
+                'const example = `\nimport "./example";\n`; const x = require ("./four");\n')
+        self.assertEqual(im.typescript_imports(text), ["./one", "./types", "./two", "./three", "./four"])
+        self.assertEqual(im.typescript_imports(text, include_types=False), ["./one", "./two", "./three", "./four"])
+
     def test_web_finds_a_cycle_the_build_does_not_refuse(self):
         repo = self.web()
         repo.write("src/modules/billing/index.ts", 'import { order } from "@/modules/orders";\nexport const bill = 1;\n')
