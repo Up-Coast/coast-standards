@@ -50,7 +50,7 @@ the builder's decision, recorded.
   and untouched. A CLAUDE.md with no markers gets the block appended once;
   markers in any other arrangement refuse the run before anything is written.
 * ``.coast/installed.json``: the governed files this run put under
-  the checks dir, the git hooks dir and the session hook's dir; a later run
+  the checks, numbered rules and hook directories; a later run
   removes any of them a newer release stops shipping.
 * Baselines (decision 2: written once, the count may only fall, the
   deadline 90 days from the day it was written and never moved here):
@@ -117,6 +117,7 @@ TEMPLATE = os.path.join(HERE, "TEMPLATE-PROJECT-CLAUDE.md")
 BATTERY = os.path.join(CHECKS_DIR, "battery.json")
 
 VERSION_FILE = os.path.join(STANDARDS_ROOT, "CHECKS-VERSION")
+LICENSE_FILE = os.path.join(STANDARDS_ROOT, "LICENSE.md")
 sys.path.insert(0, CHECKS_DIR)
 import layout as layout_table  # noqa: E402 — the one table of the paths the layer names (E5.1)
 import config as config_table  # noqa: E402 — the one loader of a project's config (E5.3)
@@ -351,7 +352,8 @@ class Adoption:
     def governed_folders(self):
         """The folders whose every file is the installer's: what a release stops shipping is removed
         from them on the next run (the state dir's installed.json records what this one put there)."""
-        return (self.layout["checks_dir"] + "/", self.layout["hooks_dir"] + "/", self.layout.session_hook_dir + "/")
+        return (self.layout["checks_dir"] + "/", self.layout["hooks_dir"] + "/", self.layout.session_hook_dir + "/",
+                self.layout.rules_dir + "/")
 
     def load_json(self, relative):
         full = self.path(relative)
@@ -519,7 +521,7 @@ class Adoption:
         files the installer itself wrote are ever touched, and a folder emptied by that is removed."""
         previous = self.load_json(self.state("installed.json")) or {}
         listed = set(previous.get("files", []))
-        shipped_names = {os.path.basename(relative) for relative in self.installed}
+        shipped_names = {os.path.basename(relative) for relative in self.installed if not relative.startswith(self.layout.rules_dir + "/")}
         for folder in LEGACY_FOLDERS:
             if os.path.isdir(self.path(folder)):
                 listed.update(folder + name for name in os.listdir(self.path(folder)) if name in shipped_names)
@@ -680,12 +682,49 @@ class Adoption:
             else:
                 self.say("kept (builder-edited)", relative, "OFF in the config, but edited here, so it was not removed")
 
-    def install_claude_md(self):
+    @property
+    def standards_url(self):
+        """Link to the exact release or checkout that supplied the project rules."""
+        version, _, commit = self.standards_commit.partition("+")
+        return f"https://github.com/{releases.RELEASES_REPO}/blob/{commit or 'v' + version}"
+
+    def install_rule_references(self):
+        """Ship the numbered rules with the checks. Only their task cues go in the context file."""
+        folder = os.path.join(STANDARDS_ROOT, "rules")
+        destination = self.layout.rules_dir
+        self.put(f"{destination}/LICENSE.md", read_bytes(LICENSE_FILE))
+        cues = []
+        for name in sorted(os.listdir(folder)):
+            if not re.fullmatch(r"\d\d-.*\.md", name):
+                continue
+            text = read_bytes(os.path.join(folder, name)).decode("utf-8")
+            text = text.replace("](../docs/", f"]({self.standards_url}/docs/")
+            text = text.replace("](README.md)", f"]({self.standards_url}/rules/README.md)")
+            self.put(f"{destination}/{name}", text.encode("utf-8"))
+            if not name.startswith("00-"):
+                cue = next((line for line in text.splitlines() if line.startswith("Read this when")), None)
+                if not cue:
+                    raise SystemExit(f"adopt.py: {name} needs a 'Read this when' line for the task index")
+                cues.append(f"- `{name}` {cue.split('. ')[0].rstrip('.')}.")
+        return "\n".join(cues)
+
+    def context_reference(self, path):
+        """Claude imports are relative to the context file. Give a plain path for names with spaces."""
+        base = os.path.dirname(self.layout["context_file"]) or "."
+        relative = os.path.relpath(path, base)
+        if not re.fullmatch(r"[\w./-]+", relative):
+            return f"`{path}` (read this file directly from the project root)"
+        return "@" + ("" if relative.startswith("../") else "./") + relative
+
+    def install_claude_md(self, task_index):
         counts = self.rules_number()
         template = read_bytes(TEMPLATE).decode("utf-8")
         filled = template
         owner = self.config.get("owner") or {}
-        for key, value in {"STANDARDS_PATH": STANDARDS_ROOT, "PLATFORM": self.platform,
+        for key, value in {"STANDARDS_URL": self.standards_url, "PLATFORM": self.platform,
+                           "PRIORITY_INPUT": self.context_reference(self.layout.priority_document),
+                           "PLATFORM_INPUT": self.context_reference(self.layout["rules_document"]),
+                           "TASK_INDEX": task_index, "RULES_DIR": self.layout.rules_dir,
                            "STANDARDS_COMMIT": self.standards_commit, "RULES_DOCUMENT": self.layout["rules_document"],
                            "ENFORCED": counts["machine"], "TOTAL": counts["total"], "PARTLY": counts["partly"],
                            "ADVISORY": counts["advisory"], "REVIEW": counts["review"], "PROCESS": counts["process"],
@@ -1010,12 +1049,13 @@ class Adoption:
         clean_git_env()
         self.check_claude_md()
         self.install_checks()
+        task_index = self.install_rule_references()
         self.migrate_module_kinds()
         self.install_hooks()
         self.remove_stale_governed()
         self.install_seeds()
         self.install_writing_guides()
-        self.install_claude_md()
+        self.install_claude_md(task_index)
         self.bind_theme()
         self.write_ratchet_baseline()
         self.report_clones()

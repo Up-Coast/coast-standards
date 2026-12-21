@@ -4,6 +4,18 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 3.3.0 — 2026-12-21
+
+Make the agent's rule references portable across project checkouts.
+
+### Added
+
+- **Every checkout carries the numbered rules.** The installer keeps them in `.coast/rules/`. The project context imports the priority and platform files and lists when to read each specialist guide. Session start reports missing files.
+
+### Fixed
+
+- **Agent instructions work across machines.** The installer uses project-relative paths and links to the installed release. The starter template uses the same task index as the installer.
+
 ## 3.2.2 — 2026-12-21
 
 Read GitHub rulesets correctly and distinguish branch protection from review settings.

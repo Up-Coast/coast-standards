@@ -1,5 +1,7 @@
 # Coast Engineering Standards
 
+*Last updated: 2026-12-21*
+
 Engineering rules for software built with AI coding agents, and the checks that enforce them.
 
 Install it into a project and every commit and push is checked against the rules. An AI agent working in the project also knows the rules: what must stay DRY, where user-facing text lives, which imports are forbidden, and what a review must return.
@@ -90,19 +92,20 @@ You need macOS or Linux, `git`, and Python 3.10 or newer. The [quickstart](docs/
 
 To have an AI agent do the install, give it the skill in [`skills/adopt-coast-standards/`](skills/adopt-coast-standards/SKILL.md). Copy that folder into `~/.claude/skills/` or the project's `.claude/skills/`.
 
-An agent holds two short files on every task: [`00-priority-rules.md`](rules/00-priority-rules.md) and the project's `docs/domain-rules.md`. The other numbered files in [`rules/`](rules/README.md) are reference, each opening with the task that calls for it. Read them in place from the project's `CLAUDE.md`; do not copy them.
+Every task starts with two documents. The [priority rules](rules/00-priority-rules.md) set the order of decisions. The project's `docs/domain-rules.md` gives the rules for its platform. The installer puts both in the project and lists the other numbered guides by task in `CLAUDE.md`. Read all the guides that apply. An agent can use these files offline in a fresh checkout.
 
 ### What the installer adds
 
 | Where | What |
 |---|---|
 | `.coast/checks/` | The rules scanner and the other checks. |
+| `.coast/rules/` | The priority rules, numbered task guides and license from the installed release. The installer maintains these files. |
 | `.githooks/` | Three git hooks: `pre-commit`, `commit-msg` and `pre-push`. The installer sets `core.hooksPath` to this folder. |
 | `.coast/hooks/claude-hook.py` and `.claude/settings.json` | The Claude Code session hooks (guard-rails for AI agents). |
 | `.coast/config.json` | Your settings. See [Customize](#customize). |
 | `.coast/ratchet-baseline.json` | The baselines: counts of problems the project already had. Duplicated code has none: every copy refuses. |
 | `.coast/standards-version` | The release your project carries. |
-| `docs/domain-rules.md` | Your project's copy of the rules for its platform. Only added when the file does not exist. |
+| `docs/domain-rules.md` | Your project’s platform rules. The installer updates them when the source release stamp advances and saves local edits in a backup. |
 | Linter and formatter configs | For example `.swiftlint.yml` or `eslint.config.mjs`. Only added when you do not have one. |
 | `.claude/skills/` | Two writing guides that AI agents follow when they write documentation. You can switch them off. |
 | `CLAUDE.md` | A block that tells AI agents the rules and how many are enforced by a check. |

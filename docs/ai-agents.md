@@ -1,8 +1,19 @@
 # Working with AI coding agents
 
-*Last updated: 2026-12-03*
+*Last updated: 2026-12-21*
 
 AI coding agents do not reliably follow written rules. Coast Engineering Standards turns the rules into scripts, so the agent gets a verdict in seconds while the code is still in front of it.
+
+## Which rules apply
+
+The installer puts the numbered rules from one release in `.coast/rules/`. It writes relative imports in `CLAUDE.md` for two documents.
+
+- `.coast/rules/00-priority-rules.md` sets the priorities for every project.
+- `docs/domain-rules.md` contains the platform rules for this project.
+
+If your agent does not follow these imports, open both files directly. Read the task index in `CLAUDE.md` and open each guide that applies. For example, moving an authorization query touches architecture, security and testing. Before merging, check the process and completion guides too. Use the project’s own module map to identify consumers.
+
+A new checkout needs no access to the installer's machine to read these rules. Session start reports missing files. Restore missing files from version control or run the installer for the same release. A count of enabled checks cannot show which guides an agent read.
 
 ## What the agent sees
 

@@ -1247,6 +1247,27 @@ def self_update_lines(root, checks):
     return self_update.update(root)
 
 
+def rule_inputs(root):
+    """Name the two daily inputs and surface an incomplete checkout before reporting counts."""
+    layout = layout_of(root)
+    if not layout:
+        return []
+    priority, platform = layout.priority_document, layout["rules_document"]
+    expected = {priority, platform}
+    try:
+        with open(os.path.join(root, layout.state_file("installed.json")), encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        expected.update(path for path in manifest["files"]
+                        if path.startswith(layout.rules_dir + "/") and re.search(r"/\d\d-.*\.md$", path))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return ["Coast: cannot check the installed rule files. Re-run adopt.py to restore the manifest."]
+    missing = sorted(path for path in expected if not os.path.isfile(os.path.join(root, path)))
+    if missing:
+        return ["Coast: missing rule files: " + ", ".join(missing) + ". Restore them with adopt.py before relying on the checks."]
+    return [f"Read {priority} and {platform} for every task. Use the task index in {layout['context_file']} "
+            "to find all relevant numbered files."]
+
+
 def rules_at_start(event):
     root = repo_root(event) or event.get("cwd") or os.getcwd()
     updated = self_update_lines(root, checks_dir(root))
@@ -1260,6 +1281,7 @@ def rules_at_start(event):
         lines.append(f"platform: unknown — {platform_file(root)} is missing and {ENV_PREFIX}PLATFORM is unset; the scanner hooks "
                      "cannot run until one names the platform")
     if checks:
+        lines += rule_inputs(root)
         number, review = rules_number(root, checks, platform)
         lines += number
         if review:

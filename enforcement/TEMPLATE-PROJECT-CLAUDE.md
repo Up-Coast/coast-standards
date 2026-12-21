@@ -1,10 +1,20 @@
 <!-- coast-standards: begin (this block is written by enforcement/adopt.py; edit outside it) -->
 ## Coast Engineering Standards — the standing rules, and the checks that enforce them
 
-{{PRODUCT_AT_START}} follows the Coast Engineering Standards repo, `{{STANDARDS_PATH}}` (GitHub: Up-Coast/coast-engineering-standards). It was adopted for the **{{PLATFORM}}** platform from standards release `{{STANDARDS_COMMIT}}`.
+{{PRODUCT_AT_START}} follows the Coast Engineering Standards repository for **{{PLATFORM}}**, release `{{STANDARDS_COMMIT}}`. [Source and scope]({{STANDARDS_URL}}/rules/README.md).
 
-1. Hold `rules/00-priority-rules.md` from that repo and `{{RULES_DOCUMENT}}` on every task. DRY is the rule above all other rules.
-2. Read another numbered rules file when the task matches its "Read this when …" line.
+Read these two documents on every task. The first sets priorities. The second contains the platform rules for this project.
+
+{{PRIORITY_INPUT}}
+{{PLATFORM_INPUT}}
+
+### Task index
+
+Read every matching guide in `{{RULES_DIR}}/` before planning the change. Recheck this list when the scope grows. Use the project's module map and recorded decisions for project-specific behaviour.
+
+{{TASK_INDEX}}
+
+### Enforcement
 
 This project's checkable rules are in `{{RULES_DOCUMENT}}`. Reviews judge every change against exactly that file.
 
@@ -65,7 +75,7 @@ What runs depends on what the push changed:
 - **The session hooks load only when Claude Code is opened in this project's folder.** If this session did not start with `Coast Engineering Standards — what this session is held to:`, none of them run. Tell the builder in one line to reopen Claude Code in the project's folder. The git hooks still run on commit and push, and the commit runs the finish-time check on the staged code files.
 - **When checks are slow,** do not work around them. Tell the builder the options, which are theirs to choose: `full_checks.where: after-merge`, `own_checks.off`, `own_checks.seconds`, or a dated entry in the exceptions file.
 
-The full page: `{{STANDARDS_PATH}}/docs/where-the-checks-run.md`.
+See [Where the checks run]({{STANDARDS_URL}}/docs/where-the-checks-run.md).
 
 ### Baselines
 
