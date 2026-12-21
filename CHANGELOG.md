@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 3.2.2 — 2026-12-21
+
+Read GitHub rulesets correctly and distinguish branch protection from review settings.
+
+### Fixed
+
+- **The GitHub ruleset check reads the active ruleset.** Shell quoting had prevented the pre-push hook from looking up each ruleset by ID. It now checks branch exclusions and identifies unreadable details. A pull request can require zero approvals and use local checks.
+
 ## 3.2.1 — 2026-12-21
 
 Keep built-in checks running under configured severity levels.

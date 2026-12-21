@@ -478,7 +478,7 @@ Then the checks run in this order, and any failure stops the push:
 | `rules-scan` | the scanner on the pushed lines, then `--tree` once | same | same | same |
 | `doc-comments` | whole-tree count, advisory | same | same | same |
 | `jscpd` | `jscpd . --min-tokens 50` (any clone refuses; test paths are ignored) | same | same | same |
-| `gh-ruleset` | read-only `gh api` check that the default branch has an active ruleset with `pull_request`, `deletion`, `non_fast_forward` and no bypass | same | same | same |
+| `gh-ruleset` | read-only `gh api` check that the default branch has an active ruleset with `pull_request`, `deletion`, `non_fast_forward` and no bypass actors. Zero required approvals and zero required hosted checks are valid. If the API hides required details, the hook reports the check as unverified. | same | same | same |
 
 - **No time limit on tests.** A test run is never stopped for taking long. A Ctrl-C on the push stops the run and its helpers.
 - **The whole output is kept.** Everything the hook prints also goes to `<git dir>/coast-gate/last-push.log` (in a worktree, that worktree's own git dir). A refused push ends with `gate: REFUSED. What failed:`, the failure lines found in the log (failing tests, type errors, the refusing seat), and the log's path.

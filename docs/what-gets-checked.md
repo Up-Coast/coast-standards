@@ -111,7 +111,7 @@ python3 .coast/checks/import_matrix.py --platform web
 ## Process
 
 - A commit message must have a subject line under 100 characters.
-- Your main branch must be protected on GitHub: pull requests required, no deletion, no force-push, no bypass.
+- On GitHub, the default branch protection check looks for a pull request rule, deletion and force-push protection, and an empty bypass list. A project can have zero required GitHub approvals and run its checks locally. Review still follows the project's process.
 - An AI agent's changed files must pass format, lint, types and their own tests before it ends its turn.
 - The whole test suite and the whole type check run once per set of commits. After that, only what failed and what changed run.
 - An AI agent deploys only when your own message asks for a deploy.

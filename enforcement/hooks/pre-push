@@ -1440,8 +1440,8 @@ gh_ruleset_seat() {
   # Read-only: gh repo view, then GET /repos/{owner}/{repo}/rulesets and
   # each active ruleset. Anything gh cannot answer is a note, not a refusal;
   # an answer with no qualifying ruleset is a refusal.
-  python3 -c '
-import json, subprocess, sys
+  python3 - <<'PYTHON'
+import fnmatch, functools, json, subprocess, sys
 
 def gh(*args):
     done = subprocess.run(["gh", *args], capture_output=True, text=True)
@@ -1460,31 +1460,58 @@ except (RuntimeError, ValueError):
     print(f"gh-ruleset: the rulesets API did not answer for {repo} (offline, or rulesets are not available on this plan) — not checked")
     sys.exit(0)
 try:
-    branch = json.loads(gh("api", f"repos/{repo}")).get("default_branch", "main")
-except (RuntimeError, ValueError):
-    branch = "main"
+    branch = json.loads(gh("api", f"repos/{repo}"))["default_branch"]
+except (RuntimeError, ValueError, KeyError):
+    print(f"gh-ruleset: the default branch of {repo} could not be read — not checked")
+    sys.exit(0)
+
+def matches(pattern):
+    if pattern in ("~ALL", "~DEFAULT_BRANCH"):
+        return True
+    # GitHub matches each slash-delimited component separately.
+    parts = pattern.split("/")
+    target = ("refs/heads/" + branch).split("/")
+
+    @functools.lru_cache(None)
+    def match(i, j):
+        if i == len(parts):
+            return j == len(target)
+        if parts[i] == "**" and i + 1 < len(parts):
+            return match(i + 1, j) or (j < len(target) and match(i, j + 1))
+        return j < len(target) and fnmatch.fnmatchcase(target[j], parts[i]) and match(i + 1, j + 1)
+
+    return match(0, 0)
+
 protected = False
+unreadable = False
 for summary in rulesets:
-    if summary.get("enforcement") != "active":
+    if summary.get("enforcement") != "active" or summary.get("target", "branch") != "branch":
         continue
     try:
         rs = json.loads(gh("api", f"repos/{repo}/rulesets/{summary['id']}"))
     except (RuntimeError, ValueError, KeyError):
+        unreadable = True
         continue
-    include = rs.get("conditions", {}).get("ref_name", {}).get("include", [])
-    if not any(i in ("~DEFAULT_BRANCH", f"refs/heads/{branch}") for i in include):
+    refs = rs.get("conditions", {}).get("ref_name", {})
+    if not any(map(matches, refs.get("include", []))) or any(map(matches, refs.get("exclude", []))):
         continue
     types = {r.get("type") for r in rs.get("rules", [])}
     if {"pull_request", "deletion", "non_fast_forward"} <= types and not rs.get("bypass_actors"):
+        if "bypass_actors" not in rs:
+            unreadable = True
+            continue
         protected = True
         if "required_status_checks" not in types:
             print(f"gh-ruleset: ruleset {rs.get('name')!r} protects {branch} but requires no status checks (fine for a repo with no CI)")
 if protected:
     print(f"gh-ruleset: {branch} of {repo} is protected by an active ruleset (PR required, no deletion, no force-push, no bypass)")
     sys.exit(0)
+if unreadable:
+    print(f"gh-ruleset: could not read the details of an active ruleset on {repo} — not checked")
+    sys.exit(0)
 print(f"FAIL pre-push github:0:gh-ruleset: no active ruleset on {repo} protects {branch} with pull_request, deletion and non_fast_forward rules and an empty bypass list — add one (rules/07 protected main)", file=sys.stderr)
 sys.exit(1)
-'
+PYTHON
 }
 wants gh-ruleset && run "gh-ruleset (protected main)" gh_ruleset_seat
 
