@@ -578,6 +578,7 @@ running_deferred=1 run $(quote_args "$name" "$@")
     run_seat=$gate_seat; run_label=$name; run_started=$(date +%s)
     if "$@"; then
       run_result=ok
+      if [ "$run_seat" = tests ] && [ "${tests_unmatched:-0}" = 1 ]; then run_result=skipped; fi
     else
       run_result=failed; any_failed=1
       printf 'gate: %s failed\n' "$run_label" >&2
@@ -587,6 +588,9 @@ running_deferred=1 run $(quote_args "$name" "$@")
   fi
   push_seat=$gate_seat; push_label=$name; seat_started=$(date +%s)
   if "$@"; then push_outcome=ok; else push_outcome=failed; fi
+  if [ "$push_seat" = tests ] && [ "$push_outcome" = ok ] && [ "${tests_unmatched:-0}" = 1 ]; then
+    push_outcome=skipped
+  fi
   if [ "$mode" != measure ]; then
     printf 'push-time %s %s %s\n' "$push_seat" "$(( $(date +%s) - seat_started ))" "$push_outcome"
   fi
@@ -728,7 +732,9 @@ guarded_tests() {
   wait "$child" 2>/dev/null
   timed_run_child=
   status=$(cat "$marker" 2>/dev/null)
-  rm -f "$marker" "$marker.tmp" "$pgid_file"
+  tests_unmatched=0
+  if [ -f "$marker.empty" ]; then tests_unmatched=1; fi
+  rm -f "$marker" "$marker.tmp" "$marker.empty" "$pgid_file"
   return "${status:-1}"
 }
 # <pgid file>: the run's process group id when job control gave it one of its own, else nothing.
@@ -883,6 +889,21 @@ remember_failures() {
   { "$@"; echo $? > "$seat_out.status"; } 2>&1 | tee "$seat_out"
   seat_status=$(cat "$seat_out.status" 2>/dev/null)
   seat_status=${seat_status:-1}
+  # Jest and Vitest can exit successfully when the configured suite excluded every
+  # selected test. Do not credit a retry or a whole run with that result.
+  if [ "$seat_status" = 0 ] && tr -d '\033' < "$seat_out" | sed 's/\[[0-9;]*m//g' \
+      | grep -Ei '^[[:space:]]*No (test files|tests) found([, .]|$)' >/dev/null; then
+    printf 'gate-no-tests %s selected no tests. Check the suite and its exclusions.\n' "$runner_now"
+    : > "$marker.empty"
+    if [ -s "${retry_tests:-/dev/null}" ] || [ "${push_retry:-0}" = 1 ] || [ "$scope_kind" = all ]; then
+      printf 'FAIL tests: no tests ran for a required suite or retry\n' >&2
+      if [ "$mode" = full ] && [ -s "${retry_tests:-/dev/null}" ]; then
+        sed 's/^/gate-failed-test /' "$retry_tests"
+      fi
+      rm -f "$seat_out" "$seat_out.status"
+      return 1
+    fi
+  fi
   # ` FAIL  tests/a.test.ts > a name` (vitest), `FAIL tests/a.test.ts` (jest).
   failed=""
   [ "$seat_status" = 0 ] || failed=$(tr -d '\033' < "$seat_out" | sed 's/\[[0-9;]*m//g' \
@@ -988,10 +1009,14 @@ test_runner() {  # the program package.json's test script starts (jest, vitest, 
   echo "${runner_word##*/}"
 }
 jest_related() {  # <what> <listing>: the tests whose imports reach the listed files
+  push_retry=0
+  if [ "$2" != "$scope_files_listing" ]; then push_retry=1; fi
   run "tests (jest --findRelatedTests, $1)" \
     guarded_tests remember_failures jest with_listing "$2" npm test --silent -- --passWithNoTests --findRelatedTests
 }
 vitest_related() {  # <what> <listing>
+  push_retry=0
+  if [ "$2" != "$scope_files_listing" ]; then push_retry=1; fi
   run "tests (vitest related, $1)" \
     guarded_tests remember_failures vitest with_listing "$2" npx --no-install vitest related --run --passWithNoTests
 }
