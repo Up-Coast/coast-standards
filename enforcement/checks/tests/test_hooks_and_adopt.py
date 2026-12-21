@@ -985,9 +985,14 @@ class AdoptTests(unittest.TestCase):
             self.assertEqual(len(re.findall(rf"(?m)^gate-time {seat} ", out)), 1, f"one line for {seat}")
         self.assertRegex(out, r"(?m)^gate-failed-test tests/a\.test\.ts$")
         calls = self._calls(record)
-        for whole in ("npx --no-install tsc --noEmit", "npm test --silent", "npx --no-install eslint . --max-warnings 0",
-                      "npx --no-install prettier --check ."):
+        for whole in ("npx --no-install tsc --noEmit", "npm test --silent", "npx --no-install eslint . --max-warnings 0"):
             self.assertIn(whole, calls)
+        (formatter,) = [call for call in calls if call.startswith("npx --no-install prettier --check .")]
+        self.assertIn("!.coast-eng-standards/**", formatter)
+        self.assertIn("!docs/domain-rules.md", formatter)
+        self.assertIn("!CLAUDE.md", formatter)
+        self.assertNotIn("!AGENTS.md", formatter, "unmanaged project instructions keep their normal formatting")
+        self.assertNotIn("!docs/**", formatter)
         self.assertLess(calls.index("npx --no-install eslint . --max-warnings 0"), calls.index("npm test --silent"),
                         "the tests still run last")
         self.assertNotIn("another push", out)

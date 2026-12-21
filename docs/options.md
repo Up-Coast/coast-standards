@@ -398,6 +398,10 @@ The `pre-commit` hook runs the same check on the staged code files, because Clau
 
 What it costs on an 8-core laptop with 24 GB, measured on a Next.js project of 5,800 TypeScript files: format 1 s and lint 23 s for two files. A type check loads every file the changed files import, so checking four files loaded 2,776 files (46 s, 3 GB of memory); the whole project took 83 s and 4.4 GB. The incremental type check re-reads only what changed since its last run. The test step runs a file's own tests and not every test that imports it: for a file imported across the project, "related tests" was 5,455 tests and 11 minutes.
 
+## Project formatting
+
+Full Prettier checks on web and React Native projects use the project's usual settings and ignore files. They exclude the installed standards directory, checks, platform rule documents, the two writing guides and instruction files containing an installer block. Prettier handles whole files, so review any project notes alongside those blocks separately. Regular project documentation, unmanaged instructions, application code and tests still follow your project settings. The installer leaves your `.prettierignore` alone.
+
 ## Checks after the merge
 
 Set `full_checks.where` to `after-merge` to move the whole set of checks out of the push. [Where the checks run](where-the-checks-run.md) walks through the setups. The push to the default branch then runs the quick checks only: the rules scanner, the formatter and the linter on the changed files, the duplicate-code check, and the protected-branch check. It also runs `own-checks` on changed files that no finish-time check has already passed.
