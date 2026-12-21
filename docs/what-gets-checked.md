@@ -33,6 +33,12 @@ The web route and module checks follow relative paths, TypeScript aliases and lo
 
 An `import type` or `export type` statement creates a module dependency. It cannot make a component reachable from a route. A reachable file still needs a product walkthrough to confirm that the component appears.
 
+### Next.js server entries
+
+Add `import "server-only"` to each public `server.ts` or `index.server.ts` entry, including those in shared modules. The module check looks for a side-effect import. A comment, a type import or a dynamic import cannot protect the entry.
+
+This check applies to web packages that list `next` in dependencies, devDependencies or peerDependencies. It covers the JavaScript and TypeScript variants except explicit CommonJS files (`.cjs`, `.cts`). Run the Next.js production build to catch a Client Component reaching a protected entry through another file. Review computed imports and packages outside the detected app separately.
+
 ### Check which files the module check sees
 
 On web or React Native, run this from the project root. Replace `web` with `react-native` for Expo.

@@ -309,7 +309,7 @@ Each signature needs fixtures in `checks/tests/plants/<platform>/`: `<id>.fail.<
 |---|---|---|
 | `ui-string-literal` | `literals.py` | User-facing text written inline (Swift, Kotlin/XML, TSX/JSX, Python). |
 | `doc-comments` | `check_doc_comments.py` | Public declarations with no doc comment (§6). |
-| `import-matrix` | `import_matrix.py` | Imports between modules: only through a module's front door, never one implementation from another, no cycles (web, React Native, Python), nothing imports the app, shared modules never import a feature. Kinds come from conventions or `.coast/module-kinds.json`. |
+| `import-matrix` | `import_matrix.py` | Imports between modules: only through a module's front door, never one implementation from another, no cycles (web, React Native, Python), nothing imports the app, shared modules never import a feature. Public Next.js server entries need a side-effect import of `server-only`. Kinds come from conventions or `.coast/module-kinds.json`. |
 | `no-modules` | `import_matrix.py` | `advisory`: the project has no feature module. Printed on every push; never a refusal. |
 | `blocking-call` (python) | `async_blocking.py` | Blocking calls inside `async def`. |
 | `test-criterion-tag` | `test_criteria.py` | Tests with no `AC-<n>` or "criterion" in the name, the three lines above, or the first body line. |

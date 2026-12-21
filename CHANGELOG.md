@@ -4,6 +4,18 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 3.2.0 — 2026-12-21
+
+Check the server-only guard on public Next.js module entries.
+
+### Added
+
+- **Next.js server entries need a guard.** The web module check looks for the side-effect import of `server-only` so Next.js can refuse client imports. It checks each package separately and leaves React Native and other web frameworks alone.
+
+### Fixed
+
+- **The web checks read complete import statements.** Adjacent imports and multiline re-exports count as dependencies. Comments and quoted examples no longer create dependencies or satisfy the server guard.
+
 ## 3.1.3 — 2026-12-21
 
 Report effective rule coverage and distinguish resolved references from execution.
