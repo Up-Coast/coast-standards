@@ -16,6 +16,8 @@ Read every matching guide in `{{RULES_DIR}}/` before planning the change. Rechec
 
 Document each module and named function as you work. Follow the [project documentation guide]({{STANDARDS_URL}}/docs/project-documentation.md). Refresh the local reference with `python3 "{{CHECKS_DIR}}/project_docs.py" --write` after source edits. Verify user instructions in the product.
 
+Check the actual effects of functions you rely on. Follow MOD-14 for deferred work. On adoption or audit run `python3 "{{CHECKS_DIR}}/project_docs.py" --deferred`. Report missing effects without starting unrelated features.
+
 ### Enforcement
 
 Apply `{{RULES_DOCUMENT}}` within the assignment. Respect the builder's original instructions, corrections and exclusions. Resolve routine details yourself. Review the full diff and its effects against those instructions, including anything the builder said to leave alone.

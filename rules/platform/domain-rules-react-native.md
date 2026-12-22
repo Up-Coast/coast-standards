@@ -1,4 +1,4 @@
-<!-- coast-standards-release: 3.4.0 -->
+<!-- coast-standards-release: 4.8.0 -->
 # Project rules
 
 Your project's rules: edit, delete or add any; reviewers check every change against this file. Each rule ends with what checks it: `review` a reviewer, `scan:` the scanner refuses it, `ratchet:` a count that may only fall, `advisory:` reported only, `tool:`, `tsc`, `eslint` or `prettier` the pre-push hook, `process` the pipeline or a person. Write every rule so a reviewer can answer yes or no. The app ships to both stores, so both stores' policies apply wherever a rule names them.
@@ -114,6 +114,10 @@ Why, with every source and where practitioners disagree: [Research: modular arch
 
 - **MOD-12** Modules are workspace packages laid out by Expo's monorepo guide: the app in `apps/<name>/`, modules in `packages/<name>/`, each with an `index.ts` (its package `exports`) as its interface. The app's Expo Router `app/` folder is the composition root. [check: scan:import-matrix, review]
 - **MOD-13** State is React state, context or an established external store. Modules call each other's interfaces with promises, and the app composes their screens. [check: review]
+
+<!-- shared-section: shared/deferred.md -->
+- **MOD-14** Trace required effects through the implementation and verify what the caller observes. Only an explicitly deferred optional effect may return `notImplementedYet`. Document `@deferred missing effect | caller behaviour` on that function. Handle the result explicitly. Never report a missing effect as saved, queued or successful. Remove the marker when the effect works and prove it through the caller. [check: scan:unfinished-function, review]
+<!-- end shared-section -->
 
 ## Coding (C)
 

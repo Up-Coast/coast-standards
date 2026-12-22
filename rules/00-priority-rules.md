@@ -67,6 +67,8 @@ Ask the builder only when the evidence leaves a consequential product or policy 
 Write the failing test first. Never weaken a test or mark a failing task done.
 [check: scan:test-weakened, review]
 
+Before relying on a capability, check the actual implementation and the resulting state. A signature, a flag or a passing mock cannot establish that an effect occurs. Follow MOD-14 for approved deferrals. Report missing effects in plain language even when the surrounding work succeeds. [check: review]
+
 ## 7. Finish at the authorized destination
 
 Commit when authorized by the task or agreed workflow. The integrator completes the approved merge and push in the same session when authorized. For local work, review branches or pending approvals, hand off the revision and remaining checks. A hook cannot grant permission to publish. [check: session:unpushed-at-stop, process]

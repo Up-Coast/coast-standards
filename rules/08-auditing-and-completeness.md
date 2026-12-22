@@ -20,9 +20,13 @@ Read this when a task audits a project, reviews a restructure or claims work is 
    - For a public API, compare the approved contract and tests against the actual revision. Check the selected callers, denials, error codes and side effects. Inspect changes to mocks, assertions, snapshots, fixtures and the commands that choose tests. Demand the independent result for the exact revision.
    - Every stage or step in the spec: is it in the sequence the runtime runs?
 4. **Check the paths tests never take**: conditions no fixture sets, such as a flag false in every fixture or a branch no sample data reaches.
-5. **File every finding that session** in the pending-work list: what it is, what happens today on that path, severity.
+5. **Report each finding** with current behaviour, reachability and severity. Use the project's existing tracker when required. Follow MOD-14 for callable deferrals.
 6. **Rank by what a user can reach.** Say which findings a user can reach today, and how.
 7. **Retire false completeness claims.** Prove "everything not listed is done" with a sweep or delete it, and state what was checked and when. [check: process]
+
+## Check deferred work
+
+Run `project_docs.py --deferred` from the installed checks directory against the current working tree. Compare each result with the actual decision and its consumers. Investigate empty functions and stale markers. Follow indirect calls, adapters, successful returns, optional branches and jobs through to their effects. A clean scan cannot prove these effects. An audit or standards upgrade alone grants no permission to implement a missing feature. [check: review]
 
 ## Review a restructure across sessions
 
@@ -56,7 +60,7 @@ Add each significant audit miss here with the mechanical check that would have c
 | A displayed option no step read. | Display was tested, not use. | Trace every displayed value to the logic that acts on it. |
 | Exported code called only by tests. | Tests count as callers. | Grep every exported function for callers outside tests. |
 | Documents nothing installed. | Nobody checked use. | Every shipped file or asset needs code that puts it in place. |
-| A gap in a decision record, never filed. | Nobody compared log and list. | Every decision naming unfinished work needs a filed task. |
+| A gap in a decision record, never filed. | Nobody compared log and list. | Check each approved deferral against the live source inventory and the caller. Use the project's existing tracking policy. |
 | No stored per-project platform; every stage built for one. | Capabilities were checked alone. | Fill a stage × variant table (platform, project type, tier, locale) after checking every stage can read the stored variant. |
 | An assumed capability no spec described. | Sweeps compared code to specs. | Audit the claims, not just the specs. |
 | A false "everything else is built" page. | Inherited unchecked. | Treat completeness claims as unverified until swept; remove unproven ones. |

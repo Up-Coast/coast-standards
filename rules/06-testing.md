@@ -1,6 +1,6 @@
 # Testing
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-22*
 
 Read this when a task writes, changes or runs tests. Use the platform’s TEST rules. Keep all safety checks in force.
 
@@ -11,6 +11,10 @@ Read this when a task writes, changes or runs tests. Use the platform’s TEST r
 - **Trace acceptance criteria to evidence.** Reuse existing tests. State each criterion in the test or its adjacent comment. The scanner checks for a reference. Use a criterion reference such as `AC-1` or the word `criterion` beside the test declaration. [check: scan:test-criterion-tag]
 - **Never weaken a test to make it pass. Never mark a failing task complete. Never start the next task with the app broken.** The scanner detects common skip, focus and trivial assertion patterns. A reviewer checks removed assertions, changed expectations, snapshots, mocks and test selection. [check: scan:test-weakened, review]
 - **Merge-gating tests are hermetic.** Isolate external services. Run live-service tests separately with explicit opt-in. [check: scan:hermetic-test]
+
+## Verify a deferred effect
+
+Exercise the real decision at the caller. Prove the allowed outcome still succeeds, the missing effect remains absent and no false receipt, permission, retry or success event appears. If the effect is required, prove the caller stops safely. When implementing the effect, replace the temporary absence expectation with evidence of the real effect. Keep every still-valid regression and review the changed expectation against the approved requirement. [check: review]
 
 ## What counts as coverage
 

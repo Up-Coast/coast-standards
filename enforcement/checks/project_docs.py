@@ -3,6 +3,8 @@
 
 Run from the repository root. --write refreshes the local Markdown and JSON copies.
 --check returns 1 on missing module overviews or undocumented named functions.
+--deferred lists declared deferrals and possible stubs independently of module adoption.
+Combine it with --check to fail on possible stubs or incomplete source inventory.
 The report does not import or execute application code.
 """
 
@@ -21,6 +23,7 @@ import tempfile
 
 sys.dont_write_bytecode = True
 import check_doc_comments as comments
+import deferred_work
 import import_matrix as matrix
 import layout
 import runs
@@ -117,14 +120,15 @@ def product_source(path):
     return True
 
 
-def collect(platform):
+def collect(platform, deferred_only=False):
     settings = layout.load()
     paths = set(git("ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0")) - {""}
     ignores = tuple(settings.value(key).rstrip("/") + "/" for key in
                     ("state_dir", "checks_dir", "hooks_dir", "skills_dir", "session_hook_dir"))
-    modules = inventory(platform)
+    modules = {} if deferred_only else inventory(platform)
     owners = {file: module for module in modules.values() for file in module.files}
-    groups, missing, problems = {}, [], []
+    groups, missing, problems, deferred = {}, [], [], []
+    scanned = False
     for path in sorted(paths):
         if path.startswith(ignores) or not product_source(path):
             continue
@@ -134,6 +138,15 @@ def collect(platform):
         if not safe_file(path):
             if os.path.lexists(path):
                 problems.append(f"{path}: skipped linked or non-regular source")
+            continue
+        try:
+            source = Path(path).read_text(encoding="utf-8")
+            deferred.extend(dict(path=path, **r) for r in deferred_work.inspect(path, source, strict=True))
+            scanned = True
+        except (UnicodeError, OSError, SyntaxError, ValueError) as error:
+            problems.append(f"{path}: {error}")
+            continue
+        if deferred_only:
             continue
         module = owners.get(path)
         key = module.root if module else "(unassigned)"
@@ -148,7 +161,6 @@ def collect(platform):
             problems.append(f"{path}: no module assigned by the import check")
         rows = groups[key]["files"][path] = []
         try:
-            source = Path(path).read_text(encoding="utf-8")
             for name, kind, line, doc in symbols(source, language):
                 text = (doc or "").strip()
                 rows.append({"name": name, "kind": kind, "line": line, "doc": text})
@@ -156,14 +168,27 @@ def collect(platform):
                     missing.append(f"{path}:{line}: {name} needs a description")
         except (UnicodeError, OSError, SyntaxError, ValueError) as error:
             problems.append(f"{path}: {error}")
-    if not groups:
+    if not scanned:
         problems.append("No product sources detected. Check the platform and source layout.")
-    return {"platform": platform, "modules": groups, "missing": missing, "problems": problems}
+    return {"platform": platform, "modules": groups, "missing": missing, "problems": problems, "deferred": deferred}
 
 
 def literal(value):
     """Render code identifiers and paths as plain text even when they contain Markdown."""
     return "<code>" + html.escape(str(value)) + "</code>"
+
+
+def capability_summary(report):
+    """Show unresolved bodies and explicit deferrals separately, even without a tracker."""
+    rows = report["deferred"]
+    count = sum(r["status"] == "deferred" for r in rows)
+    return f"{count} declared deferral(s), {len(rows) - count} possible unfinished function(s)."
+
+
+def capability_lines(report):
+    for r in report["deferred"]:
+        detail = (f'{r["missing"]} | {r["fallback"]}' if r["status"] == "deferred" else r["issue"])
+        yield f'{r["path"]}:{r["line"]} {r["name"]} [{r["status"]}] {detail}'
 
 
 def markdown(report):
@@ -172,6 +197,10 @@ def markdown(report):
     lines = ["# Project reference", "", f'{report["platform"]} · Groups {len(groups)} · Declarations {count}', "",
              "Local source inventory including internal helpers. A listed declaration is not necessarily public.",
              "Check the source and consumer tests for behaviour. Review before sharing.", ""]
+    if report["deferred"]:
+        lines += ["## Deferred work and functions to review", "", capability_summary(report), ""]
+        lines.extend("- " + literal(row) for row in capability_lines(report))
+        lines.append("")
     for root, group in sorted(groups.items()):
         lines += ["## " + literal(root), "", "Kind " + literal(group["kind"]), ""]
         if group["guide"]:
@@ -201,6 +230,7 @@ def write_local(report):
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False) as output:
             output.write(content)
         os.replace(output.name, directory / name)
+    print(capability_summary(report))
     print(f"Project reference in {directory}/reference.md and reference.json. "
           f"{len(report['missing'])} documentation gap(s), {len(report['problems'])} inventory issue(s).")
 
@@ -212,13 +242,27 @@ def main():
     output.add_argument("--json", action="store_true")
     output.add_argument("--write", action="store_true")
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--deferred", action="store_true", help="report current deferrals and possible stubs")
     args = parser.parse_args()
     try:
         os.chdir(git("rev-parse", "--show-toplevel").strip())
         platform = args.platform or Path(layout.load().state_file("platform")).read_text(encoding="utf-8").strip()
         if platform not in matrix.LAYOUT_OF_PLATFORM:
             parser.error(f"unknown platform {platform!r}")
-        report = collect(platform)
+        report = collect(platform, deferred_only=args.deferred)
+        if args.deferred:
+            if args.write:
+                parser.error("--write always includes deferrals. Omit --deferred to refresh the full reference.")
+            if args.json:
+                print(json.dumps({k: report[k] for k in ("platform", "deferred", "problems")}, ensure_ascii=False))
+            else:
+                print(capability_summary(report))
+                for row in capability_lines(report):
+                    print(row)
+                for problem in report["problems"]:
+                    print(problem)
+            return int(args.check and bool(report["problems"] or
+                                          any(r["status"] == "review" for r in report["deferred"])))
         if args.write:
             write_local(report)
         elif args.json:

@@ -203,9 +203,10 @@ class Change:
     every line is new) and, when the content the diff describes is not the worktree file, the
     ``git show`` spec that reads it (``:path`` for the index, ``<head>:path`` for a commit)."""
 
-    __slots__ = ("path", "lines", "status", "blob")
+    __slots__ = ("path", "lines", "status", "blob", "deletions")
 
-    def __init__(self, path, lines, status="A", blob=None):
+    def __init__(self, path, lines, status="A", blob=None, deletions=()):
+        self.deletions = deletions
         self.path, self.lines, self.status, self.blob = path, lines, status, blob
 
     def text(self):
@@ -246,12 +247,18 @@ def file_diff(status, old, path, *diff_args):
     return git("diff", "--unified=0", "-M", "-C", *diff_args, "--", *pathspec)
 
 
+def diff_change(path, status, diff, blob=None):
+    """Also keep deletion-only gaps, expressed as the line just before each gap."""
+    gaps = tuple(int(n) for n in re.findall(r"^@@ -\d+(?:,\d+)? \+(\d+),0 @@", diff, re.M))
+    return Change(path, added_lines_from_diff(diff), status, blob, gaps)
+
+
 def changed_files(mode, base, head):
     """[Change] for the mode — what the change adds."""
     if mode == "files":
         return [Change(path, list(enumerate(read_lines(path), 1))) for path in head if os.path.isfile(path)]
     if mode == "staged":
-        return [Change(path, added_lines_from_diff(file_diff(status, old, path, "--cached")), status, f":{path}")
+        return [diff_change(path, status, file_diff(status, old, path, "--cached"), f":{path}")
                 for status, old, path in name_status("--cached")]
     if head == WORKTREE:
         names = name_status(base)
@@ -264,9 +271,9 @@ def changed_files(mode, base, head):
         if head == WORKTREE:
             if not tracked(path):
                 continue
-            out.append(Change(path, added_lines_from_diff(file_diff(status, old, path, base)), status))
+            out.append(diff_change(path, status, file_diff(status, old, path, base)))
         else:
-            out.append(Change(path, added_lines_from_diff(file_diff(status, old, path, f"{base}..{head}")), status, f"{head}:{path}"))
+            out.append(diff_change(path, status, file_diff(status, old, path, f"{base}..{head}"), f"{head}:{path}"))
     for path in untracked:
         if os.path.isfile(path):
             out.append(Change(path, list(enumerate(read_lines(path), 1))))
@@ -543,6 +550,9 @@ def builtin_hits(signature, path, text):
     if signature["id"] == "blocking-call":
         import async_blocking  # beside this file
         return async_blocking.hits(path, text)
+    if signature["id"] == "unfinished-function":
+        import deferred_work
+        return [(r["line"], r["issue"]) for r in deferred_work.inspect(path, text) if r["status"] == "review"]
     if signature["id"] == "test-criterion-tag":
         import test_criteria  # beside this file
         return test_criteria.hits(path, text)
@@ -656,6 +666,20 @@ def builtin_added_hits(signature, change):
     text = change.text()
     if text is None:
         return []
+    if signature["id"] == "unfinished-function":
+        import deferred_work
+        from bisect import bisect_left
+        if not deferred_work.comments.is_product_source(change.path):
+            return []
+        added = sorted(number for number, _ in change.lines)
+        hits = []
+        for row in deferred_work.inspect(change.path, text):
+            start, end = row["start"], row["end"]
+            pos = bisect_left(added, start)
+            if (pos < len(added) and added[pos] <= end) or any(start <= gap < end for gap in change.deletions):
+                if row["status"] == "review":
+                    hits.append((row["line"], row["issue"]))
+        return hits
     added = {number for number, _ in change.lines}
     if signature["id"] == "type-size":
         import type_size  # beside this file

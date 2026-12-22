@@ -294,6 +294,8 @@ class AdoptTests(unittest.TestCase):
         self.assertIn("Rules enforced by a check", claude_md)
         self.assertIn("coast-standards: end", claude_md)
         self.assertIn("project_docs.py", claude_md)
+        self.assertIn("MOD-14", self.project.read("docs/domain-rules.md"))
+        self.assertIn("def inspect(", self.project.read(".coast-eng-standards/checks/deferred_work.py"))
         reference = self.project.read(".git/coast-eng-standards-gate/reference.json")
         self.assertIn("Sources/App/One.swift", reference)
         self.assertNotIn("reference.json", self.project.read(".coast-eng-standards/installed.json"))
@@ -363,6 +365,7 @@ class AdoptTests(unittest.TestCase):
         self.assertIn('"tools/checks/own_checks.py" --worktree', text)
         guide = "10-development-environment.md"
         for instructions in (text, project.read("CLAUDE.md")):
+            self.assertIn('"tools/checks/project_docs.py" --deferred', instructions)
             self.assertIn("original instructions", instructions)
             self.assertNotIn("before other work", instructions)
             self.assertRegex(instructions, r"01-working-style\.md.*routine engineering decisions")

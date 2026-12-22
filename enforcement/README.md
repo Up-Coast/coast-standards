@@ -96,6 +96,7 @@ coast-engineering-standards (this repo): the one home
 │   ├── checks/
 │   │   ├── check_rules.py        the scanner: signatures × path classes × diff
 │   │   ├── scope.py              what a push changed: none / files / all, and the affected modules
+│   │   ├── deferred_work.py     the unfinished-function check and deferral inventory
 │   │   ├── check_doc_comments.py the doc-comment check
 │   │   ├── verify_rules.py       rule documents ↔ checks; the enforced/total number
 │   │   ├── battery.json          per platform: linters, configs, tools, scanner, hook files

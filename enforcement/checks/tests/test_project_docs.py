@@ -83,3 +83,27 @@ class ReferenceTest(unittest.TestCase):
                 report = json.loads(self.run_docs(platform, "--json"))
                 rows = next(m["files"][path] for m in report["modules"].values() if path in m["files"])
                 self.assertIn(("Stock.reserve", "Reserve stock."), [(row["name"], row["doc"]) for row in rows])
+
+    def test_deferred_work_is_rebuilt_and_the_stale_marker_fails(self):
+        path = "src/modules/audio/index.ts"
+        self.write("src/modules/audio/MODULE.md", "# Audio\n\nStore audio.\n")
+        tag = "/** @deferred Audio storage <pending> | Keep the script */\n"
+        source = "export function saveBlocks() { return SaveResult.NotImplementedYet; }"
+        self.write(path, tag + source)
+        report = json.loads(self.run_docs("web", "--json", "--deferred", "--check"))
+        self.assertEqual(report["deferred"][0]["name"], "saveBlocks")
+        self.assertEqual(report["deferred"][0]["path"], path)
+        self.assertIn("Keep the script", self.run_docs("web", "--deferred"))
+        self.assertIn("&lt;pending&gt;", self.run_docs("web"))
+        self.write(path, tag + source.replace("SaveResult.NotImplementedYet", "writeBlocks()"))
+        self.assertIn("saveBlocks", self.run_docs("web", "--deferred", "--check", expected=1))
+        self.write(path, "export function saveBlocks() {}")
+        self.assertIn("saveBlocks", self.run_docs("web", "--deferred", "--check", expected=1))
+        self.write(path, "/** Save audio. */\nexport function saveBlocks() { return writeBlocks(); }")
+        self.assertEqual(json.loads(self.run_docs("web", "--deferred", "--json", "--check"))["deferred"], [])
+
+    def test_standalone_gap_check_is_independent_of_module_adoption(self):
+        self.write("src/legacy.ts", "function save() { persist(); }\n")
+        self.assertEqual(json.loads(self.run_docs("web", "--deferred", "--json", "--check"))["problems"], [])
+        self.write("src/legacy.ts", "function save() { // TODO\n}\n")
+        self.assertIn("save", self.run_docs("web", "--deferred", "--check", expected=1))
