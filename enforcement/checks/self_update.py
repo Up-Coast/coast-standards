@@ -12,7 +12,7 @@ one in ``<state_dir>/standards-version`` exists:
 2. A release with a higher major version than the project's is never installed here: the session
    is told the major exists and follows the release the project carries. A major is adopted on
    purpose, per project, by running the installer with ``--release``.
-3. Otherwise the release is fetched (releases.py), its own adopt.py installs it with ``--yes``,
+3. On a clean branch the release is fetched (releases.py), its own adopt.py installs it with ``--yes``,
    and the files it wrote are committed on their own, as one commit on the current branch. Nothing
    is pushed: the push gate runs when the session pushes.
 4. The session is told what changed (the changelog sections between the two releases) and what
@@ -26,6 +26,7 @@ Stdlib only; shipped into the project's checks directory.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -82,7 +83,7 @@ def dirty_paths(root):
     """Every path git reports as changed or untracked, relative to the root."""
     listing = git(root, "status", "--porcelain", "--untracked-files=all", "-z", strip=False)  # the status columns lead with a space
     if listing is None:
-        return set()
+        raise RuntimeError("could not inspect local changes")
     paths, entries = set(), listing.split("\0")
     index = 0
     while index < len(entries):
@@ -90,11 +91,33 @@ def dirty_paths(root):
         index += 1
         if len(entry) < 4:
             continue
-        if "__pycache__" not in entry[3:].split("/"):   # a cache folder is never part of an update
-            paths.add(entry[3:])
+        paths.add(entry[3:])
         if entry[0] in "RC":   # a rename carries its old path as the next entry
             index += 1
     return paths
+
+
+def checkout(root):
+    """Identify the current branch and commit, including a switch to another branch at the same commit."""
+    return git(root, "symbolic-ref", "-q", "HEAD"), git(root, "rev-parse", "--verify", "HEAD")
+
+
+def matches_install(root, paths, expected):
+    """Verify the changed files still match the installer's writes before staging any of them."""
+    if not isinstance(expected, dict) or not paths.issubset(expected):
+        return False
+    for relative in paths:
+        path = os.path.join(root, relative)
+        if expected[relative] is None:
+            if os.path.lexists(path):
+                return False
+        elif os.path.islink(path) or not os.path.isfile(path):
+            return False
+        else:
+            with open(path, "rb") as handle:
+                if hashlib.sha256(handle.read()).hexdigest() != expected[relative]:
+                    return False
+    return True
 
 
 def signature_rows(path):
@@ -160,20 +183,28 @@ def _update(root):
     remote, head = remote_version(root, version_file)
     if remote and not releases.is_newer(newest, remote):
         return [f"Coast Engineering Standards {newest} is already on {head} (this checkout carries {installed}). "
-                f"Merge or rebase onto {head} before other work: it brings the new release and the fixes the "
-                "session that installed it made. Do not re-apply the new rules here."]
+                f"Use the project's approved process to bring in {head} when authorized. "
+                "Keep pinned review branches at their agreed revision. Do not re-apply the new rules here."]
     newest_major, installed_major = releases.parse(newest), releases.parse(installed)
     if newest_major and installed_major and newest_major[0] > installed_major[0]:
         return [MAJOR_HELD.format(newest=newest, installed=installed)]
     checks = os.path.join(root, layout["checks_dir"])
     before_rows = signature_rows(os.path.join(checks, SIGNATURES_FILE))
-    before_dirty = dirty_paths(root)
+    start = checkout(root)
+    if not all(start):
+        return [f"Coast Engineering Standards update deferred on a detached or uncommitted checkout. Following {installed}."]
+    deferred = f"Coast Engineering Standards update deferred due to local changes. Following {installed}."
+    if dirty_paths(root):
+        return [deferred]
     try:
         release_dir = releases.fetch_release(newest)
     except releases.ReleaseError as error:
         return [f"Coast Engineering Standards {newest} is out but could not be fetched ({error}); this session follows {installed}."]
+    if checkout(root) != start or dirty_paths(root):
+        return [deferred]
     try:
-        done = subprocess.run([sys.executable, os.path.join(release_dir, "enforcement", "adopt.py"), root, "--yes"],
+        done = subprocess.run([sys.executable, os.path.join(release_dir, "enforcement", "adopt.py"), root, "--yes",
+                               "--report-changes"],
                               cwd=root, capture_output=True, text=True, timeout=ADOPT_TIMEOUT_SECONDS,
                               env=CHILD_ENV)
     except subprocess.TimeoutExpired:
@@ -183,11 +214,21 @@ def _update(root):
         tail = " / ".join((done.stdout + done.stderr).strip().splitlines()[-3:])
         return [f"Coast Engineering Standards {newest}: the install failed ({tail}); this session follows {installed}."]
     lines = [f"Coast Engineering Standards updated itself: {installed} → {newest}."]
-    written = sorted(dirty_paths(root) - before_dirty)
-    if written:
+    changed = dirty_paths(root)
+    try:
+        expected = json.loads(done.stdout.splitlines()[-1])
+    except (ValueError, IndexError):
+        expected = None
+    if (checkout(root) != start or git(root, "diff", "--cached", "--quiet") is None
+            or not matches_install(root, changed, expected)):
+        return [f"Coast Engineering Standards {newest}: checkout or file changes during installation. "
+                "Review the working tree before continuing. Nothing staged by the updater, nothing committed."]
+    if changed:
+        written = sorted(changed)
         message = f"Coast Engineering Standards {installed.split('+', 1)[0]} → {newest} (self-update)"
-        staged = git(root, "add", "-A", "--", *written)
-        committed = staged is not None and git(root, "commit", "-q", "-m", message, "--", *written, timeout=180) is not None
+        staged = git(root, "--literal-pathspecs", "add", "-A", "--", *written)
+        committed = (staged is not None and checkout(root) == start and matches_install(root, changed, expected)
+                     and git(root, "--literal-pathspecs", "commit", "-q", "-m", message, "--", *written, timeout=180) is not None)
         if committed:
             lines.append(f"Committed on its own as \"{message}\" ({git(root, 'rev-parse', '--short', 'HEAD')}); "
                          "it goes out with this session's next push.")

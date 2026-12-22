@@ -347,32 +347,56 @@ seat_scope() {
 # for half an hour and losing the race again.
 lock="$(git rev-parse --git-common-dir)/$layout_lock_name"
 
-release_push_lock() { rm -rf "$lock"; }
-# A signal to the hook (a person's Ctrl-C) releases the lock, kills a test run still going
-# (guarded_tests sets these two while one runs) and stops the gate.
+# Keep all disposable hook files under one unique directory. Leave TMPDIR alone:
+# external tools and cross-checkout locks must still see the same machine directory.
+gate_scratch=$(mktemp -d "${TMPDIR:-/tmp}/${layout_temp_prefix}gate.XXXXXXXX") || exit 1
+readonly gate_scratch
+owns_lock=0
+finish_gate() {
+  if [ "$owns_lock" = 1 ]; then
+    rmdir "$lock/pid-$$" && rmdir "$lock"
+  fi
+  rm -rf -- "${gate_scratch:?}"
+}
 timed_run_child=; timed_run_pgid_file=
 stop_on_signal() {
   [ -n "$timed_run_child" ] && kill_tree "$timed_run_child" "$(own_group "$timed_run_pgid_file")"
-  release_push_lock; trap - EXIT; exit 130
+  exit 130
 }
+trap finish_gate EXIT
+trap stop_on_signal HUP INT TERM
 
-lock_age() {  # seconds since the lock directory was made — its own mtime, which exists the
-              # instant mkdir succeeds (a start-time file left a window in which a second
-              # push read "no start time", called the live lock stale and took it too)
-  python3 -c 'import os, sys, time
+# Legacy locks are empty. New locks identify the owning process. Leave a live
+# owner, a symlink or any unknown contents alone, even after the age threshold.
+release_stale_lock() {
+  python3 -c 'import os, re, sys, time
 try:
-    print(int(time.time() - os.stat(sys.argv[1]).st_mtime))
-except OSError:
-    print(0)' "$lock" 2>/dev/null || echo 0
+    lock = sys.argv[1]
+    fd = os.open(lock, os.O_DIRECTORY | os.O_NOFOLLOW)
+    age = int(time.time() - os.fstat(fd).st_mtime)
+    if age <= 3600:
+        sys.exit(1)
+    entries = os.listdir(fd)
+    if entries:
+        if len(entries) != 1 or not re.fullmatch(r"pid-[1-9][0-9]*", entries[0]):
+            sys.exit(1)
+        try:
+            os.kill(int(entries[0][4:]), 0)
+            sys.exit(1)
+        except ProcessLookupError:
+            os.rmdir(entries[0], dir_fd=fd)
+    if not os.path.samestat(os.fstat(fd), os.lstat(lock)):
+        sys.exit(1)
+    os.rmdir(lock)
+    print(f"gate: breaking a push lock left behind ({age}s old)")
+except (OSError, ValueError, OverflowError):
+    sys.exit(1)' "$lock"
 }
 
 take_push_lock() {
   waited=0
   while ! mkdir "$lock" 2>/dev/null; do
-    age=$(lock_age)
-    if [ "$age" -gt 3600 ]; then
-      printf 'gate: breaking a push lock left behind (%ss old)\n' "$age"
-      rm -rf "$lock"
+    if release_stale_lock; then
       continue
     fi
     [ "$waited" -eq 0 ] && printf 'gate: another push is running in this checkout — waiting for it to finish\n'
@@ -383,8 +407,8 @@ take_push_lock() {
       return 1
     fi
   done
-  trap 'release_push_lock' EXIT
-  trap stop_on_signal INT TERM
+  mkdir "$lock/pid-$$" || { rmdir "$lock"; return 1; }
+  owns_lock=1
   [ "$waited" -gt 0 ] && printf 'gate: the other push finished after %ss; starting this one\n' "$waited"
   return 0
 }
@@ -408,8 +432,8 @@ remote_still_ours() {
 # is not HEAD this way); --measure never reads stdin.
 refs_file=""
 if [ ! -t 0 ] && { [ "$mode" = push ] || [ "$mode" = seat ]; }; then
-  refs_file=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}refs.XXXXXX") || refs_file=""
-  [ -n "$refs_file" ] && cat > "$refs_file"
+  refs_file="$gate_scratch/refs"
+  cat > "$refs_file" || exit 1
 fi
 
 if [ "$seats" = all ] && [ "$keep_going" = 0 ]; then
@@ -478,21 +502,20 @@ if [ -n "$refs_file" ] && [ -s "$refs_file" ]; then
 fi
 if [ "$work_branch_push" = 1 ]; then
   printf 'gate: work branches only — no check runs; the push to %s judges every commit it brings in\n' "$default_branch"
-  [ -n "$refs_file" ] && rm -f "$refs_file"
   exit 0
 fi
 
-scope_files_listing=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}scope.XXXXXX") || exit 1
-scope_measured_listing=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}scope.XXXXXX") || exit 1
-scope_tests_listing=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}scope.XXXXXX") || exit 1
-scope_only_testing_listing=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}scope.XXXXXX") || exit 1
-scope_direct_tests_listing=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}scope.XXXXXX") || exit 1
+scope_files_listing="$gate_scratch/files"
+scope_measured_listing="$gate_scratch/measured"
+scope_tests_listing="$gate_scratch/tests"
+scope_only_testing_listing="$gate_scratch/only-testing"
+scope_direct_tests_listing="$gate_scratch/direct-tests"
 own_files_listing=""; scope_paths_from=""
 if [ "$measure" = 1 ]; then
   scope_args="--all"   # a measurement is the whole tree, always
 elif [ "$mode" = own ]; then
   # The files the agent changed that still exist: they are the scope, with no range around them.
-  own_files_listing=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}own.XXXXXX") || exit 1
+  own_files_listing="$gate_scratch/own"
   while IFS= read -r path; do
     [ -n "$path" ] && [ -f "$path" ] && printf '%s\n' "$path"
   done < "$own_listing" > "$own_files_listing"
@@ -665,7 +688,7 @@ print(" ".join(t["name"] for t in json.load(sys.stdin).get("targets", [])))' 2>/
 # <id> <measured listing or ""> <command…>: run the tool into a log, echo the log, judge.
 ratcheted_run() {
   id=$1; measured=$2; shift 2
-  log=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}gate.XXXXXX") || return 1
+  log=$(mktemp "$gate_scratch/gate.XXXXXX") || return 1
   "$@" > "$log" 2>&1
   status=$?
   if [ "$id" = build-warnings ] || [ "$measure" = 1 ]; then cat "$log"; else head -n 40 "$log"; fi
@@ -719,7 +742,7 @@ kill_tree() {
 # own exit status, carried through a marker file (a background job's exit is not askable from sh
 # without waiting on it). A signal to the hook itself kills the run (stop_on_signal).
 guarded_tests() {
-  marker=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}run.XXXXXX") || return 1
+  marker=$(mktemp "$gate_scratch/run.XXXXXX") || return 1
   rm -f "$marker"
   pgid_file="$marker.pgid"
   ( set -m 2>/dev/null
@@ -749,7 +772,7 @@ count_lines() { wc -l < "$1" | tr -d ' '; }
 # kind (a scoped push), or a SKIPPED line when the changed code has none of them.
 listed_seat() {
   seat=$1; kind=$2; shift 2
-  listing=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}files.XXXXXX") || return 1
+  listing=$(mktemp "$gate_scratch/files.XXXXXX") || return 1
   grep -iE "\.($kind)\$" "$scope_files_listing" > "$listing" || true
   if [ ! -s "$listing" ]; then
     printf 'gate: %s SKIPPED — no %s file among the changed code\n' "$seat" "$kind"
@@ -788,7 +811,7 @@ per_file() {  # <id> — the baseline entry carries the per-file map a scoped ru
 # counts the lines, a strict run is the tool's own verdict.
 findings_seat() {
   id=$1; seat=$2; kind=$3; shift 3
-  listing=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}files.XXXXXX") || return 1
+  listing=$(mktemp "$gate_scratch/files.XXXXXX") || return 1
   measured=""
   if [ "$scope_kind" = files ] && { ! ratcheted "$id" || per_file "$id"; }; then
     grep -iE "\.($kind)\$" "$scope_files_listing" > "$listing" || true
@@ -830,7 +853,7 @@ sys.exit(0 if any(n.endswith(("Tests", "UITests")) for n in names) else 1)' && e
 # run on the Mac's Designed-for-iPad destination, which needs no simulator to boot.
 xcode_tests() {  # <scheme> [<xcodebuild argument>…] (the finish-time check passes -only-testing:…)
   scheme=$1; shift
-  log=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}tests.XXXXXX") || return 1
+  log=$(mktemp "$gate_scratch/tests.XXXXXX") || return 1
   xcodebuild test -quiet -scheme "$scheme" -destination "$(xcode_test_destination)" CODE_SIGNING_ALLOWED=NO "$@" > "$log" 2>&1
   status=$?
   if [ $status -ne 0 ] && [ "$platform" = ios ] && grep -q 'Unable to find a device matching the provided destination' "$log"; then
@@ -867,7 +890,7 @@ retry_listing() {
      || ! git merge-base --is-ancestor "$rec_tip" "$push_tip" 2>/dev/null; then
     echo "$listing"; return
   fi
-  retry=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}retry.XXXXXX") || { echo "$listing"; return; }
+  retry=$(mktemp "$gate_scratch/retry.XXXXXX") || { echo "$listing"; return; }
   tail -n +2 "$failed_record" > "$retry.failed"
   git diff --name-only "$rec_tip" "$push_tip" > "$retry.changed" 2>/dev/null || : > "$retry.changed"
   sort -u "$retry.failed" "$retry.changed" | while IFS= read -r path; do
@@ -885,7 +908,7 @@ retry_listing() {
 # --own leaves the push's record alone.
 remember_failures() {
   runner_now=$1; shift
-  seat_out=$(mktemp "${TMPDIR:-/tmp}/${layout_temp_prefix}tests.XXXXXX") || { "$@"; return $?; }
+  seat_out=$(mktemp "$gate_scratch/tests.XXXXXX") || { "$@"; return $?; }
   { "$@"; echo $? > "$seat_out.status"; } 2>&1 | tee "$seat_out"
   seat_status=$(cat "$seat_out.status" 2>/dev/null)
   seat_status=${seat_status:-1}
@@ -1187,7 +1210,6 @@ if [ "$mode" = own ]; then
       exit 1
       ;;
   esac
-  rm -f "$scope_files_listing" "$scope_measured_listing" "$scope_tests_listing" "$scope_only_testing_listing" "$scope_direct_tests_listing" "$own_files_listing"
   if [ "$any_failed" = 1 ]; then
     printf 'gate: own checks: some failed — fix what the lines above print\n'
     exit 1
@@ -1461,13 +1483,12 @@ jscpd_seat() {
   # files and design bundles, with the project's own paths.json merged in.
   non_code=$(python3 "$checks/check_rules.py" --non-code-globs --platform "$platform") || return 1
   ignore="$layout_jscpd_ignore,$non_code"
-  scratch=${TMPDIR:-/tmp}/${layout_temp_prefix}jscpd.$$
-  mkdir -p "$scratch"
+  scratch="$gate_scratch/jscpd"
+  mkdir "$scratch" || return 1
   # shellcheck disable=SC2086
   $bin . --min-tokens 50 --ignore "$ignore" --reporters json --output "$scratch" --silent >/dev/null 2>&1
   if [ ! -f "$scratch/jscpd-report.json" ]; then
     echo "FAIL pre-push toolchain:0:jscpd: jscpd wrote no report" >&2
-    rm -rf "$scratch"
     return 1
   fi
   python3 -c '
@@ -1486,7 +1507,6 @@ print(f"jscpd: {len(clones)} duplicated block(s) — every one refuses; fix them
 sys.exit(1)
 ' "$scratch/jscpd-report.json"
   status=$?
-  rm -rf "$scratch"
   return $status
 }
 wants jscpd && scoped jscpd && run "jscpd (no duplicated code)" jscpd_seat
@@ -1597,8 +1617,6 @@ fi
 
 run_deferred_tests
 flush_seat_time
-[ -n "$refs_file" ] && rm -f "$refs_file"
-rm -f "$scope_files_listing" "$scope_measured_listing" "$scope_tests_listing" "$scope_only_testing_listing" "$scope_direct_tests_listing"
 
 if [ "$any_failed" = 1 ]; then
   printf 'gate: the battery is red — the gate-time lines above name the seats that failed\n'

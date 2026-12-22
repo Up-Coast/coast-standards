@@ -20,6 +20,7 @@ import datetime as _dt
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import subprocess
@@ -57,7 +58,8 @@ def shipped_ios_rules():
 
 
 # No test reaches the network: the newest version and main's tarball default to files that are not there.
-NO_RELEASES = tempfile.mkdtemp(prefix="coast-eng-standards-no-releases-")
+_offline = tempfile.TemporaryDirectory(prefix="coast-eng-standards-no-releases-")
+NO_RELEASES = _offline.name
 
 
 def clean_env(**overrides):
@@ -359,6 +361,12 @@ class AdoptTests(unittest.TestCase):
             self.assertIn(path, text)
             self.assertIn(path, project.read("CLAUDE.md"))
         self.assertIn('"tools/checks/own_checks.py" --worktree', text)
+        guide = "10-development-environment.md"
+        for instructions in (text, project.read("CLAUDE.md")):
+            self.assertRegex(instructions, rf"{guide}.*temporary files")
+            self.assertRegex(instructions, r"02-architecture-and-code\.md.*restructure")
+            self.assertRegex(instructions, r"08-auditing-and-completeness\.md.*restructure")
+        self.assertIn(guide, project.read(".coast-eng-standards/rules/00-priority-rules.md"))
         self.assertNotIn("{{", text)
         project.write("AGENTS.md", text.replace("tools/checks", "obsolete") + "\nMy notes below.\n")
         self.assertEqual(project.adopt()[0], 0)
@@ -769,9 +777,15 @@ class AdoptTests(unittest.TestCase):
         # files that failed plus the tests the new changes reach, not the whole related set.
         base, tip = self._vitest_project()
         overrides, record = self._stub("npx", self.FAILING_VITEST)
+        temporary = tempfile.TemporaryDirectory(prefix="other tasks ")
+        self.addCleanup(temporary.cleanup)
+        overrides["TMPDIR"] = temporary.name
+        neighbor = "coast-eng-standards-scope.keep"
+        os.mkdir(os.path.join(temporary.name, neighbor))
         code, out = self.project.hook("pre-push", "--seat", "tests", stdin=self._push_refs(base, tip),
                                       env=clean_env(STUB_FAIL="1", **overrides))
         self.assertNotEqual(code, 0, out)
+        self.assertEqual(os.listdir(temporary.name), [neighbor], "a refusal cleans up only its own files")
         self.project.write("src/two.ts", "export const two = 22;\n")
         self.project.commit("the fix")
         fixed = sh(self.project.path, "git", "rev-parse", "HEAD")
@@ -779,6 +793,7 @@ class AdoptTests(unittest.TestCase):
                                       env=clean_env(**overrides))
         self.assertEqual(code, 0, out)
         self.assertIn(f"a retry of {tip[:8]} runs the 1 test file(s) that failed there", out)
+        self.assertEqual(os.listdir(temporary.name), [neighbor], "a retry leaves no temporary listing")
         self.assertEqual(self._calls(record)[-1],
                          "npx --no-install vitest related --run --passWithNoTests src/two.ts tests/a.test.ts")
         self.assertFalse(os.path.exists(os.path.join(self.project.path, ".git", "coast-eng-standards-gate", "failed-tests")),
@@ -1415,6 +1430,8 @@ class AdoptTests(unittest.TestCase):
         with open(os.path.join(REPO_ROOT, "skills", "write-developer-documentation", "SKILL.md"), encoding="utf-8") as handle:
             self.assertEqual(self.project.read(developer), handle.read())
         self.assertTrue(os.path.isfile(os.path.join(self.project.path, guide)))
+        for skill in (developer, guide):
+            self.assertNotRegex(self.project.read(skill), r"(?i)\b(?:opus|sonnet)\b|the model you are running on")
         block = self.project.read("CLAUDE.md")
         self.assertIn("follow the writing guides in `.claude/skills/write-developer-documentation/SKILL.md`", block)
         self.assertIn("They are guidance, not checks", block)
@@ -1748,9 +1765,18 @@ class HookTests(unittest.TestCase):
         self.stop_push(waiting)
         self.assertTrue(said, "the waiting push says why it waits")
         shutil.rmtree(lock, ignore_errors=True)
+        # Age alone cannot release another live process's lock.
+        os.makedirs(os.path.join(lock, f"pid-{os.getpid()}"))
+        two_hours_ago = time.time() - 7200
+        os.utime(lock, (two_hours_ago, two_hours_ago))
+        waiting = self.start_push()
+        said = self.gate_says(waiting, "another push is running in this checkout")
+        self.stop_push(waiting)
+        self.assertTrue(said, "a long-running push keeps its lock")
+        self.assertTrue(os.path.isdir(os.path.join(lock, f"pid-{os.getpid()}")))
+        shutil.rmtree(lock)
         # A lock left behind by a dead push is broken, not waited on for ever.
         os.makedirs(lock, exist_ok=True)
-        two_hours_ago = time.time() - 7200
         os.utime(lock, (two_hours_ago, two_hours_ago))
         stale = self.start_push()
         said = self.gate_says(stale, "breaking a push lock left behind")
@@ -1759,25 +1785,28 @@ class HookTests(unittest.TestCase):
         shutil.rmtree(lock, ignore_errors=True)
 
     def gate_says(self, push, words, seconds=60):
-        """True once the running hook has written ``words`` to its own log (<git dir>/coast-eng-standards-gate/push.*).
-        Read from the log, not the pipe: killing the hook's process group can drop what tee had not
-        yet passed on, and a loaded machine needs more than a fixed few seconds to get there."""
-        gate = os.path.join(self.project.path, ".git", "coast-eng-standards-gate")
-        deadline = time.time() + seconds
-        while time.time() < deadline:
-            for name in (os.listdir(gate) if os.path.isdir(gate) else []):
-                if name.startswith("push.") and words in open(os.path.join(gate, name), encoding="utf-8", errors="replace").read():
-                    return True
-            if push.poll() is not None:
-                return False
-            time.sleep(0.5)
+        """Read this push's output even if the hook already renamed its temporary log."""
+        deadline = time.monotonic() + seconds
+        output = b""
+        while (left := deadline - time.monotonic()) > 0:
+            if not select.select([push.stdout], [], [], left)[0]:
+                break
+            chunk = os.read(push.stdout.fileno(), 4096)
+            if not chunk:
+                break
+            output += chunk
+            if words.encode() in output:
+                return True
         return False
 
     def start_push(self):
         """The pre-push hook as git would run it, in a process group of its own."""
+        # SIGKILL in stop_push prevents shell traps from removing this run's files.
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
         return subprocess.Popen(["sh", os.path.join(self.project.path, ".githooks", "pre-push"), "origin", "x"],
                                 cwd=self.project.path, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True, env=clean_env(), start_new_session=True)
+                                stderr=subprocess.STDOUT, text=True, env=clean_env(TMPDIR=scratch.name), start_new_session=True)
 
     def stop_push(self, push):
         """Kills the hook's whole process group and returns what it printed. The hook runs itself
@@ -2047,6 +2076,57 @@ class SelfUpdateTests(unittest.TestCase):
         self.assertIn(f"auto_update is off (config): this session follows {self.older}.", out)
         self.assertEqual(self.project.read(".coast-eng-standards/standards-version").strip(), self.older)
 
+    def test_auto_update_defers_when_the_checkout_has_unfinished_work(self):
+        p = self.project
+        p.write("untracked.md", "Keep this")
+        p.write("CLAUDE.md", "Work in progress")
+        sh(p.path, "git", "add", "CLAUDE.md")
+        p.write("CLAUDE.md", "More edits")
+        before = p.snapshot()
+        head = sh(p.path, "git", "rev-parse", "HEAD")
+        self.assertIn("local changes", self.run_update())
+        self.assertEqual(before, p.snapshot())
+        self.assertEqual(sh(p.path, "git", "show", ":CLAUDE.md"), "Work in progress")
+        self.assertEqual(sh(p.path, "git", "rev-parse", "HEAD"), head)
+
+    def test_an_incomplete_cache_is_never_deleted_by_the_installer(self):
+        folder = os.path.join(self.work.name, "cache", self.number)
+        os.makedirs(folder)
+        private = os.path.join(folder, "notes")
+        with open(private, "w") as handle:
+            handle.write("keep")
+        self.assertIn("cache", self.run_update())
+        with open(private) as handle:
+            self.assertEqual(handle.read(), "keep")
+        self.assertEqual(self.project.read(".coast-eng-standards/standards-version").strip(), self.older)
+
+    def check_edit_during_update(self, command):
+        tool = os.path.join(self.work.name, "project-tool")
+        with open(tool, "w") as handle:
+            handle.write(f"#!/bin/sh\n{command}\n")
+        os.chmod(tool, 0o755)
+        self.env["JSCPD_BIN"] = tool
+        head = sh(self.project.path, "git", "rev-parse", "HEAD")
+        self.assertIn("nothing committed", self.run_update())
+        self.assertEqual(sh(self.project.path, "git", "rev-parse", "HEAD"), head)
+        self.assertEqual(sh(self.project.path, "git", "diff", "--cached", "--name-only"), "")
+
+    def test_edits_during_installation_are_never_swept_into_the_update(self):
+        self.check_edit_during_update("echo private > notes.txt")
+        self.assertEqual(self.project.read("notes.txt"), "private\n")
+
+    def test_a_detached_review_stays_on_the_selected_revision(self):
+        p = self.project
+        sh(p.path, "git", "switch", "--detach")
+        head = sh(p.path, "git", "rev-parse", "HEAD")
+        self.assertIn("detached", self.run_update())
+        self.assertEqual(sh(p.path, "git", "rev-parse", "HEAD"), head)
+        self.assertEqual(sh(p.path, "git", "status", "--porcelain"), "")
+
+    def test_an_edit_to_an_installed_file_after_it_was_written_is_left_for_review(self):
+        self.check_edit_during_update("echo 'Local edit' >> CLAUDE.md")
+        self.assertIn("Local edit", self.project.read("CLAUDE.md"))
+
     def test_when_the_remote_already_carries_it_the_session_merges_instead(self):
         origin = os.path.join(self.work.name, "origin.git")
         sh(self.work.name, "git", "init", "-q", "--bare", "-b", "main", origin)
@@ -2114,6 +2194,24 @@ class SelfUpdateTests(unittest.TestCase):
 
 
 class ReleasesModuleTests(unittest.TestCase):
+    def test_only_matching_releases_in_real_cache_directories_are_reused(self):
+        from unittest import mock
+        sys.path.insert(0, CHECKS_DIR)
+        import releases
+        with tempfile.TemporaryDirectory() as cache, mock.patch.object(releases, "CACHE_DIR", cache):
+            folder = os.path.join(cache, "3.0.0")
+            os.makedirs(os.path.join(folder, "enforcement"))
+            with open(os.path.join(folder, "CHECKS-VERSION"), "w") as handle:
+                handle.write("3.0.0")
+            with open(os.path.join(folder, "enforcement", "adopt.py"), "w") as handle:
+                handle.write("# installer")
+            self.assertEqual(releases.fetch_release("3.0.0"), folder)
+            os.rename(folder, os.path.join(cache, "3.0.2"))
+            os.symlink(os.path.join(cache, "3.0.2"), folder)
+            for version in ("3.0.0", "3.0.2", "../3.0.0"):
+                with self.subTest(version=version), self.assertRaises(releases.ReleaseError):
+                    releases.fetch_release(version)
+
     def test_versions_compare_as_numbers_and_ignore_the_commit(self):
         sys.path.insert(0, CHECKS_DIR)
         import releases

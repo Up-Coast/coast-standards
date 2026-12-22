@@ -1,8 +1,16 @@
 # Keep module APIs compatible
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-22*
 
 A module can keep the same name, imports and types while starting to return another account’s records. The import checker enforces the dependency boundary. Consumer tests and the reviewer establish what the caller can rely on.
+
+## Review the design before copying it
+
+Suppose completing a request removes a reminder. If the list only displays open requests, reading their current state may be enough. If people can snooze reminders and other services rely on them while nobody has the list open, a saved reminder may have its own lifecycle.
+
+Trace the decision through every writer, including automatic ones. Try the simpler path against the agreed outcomes. If a required effect must survive a crash, test an interruption after commit, a retry and duplicate delivery. If the worker remains, check who consumes its output with the screen removed. If the whole capability is optional, check what stops producing work and how outstanding items are handled. Keep delivery safeguards wherever the outcome depends on them.
+
+Include the decision and the evidence in the existing review. For a large restructure, revisit earlier work against the same starting revision. Distinguish a verified simplification from a dependency that moved elsewhere. See [Architecture and code](../rules/02-architecture-and-code.md).
 
 ## Decide what callers rely on
 

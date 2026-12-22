@@ -4,6 +4,39 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.6.0 — 2026-12-22
+
+Keep product decisions with the builder and protect local work during agent sessions.
+
+### Changed
+
+- **Review the whole restructure.** Trace real user outcomes, compare simpler alternatives and check indirect effects across earlier changes. Bring product decisions to the builder directly, one at a time. Keep the technical record for the next engineer.
+- **Use representative data safely.** Verify affected journeys in an isolated running build. Check every screen during a full design audit. A test instruction grants no access to production.
+- **Respect chosen tools and destinations.** Agents keep personal model settings, preview installations and stage only reviewed files on the authorized branch. The quickstart leaves existing release directories in place.
+
+### Fixed
+
+- **Protect unfinished work during updates.** Once installed, the updater waits on dirty and detached checkouts. It checks the branch and the installer's file list and contents before staging. It preserves unexpected files in the release cache.
+- **Require a direct deployment request.** Claude Code no longer treats status questions as approval. Device-test exceptions require the exact arguments. The hook saves a decision instead of the message. Older prompt files stay private in the Git directory for the owner to review.
+
+## 4.5.0 — 2026-12-22
+
+Keep temporary work bounded and protect the files needed for handoff.
+
+### Added
+
+- **Workspace housekeeping for Claude Code and Codex.** Agents limit temporary copies, preserve review evidence and report large leftovers. Routine cleanup excludes shared tools, databases and unpublished work.
+
+### Changed
+
+- **Respect local and review-only assignments.** Integration reminders distinguish outstanding work from permission to merge. Branch deletion requires separate authorization.
+- **Writing guides work across models.** Both guides drop the model announcement. The installer keeps locally edited copies.
+
+### Fixed
+
+- **Discard temporary check files.** Refused pushes and retries clean up their own lists. Finish-time checks keep compact results and preserve diagnostics across a successful retry.
+- **Protect long-running pushes.** An hour-old lock with a live owner or unknown contents stays in place.
+
 ## 4.4.4 — 2026-12-21
 
 Keep incomplete verification visible and recognize nested source folders in Swift modules.

@@ -1,6 +1,6 @@
 # When a check stops you
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-22*
 
 ## Reading a refusal
 
@@ -90,8 +90,8 @@ A person can let one through until a date with a `full-run-once` entry in `.coas
 
 **Means:** an agent tried a deploy command, and your latest message did not ask for a deploy. A deploy command is `deploy.command`, a package script named `deploy…`, `release…` or `publish…`, or a known deploy tool such as `vercel --prod` or `firebase deploy`.
 
-1. Agents: merge to the default branch and stop there. Say in one line that the work is merged and not deployed.
-2. To deploy, say so in your own message with one of `deploy.ask_words` (`deploy`, `release`, `ship`). Otherwise the nightly run deploys. A product with no test server can list its device-test deploy in `deploy.test_commands`, and a session then runs that command without an ask ([Deploying for device testing](options.md#deploying-for-device-testing)). See [Where the checks run](where-the-checks-run.md#how-do-i-deploy-now).
+1. Leave the work on the agreed branch. Report what was committed, pushed or deployed. A refusal gives no permission to merge.
+2. For an authorized deployment, give a short direct instruction such as “Please deploy to staging.” Device testing can use an [exact listed command](options.md#deploying-for-device-testing) within the assigned scope. Scheduled deployments require a configured runner.
 
 ## "The build failed on a warning"
 

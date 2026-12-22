@@ -1,6 +1,6 @@
 # Coast Engineering Standards Enforcement — Developer Guide
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-22*
 
 The technical reference for developers who adopt or maintain the enforcement layer: the scanner, the hooks and the installer. The current release number is in the root `CHECKS-VERSION`. The design and build plan are in [README.md](README.md).
 
@@ -104,7 +104,7 @@ Pinned versions are in [TOOLCHAIN.md](TOOLCHAIN.md).
    python3 enforcement/adopt.py /path/to/project --platform ios
    ```
 
-3. Commit what it wrote, and push. The first push runs every check.
+3. Review and stage only the installation changes. Follow the approved branch and push instructions. The default branch uses the configured check schedule.
 
 A first adoption:
 
@@ -132,7 +132,7 @@ A re-run replaces governing files, keeps seeds you edited, lowers baselines whos
 | Flag | Use |
 |---|---|
 | `--measure-tools [format,lint]` | Re-measure the tool baselines (a list without `build` skips the build). |
-| `--lower-baselines` | Write only the two baselines, lowering counts that fell. Installs nothing; an agent may run it. |
+| `--lower-baselines` | Lower ratchet counts that fell. Installs nothing; an agent may run it. |
 
 ### 3.4 Run the checks by hand
 
@@ -523,7 +523,7 @@ The exit status is 1 when any seat failed. Their output is not written to `last-
 
 ### 8.5 One push at a time
 
-A lock directory in the git directory lets one push run per checkout. A lock older than an hour is removed. After waiting, the hook fetches again and stops quickly if the remote moved ahead of this branch.
+Each hook run keeps its temporary lists and reports in a private folder and removes it on exit. A forced kill can leave that folder behind. The shared Git directory holds a push lock with the process ID in a subdirectory. After an hour the hook can reclaim an empty legacy lock or one whose owner has exited. It leaves live owners and unexpected contents alone. After waiting, the hook fetches again and stops quickly if the remote moved ahead of this branch.
 
 ### 8.6 Excusing a seat
 
@@ -565,6 +565,7 @@ own_checks.py --status               the last result in this checkout
 - A fingerprint of the paths and their content hashes is compared with the session's last result. A pass requires matching paths, contents and checkout inputs. It exits 0 at once on a hit. The same failing content exits 2 with the stored lines.
 - Otherwise it takes the machine lock and runs `pre-push --own` under `own_checks.seconds`. Pass: exit 0, and each file’s path and content hash join `<git dir>/coast-eng-standards-gate/own/passed.json` for the current inputs. Fail: exit 2 with the failing pieces and failure lines on stderr. Past the limit: the process group is killed, exit 0, and stdout says `NOT JUDGED`.
 - `--range` passes at once when all changed paths and contents at `<tip>` match the cache for the checkout inputs, and otherwise runs `pre-push --own` on them. A failure exits 1 with `FAIL own-checks <tip>:0:<piece>: …`.
+- Each run discards its temporary input list and successful output. The latest failed or incomplete run with output for each session or command keeps its log in `<git dir>/coast-eng-standards-gate/own/`. Successful retries preserve that log.
 - Every run appends `{"date", "session", "files", "result", "failed", "seconds"}` to `<git common dir>/coast-eng-standards-gate/own-checks.jsonl`. `result` is `pass`, `fail`, `cached-pass`, `cached-fail` or `not-judged`.
 - The machine lock is the directory `<temp prefix>heavy.lock` in the system temp folder, holding the holder's pid. A lock whose pid is dead is broken. The lock wait and the run share the one time limit.
 
@@ -661,10 +662,10 @@ Behaviour follows Anthropic's hooks reference (https://code.claude.com/docs/en/h
 | `unpushed-at-stop` | Stop | ending a turn with uncommitted source changes, or the first turn after a commit that is not on the remote's default branch (a pushed work branch does not count; later turns get a note until the next commit) |
 | `own-checks-at-stop` | PostToolUse (edit tools), Stop, SubagentStop | ending a turn while format, lint, types or the direct tests fail on the files this session (or this agent) changed. PostToolUse only records the file. Runs `own_checks.py` (§8.8). It does not pass on `stop_hook_active`. |
 | `full-run-once` | PreToolUse (Bash) | a whole test run or whole type check that `full_check.py may-run` refuses (§8.8). Without `full_check.py` it passes. |
-| `deploy-needs-ask` | UserPromptSubmit, PreToolUse (Bash) | a deploy command when the builder's latest message holds none of `deploy.ask_words`, unless the command starts with one in `deploy.test_commands`. UserPromptSubmit stores the message in `<git dir>/coast-eng-standards-gate/asks/<session_id>`. |
+| `deploy-needs-ask` | UserPromptSubmit, PreToolUse (Bash) | Recognized deployment commands need a direct request or an exact `deploy.test_commands` entry. A positive decision stores a digest of deployment settings under `<git dir>/coast-eng-standards-gate/deploy-requests/<session digest>`. The next prompt clears it. |
 | `rules-at-start` | SessionStart | nothing; first runs `self_update.py` when `auto_update` is on, then prints the platform, ratchet counts and what will be refused, and the `nightly.py red` line when the default branch is red on record |
 
-**`rules-at-start` and the self-update.** `rules-at-start` calls `update(root)` in `checks/self_update.py` before it reads the rules. The update is not a hook of its own: the hooks of one event run in parallel, so a separate hook could not finish before the rules are read. Its timeout in `claude-settings.json` is 600 seconds, because an update runs the installer. What the update does, step by step, is in [Automatic updates](../docs/options.md#automatic-updates). `checks/releases.py` is the one reader of published versions, shared with `adopt.py --release`.
+**`rules-at-start` and the self-update.** `rules-at-start` calls `update(root)` in `checks/self_update.py` before it reads the rules. On a clean branch the updater uses the installer’s internal `--report-changes` output to verify file contents and deletions before staging. It leaves unexpected changes for review. The update runs inside the startup hook because the hooks of one event run in parallel, so a separate hook could not finish before the rules are read. Its timeout in `claude-settings.json` is 600 seconds, because an update runs the installer. What the update does, step by step, is in [Automatic updates](../docs/options.md#automatic-updates). `checks/releases.py` is the one reader of published versions, shared with `adopt.py --release`.
 
 **`infra-command`** refuses `fly`/`flyctl`, `wrangler`, `cloudflared`, `terraform`/`tofu`, `pulumi`, `doctl`, `aws`, `gcloud`, `az` and `nsupdate`, unless the command is read-only (for example `fly status`, `aws s3 ls`, `terraform plan`). It also refuses `gh repo delete`, `gh secret|variable|ruleset`, and mutating `gh api` calls on repo settings endpoints.
 
@@ -676,7 +677,7 @@ Bash hooks split a command on `&&`, `||`, `;`, pipes and newlines, and look insi
 
 **Where the hooks load.** Claude Code reads the project's `.claude/settings.json` from the session's primary working directory ([settings](https://code.claude.com/docs/en/settings)). A session opened in a parent folder or another project runs none of these hooks; the git hooks still run.
 
-**What counts as a deploy command** for `deploy-needs-ask`: `deploy.command`; a package script named `deploy…`, `release…` or `publish…`; `fly deploy`; `wrangler deploy|publish`; `vercel --prod|deploy`; `netlify deploy`; `firebase deploy`; `gcloud … deploy`; `eas submit|update`; a fastlane `release`, `deploy` or `beta` lane; `xcrun altool --upload-app`. An ask word matches as a whole word in any of its forms (deploy, deploys, deployed, deploying). A command passes with no ask when it has the same program as an entry of `deploy.test_commands` and its arguments start with that entry's arguments.
+**What counts as a deploy command** for `deploy-needs-ask`: `deploy.command`; a package script named `deploy…`, `release…` or `publish…`; `fly deploy`; `wrangler deploy|publish`; `vercel --prod|deploy`; `netlify deploy`; `firebase deploy`; `gcloud … deploy`; `eas submit|update`; a fastlane `release`, `deploy` or `beta` lane; `xcrun altool --upload-app`. A direct request must match a configured verb in a short instruction. The device-test exception compares all shell words of the command. See [Deployment settings](../docs/options.md#the-nightly-deploy) for limits.
 
 **What counts as a whole run** for `full-run-once`: `vitest` or `jest` with no file, `related` or `--findRelatedTests`; `tsc` with `--noEmit` or `-b` and no file; `pytest` or `python -m pytest|unittest` with no path, `-k` or node id; `swift test` without `--filter`; `xcodebuild test` without `-only-testing`; `gradlew test` without `--tests`; an npm, pnpm, yarn or bun script whose text is one of these; `pre-push --full`.
 
@@ -820,7 +821,7 @@ What holds this:
 - When `main` moves, CI tags the commit `v<version>` and publishes the release. This does not wait for CI's test run: the pre-push hook already ran the full suite. It fails if that tag already marks another commit.
 - An edit made on the GitHub website skips the pre-push hook. If it did not raise the version, CI fails; raise the version in a follow-up commit.
 
-Do not re-adopt projects by hand as part of a merge. A project with `auto_update` on installs the new version at its next session start, and fixes its code for the new rules there. A major version is the exception: the self-update never installs one, and each project adopts it on purpose with `adopt.py <project> --release <version>`.
+Do not re-adopt projects by hand as part of a merge. Claude Code checks for updates at session start when `auto_update` is on. It defers installation on a dirty or detached checkout. A major version is the exception: the self-update never installs one, and each project adopts it on purpose with `adopt.py <project> --release <version>`.
 
 ### 12.2 Publishing a missing release
 

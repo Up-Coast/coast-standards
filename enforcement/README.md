@@ -1,6 +1,6 @@
 # Rules enforcement: design and build plan
 
-*Last updated: 2026-12-20*
+*Last updated: 2026-12-22*
 
 ## Summary
 
@@ -303,11 +303,11 @@ The committed `.claude/settings.json` wires every hook to one script, `claude-ho
 | `force-push` | `PreToolUse`, `Bash` | Refuses `--force`, `-f`, `--force-with-lease`, `--force-if-includes`, and `+refspec`. | 07 |
 | `scan-at-commit` | `PreToolUse`, `Bash` | On `git commit` (including `git -C <dir> commit`, routed to that repo), runs `check_rules.py --staged`. A failing scan blocks the commit with the FAIL lines. The hook reads the command itself, because the settings `if` filter is only a best-effort prefix match. | 00 §1, §2, §2d |
 | `scan-on-edit` | `PostToolUse`, `Edit\|Write\|MultiEdit` | Runs `check_rules.py --files <path>`. Findings exit 2 so the model sees them (stderr on exit 0 is not shown). Nothing is blocked; the edit already happened. | all machine rules |
-| `unpushed-at-stop` | `Stop` | Refuses to end the turn with commits that are not on the remote's default branch (`refs/remotes/origin/HEAD`, else `origin/main`, else `origin/master`), or with uncommitted source changes: "merge it into <default> and push <default>". A pushed work branch does not count, and a branch with no upstream is compared the same way. The refusal for commits is said once per session for a given set of commits (HEAD and the default branch ref, recorded in the repository's git directory); later turns pass with a one-line note until a new commit arrives, so an integration session that merges and pushes once at the end is told, not nagged. Uncommitted source changes are refused every time. Passes when `stop_hook_active` is true, or when the repository has no remote default branch to compare with (with a note). | 00 §7, 07 |
-| `rules-at-start` | `SessionStart` | When `auto_update` is on, first moves the project to the newest release and commits it (`checks/self_update.py`; see docs/options.md, Automatic updates). Then prints as context: platform and project type, the enforced/total number (read from the CLAUDE.md block `adopt.py` wrote), the review-only rules, the ratchet counts, and one line when the run records say the default branch is red. Always exits 0. | 01 |
+| `unpushed-at-stop` | `Stop` | Refuses to end the turn with commits that are not on the remote's default branch (`refs/remotes/origin/HEAD`, else `origin/main`, else `origin/master`), or with uncommitted source changes. The reminder grants no authority to push or merge. A pushed work branch does not count, and a branch with no upstream is compared the same way. The refusal for commits is said once per session for a given set of commits (HEAD and the default branch ref, recorded in the repository's git directory); later turns pass with a one-line note until a new commit arrives, so an integration session that merges and pushes once at the end is told, not nagged. Uncommitted source changes are refused every time. Passes when `stop_hook_active` is true, or when the repository has no remote default branch to compare with (with a note). | 00 §7, 07 |
+| `rules-at-start` | `SessionStart` | When `auto_update` is on, first checks for a same-major update on a clean branch (`checks/self_update.py`; see docs/options.md, Automatic updates). Then prints as context: platform and project type, the enforced/total number (read from the CLAUDE.md block `adopt.py` wrote), the review-only rules, the ratchet counts, and one line when the run records say the default branch is red. Always exits 0. | 01 |
 | `own-checks-at-stop` | `PostToolUse` (edit tools), `Stop`, `SubagentStop` | PostToolUse records the edited file for the session. Stop and SubagentStop refuse to end the turn while format, lint, types or the direct tests fail on the files this session (or this agent) changed (`checks/own_checks.py`). Does not pass on `stop_hook_active`. | 06 |
 | `full-run-once` | `PreToolUse`, `Bash` | Refuses a whole test run or whole type check when one is already on record for the commit or an ancestor, or when `full_checks.where` is `after-merge` and the records branch exists (`checks/full_check.py may-run`). | 06 |
-| `deploy-needs-ask` | `UserPromptSubmit`, `PreToolUse`, `Bash` | Stores the builder's latest message, and refuses a deploy command unless that message holds one of `deploy.ask_words` or the command starts with one in `deploy.test_commands`. | 00, 07 |
+| `deploy-needs-ask` | `UserPromptSubmit`, `PreToolUse`, `Bash` | Records only a decision tied to the session and deployment settings. Requires a direct request or an exact `deploy.test_commands` match for recognized deployments. | 00, 07 |
 
 How the hook finds its inputs:
 
@@ -390,7 +390,7 @@ Pointing `core.hooksPath` at `.githooks` would silently disable hooks a project 
 
 Two pushes running in the same working tree interfere: their builds cross, and the slower push loses the ref race after a long run. So `pre-push`:
 
-- Takes a lock directory named `coast-eng-standards-push.lock` in the common git dir. `mkdir` is atomic. The lock's age is the directory's own mtime, and a lock older than an hour is broken.
+- Takes a lock directory named `coast-eng-standards-push.lock` in the common git dir. `mkdir` is atomic. The hook reclaims locks older than an hour only when empty or held by a process that has exited. Each run cleans its own temporary files on exit.
 - Prints `gate: another push is running in this checkout — waiting for it to finish` while it waits.
 - After waiting, re-fetches. If the remote moved and the branch does not contain it, it says so at once instead of building.
 - Releases the lock on exit, including Ctrl-C.
@@ -414,7 +414,7 @@ The reasons:
 - **Checking at finish time.** An agent fixes its own work fastest while it is still in front of it. Checking only the files it changed keeps the check to seconds or minutes, and the content hash it records lets the push skip what was already proven.
 - **The whole set runs once per set of commits.** A whole test run or type check uses gigabytes of memory and minutes of time. Running it again on code it already judged finds nothing new. Records on a branch of their own let every machine see what ran, without adding commits to the default branch.
 - **Running it after the merge.** A push that runs the whole suite blocks the builder's machine and queues every other session behind it. After the merge, the cost moves to a machine that has nothing else to do.
-- **Deploys need the builder's words.** A merge and a deploy are separate decisions. The hook reads the builder's own message, so an agent cannot decide on its own that work should go live.
+- **Deploys need the builder's words.** A merge and a deploy are separate decisions. The hook checks for a direct request. Verify the actual destination and account separately.
 - **The fixer has a fixed number of attempts.** After `fixer.attempts`, the builder is told, so a red branch never loops unattended.
 - **Free first.** Self-hosted runners are not billed by GitHub. New installations have no scheduled GitHub-hosted fallback, and `xcode_cloud.py` warns before the 25 free Xcode Cloud hours run out.
 

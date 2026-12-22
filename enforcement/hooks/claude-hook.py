@@ -57,16 +57,16 @@ name; ``verify_rules.py`` resolves it by finding the id in this file and in
   ``git log <remote default branch>..HEAD`` is non-empty (a commit that is
   not on the remote's default branch, whatever its own branch or upstream
   says: a pushed work branch is a backup, not done) or the working tree
-  holds changes to product source, with "merge it into <default> and push
-  <default>". The default branch is ``refs/remotes/origin/HEAD``, else
+  holds changes to product source. A reminder grants no authority to merge.
+  The default branch is ``refs/remotes/origin/HEAD``, else
   ``origin/main``, else ``origin/master``. A branch with no upstream is
   compared the same way. The refusal is said once per set of commits, so an
   integration session can hold commits until its single push.
   ``stop_hook_active: true`` → exit 0 (no loop); no remote default branch
   to compare with → exit 0 with a note.
 * ``rules-at-start`` — SessionStart. First, when the config's ``auto_update`` is
-  true (the default), self_update.py moves the project to the newest release of
-  the standards and commits it, and its lines (what changed, what the new
+  true (the default), self_update.py checks for same-major updates
+  and commits them on a clean branch, and its lines (what changed, what the new
   checks find, the sizing rule) open the output. It runs here and not as a
   hook of its own because the hooks of one event run in parallel, and the
   rules below must be read after the update. Then it prints, as context: the platform and
@@ -89,16 +89,10 @@ name; ``verify_rules.py`` resolves it by finding the id in this file and in
   one of these, one level deep, with the arguments after ``--``; ``pre-push --full``) asks
   ``full_check.py may-run <kind>`` first, and its refusal (exit 2, the reason on stderr) is the
   hook's. Without full_check.py the hook passes.
-* ``deploy-needs-ask`` — UserPromptSubmit and PreToolUse on Bash. UserPromptSubmit stores the
-  ``prompt`` for the session in ``<git dir>/coast-eng-standards-gate/asks/<session_id>`` (the latest only) and
-  passes. PreToolUse refuses a deploy command (the config's ``deploy.command``, a package script
-  named deploy…, release… or publish…, ``fly deploy``, ``wrangler deploy|publish``, ``vercel
-  --prod|deploy``, ``netlify deploy``, ``firebase deploy``, ``gcloud … deploy``, ``eas
-  submit|update``, a fastlane release, deploy or beta lane, ``xcrun altool --upload-app``) unless
-  the stored message holds one of ``deploy.ask_words`` as a whole word in any of its forms; no
-  stored message is a refusal. A command that starts with one of the config's
-  ``deploy.test_commands`` (the same program, the listed arguments first, more after them) passes
-  without an ask: a server deploy that device testing needs, while the product has no test server.
+* ``deploy-needs-ask`` — UserPromptSubmit records only a session decision for the
+  current deployment settings. PreToolUse checks recognized deploy commands against
+  that decision or an exact device-test command. A match is an extra check. The
+  agent must still respect the requested destination and all project permissions.
 
 A hook the project's config switches off (``session_hooks.off`` in the state
 dir's ``config.json``, task E5.3) exits 0 with a one-line note on stderr and
@@ -219,6 +213,7 @@ https://docs.anthropic.com/en/docs/claude-code/hooks redirects there; read
   consecutive blocks."
 """
 
+import hashlib
 import json
 import os
 import re
@@ -818,7 +813,7 @@ def unpushed_at_stop(event):
     default_ref = remote_default_ref(root)
     if not default_ref:
         print("unpushed-at-stop: there is no remote default branch to compare with (no origin/main), so nothing "
-              "can be checked — add the remote and push the default branch when the work is ready to leave this machine.")
+              "can be checked. Report local work and follow the authorized destination.")
         return PASS
     default = default_ref.split("/", 1)[1]
     ahead = run(["git", "log", "--oneline", f"{default_ref}..HEAD"], cwd=root)
@@ -837,16 +832,16 @@ def unpushed_at_stop(event):
         # hours and pushes once at the end, and a refusal at every turn in between
         # only makes it push early and queue behind every other session's gate.
         print(f"unpushed-at-stop: {len(ahead_lines)} commit(s) are still not on {default_ref} "
-              f"(said once; merge into {default} and push {default} before the session ends).")
+              "(said once). Respect the authorized destination and report any outstanding integration.")
         return PASS
-    lines = [f"unpushed-at-stop: merge into {default} and push {default} before finishing."]
+    lines = [f"unpushed-at-stop: Only an authorized integrator may merge into {default} and push {default}."]
     if ahead_lines:
         lines.append(f"{len(ahead_lines)} commit(s) are not on {default_ref}: " + "; ".join(ahead_lines[:5]))
-        lines.append(f"A work branch that is pushed does not count: the work is finished only when it is on {default}.")
+        lines.append(f"A work branch that is pushed does not count as integration into {default}.")
     if changed:
         lines.append("uncommitted changes to product source: " + ", ".join(changed[:10]))
-    lines.append(f"Commit what is finished, merge it into {default}, push {default} (every session's work ends "
-                 "merged and pushed in the same session), then finish.")
+    lines.append("For local or review-only work, leave it at the assigned destination and report the revision "
+                 "and remaining checks. This message grants no permission to commit, push or merge.")
     return refuse(*lines)
 
 
@@ -1019,47 +1014,29 @@ def full_run_once(event):
     return PASS
 
 
-DEPLOY_SENTENCE = ("deploy-needs-ask: nothing is deployed unless the builder asks for it in their own message, or the "
-                   "nightly run does it, or the command is one of the project's listed test deploys "
-                   "(deploy.test_commands). Merge to the default branch and stop there; say in one line that the work "
-                   "is merged and not deployed.")
+DEPLOY_SENTENCE = ("deploy-needs-ask: nothing is deployed unless the builder asks for it in their own message "
+                   "or lists the exact device test command in deploy.test_commands. "
+                   "Report the actual branch and deployment status. For a direct request use 'Please deploy it now.' if configured.")
 DEPLOY_SCRIPT = re.compile(r"^(deploy|release|publish)")
 FASTLANE_DEPLOY_LANES = {"release", "deploy", "beta"}
 
 
-def ask_pattern(word):
-    """A whole word of the builder's message, its forms included: deploy, deploys, deployed, deploying;
-    release, released, releasing; ship, ships, shipped, shipping. Several words match as a phrase."""
-    parts = word.strip().lower().split()
-    if len(parts) > 1:
-        return re.compile(r"\b" + r"\s+".join(re.escape(part) for part in parts) + r"\b", re.IGNORECASE)
-    word = parts[0]
-    if word.endswith("e"):
-        return re.compile(rf"\b{re.escape(word[:-1])}(?:e|es|ed|ing)\b", re.IGNORECASE)
-    return re.compile(rf"\b{re.escape(word)}{re.escape(word[-1])}?(?:s|es|ed|ing)?\b", re.IGNORECASE)
-
-
-# Words that turn an ask word into its opposite when they come just before it ("do not deploy",
-# "don't ship this yet", "without releasing"), and nouns that make it no ask at all ("release notes").
-NEGATIONS = {"not", "don't", "dont", "do't", "never", "no", "without", "nor", "won't", "wont", "shouldn't",
-             "shouldnt", "can't", "cant", "cannot", "stop", "hold", "skip", "avoid"}
-ASK_NOUNS = {"notes", "note", "branch", "candidate", "date", "plan", "schedule", "process", "pipeline", "log"}
-
-
 def asks_for_deploy(prompt, ask_words):
-    """True when the builder's message asks to deploy: an ask word that no negation in the four
-    words before it turns around and that no noun after it makes a name ("release notes")."""
-    text = prompt.replace("\u2019", "'")
-    for word in ask_words:
-        if not word.strip():
-            continue
-        for match in ask_pattern(word).finditer(text):
-            before = re.findall(r"[a-z']+", text[:match.start()].lower())[-4:]
-            after = re.findall(r"[a-z']+", text[match.end():].lower())[:1]
-            if set(before) & NEGATIONS or set(after) & ASK_NOUNS:
-                continue
-            return True
-    return False
+    """Recognize a direct instruction in the final sentence. Ambiguous wording needs clarification."""
+    text = prompt.strip().lower()
+    if not text or "`" in text or "\n" in text or text.startswith(">"):
+        return False
+    request = re.split(r"[.!?]\s+|,\s+then\s+", text)[-1]
+    if request.endswith("?") and not re.match(r"(can|would|could) you\s", request):
+        return False
+    verbs = [r"\s+".join(map(re.escape, word.split())) for word in ask_words if word.strip()]
+    if not verbs:
+        return False
+    pattern = (r"(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:go ahead and\s+)?"
+               r"(?:" + "|".join(verbs) + r")"
+               r"(?:\s+(?:it|this|(?:this|the) (?:build|app|change|version)))?"
+               r"(?:\s+to (?:production|staging|testflight|prod))?(?:\s+now)?(?:,?\s+please)?[.!?]?")
+    return re.fullmatch(pattern, request, re.IGNORECASE) is not None
 
 
 FLY_VALUE_FLAGS = {"-a", "--app", "-c", "--config", "-t", "--access-token", "-o", "--org", "-r", "--region"}
@@ -1105,53 +1082,55 @@ def is_deploy(program, args, configured):
     return False
 
 
-def test_deploy_commands(deploy):
-    """The commands the owner lists in deploy.test_commands, each as (program, args); none when the key is
-    missing, empty or holds no command."""
-    parsed = [program_and_args(words(text)) for text in deploy.get("test_commands") or [] if str(text).strip()]
-    return [command for command in parsed if command[0]]
-
-
-def is_listed_test_deploy(program, args, listed):
-    """Whether one command is a listed test deploy: the same program, and its arguments start with every
-    argument of the listed command (extra arguments after them are fine)."""
-    return any(program == own_program and args[:len(own_args)] == own_args for own_program, own_args in listed)
-
-
-def asks_folder(root):
+def deployment_marker(root, event):
+    """Each checkout and session has its own marker. Ignore older files containing prompt text."""
+    session = event.get("session_id")
+    if not session or not root:
+        return None
     git_dir = run(["git", "rev-parse", "--absolute-git-dir"], cwd=root).stdout.strip()
-    return os.path.join(git_dir, "coast-eng-standards-gate", "asks") if git_dir else None
+    if not git_dir:
+        return None
+    name = hashlib.sha256(str(session).encode()).hexdigest()
+    return os.path.join(git_dir, "coast-eng-standards-gate", "deploy-requests", name)
 
 
 def deploy_needs_ask(event):
-    """UserPromptSubmit: keep the builder's latest message for this session. PreToolUse (Bash): a deploy
-    command passes only when that message asks for one."""
+    """Store only a positive decision tied to the settings. The next message cancels it."""
     root = repo_root(event)
-    folder = asks_folder(root) if root else None
-    if not folder:
-        return PASS
-    ask_file = os.path.join(folder, re.sub(r"[^A-Za-z0-9._-]", "_", str(event.get("session_id") or "session")))
+    marker = deployment_marker(root, event)
+    table = config_of(root) if root else None
+    deploy = (table or {}).get("deploy") or {}
+    decision = hashlib.sha256(json.dumps(deploy, sort_keys=True).encode()).hexdigest()
     if event.get("hook_event_name") == "UserPromptSubmit":
-        os.makedirs(folder, exist_ok=True)
-        with open(ask_file, "w", encoding="utf-8") as handle:
-            handle.write(str(event.get("prompt") or ""))
+        if not marker:
+            return PASS
+        try:
+            if os.path.lexists(marker):
+                os.unlink(marker)
+            if asks_for_deploy(str(event.get("prompt") or ""), deploy.get("ask_words") or []):
+                os.makedirs(os.path.dirname(marker), mode=0o700, exist_ok=True)
+                with open(marker, "x", encoding="utf-8") as handle:
+                    handle.write(decision)
+        except OSError:
+            return refuse("deploy-needs-ask: could not refresh the session decision. Check Git directory permissions.")
         return PASS
-    table = config_of(root) or {}
-    deploy = table.get("deploy") or {}
     own = (deploy.get("command") or "").strip()
     configured = program_and_args(words(own)) if own else None
-    listed = test_deploy_commands(deploy)
+    listed = [words(command) for command in deploy.get("test_commands") or [] if command.strip()]
     for segment, program, args in commands(command_of(event)):
-        if is_listed_test_deploy(program, args, listed) or not is_deploy(program, args, configured):
+        if words(segment) in listed:
             continue
-        try:
-            with open(ask_file, encoding="utf-8") as handle:
-                prompt = handle.read()
-        except OSError:
-            prompt = None
-        if prompt is not None and asks_for_deploy(prompt, deploy.get("ask_words") or []):
-            return PASS
-        return refuse(f"`{segment.strip()}` — {DEPLOY_SENTENCE}")
+        if not is_deploy(program, args, configured) and not any(
+                is_deploy(program, args, program_and_args(command)) for command in listed):
+            continue
+        if marker and table and not os.path.islink(marker):
+            try:
+                with open(marker, encoding="utf-8") as handle:
+                    if handle.read() == decision:
+                        continue
+            except (OSError, UnicodeError):
+                pass
+        return refuse(DEPLOY_SENTENCE)
     return PASS
 
 

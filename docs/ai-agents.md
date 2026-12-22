@@ -1,6 +1,6 @@
 # Working with AI coding agents
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-22*
 
 Claude Code and Codex can use the same installation. The rules, scanner, Git hooks and deployment checks work independently of the editor. You can use Codex directly without installing Claude Code or the Coast Mac app.
 
@@ -48,6 +48,20 @@ If your agent does not follow these imports, open both files directly. Read the 
 
 A new checkout needs no access to the installer's machine to read these rules. Claude Code session start reports missing files. Restore missing files from version control or run the installer for the same release. A count of enabled checks cannot show which guides an agent read.
 
+## Reviewing a restructure
+
+The reviewer compares the full set of changes with the starting revision. Use [the design and contract review](module-contracts.md#review-the-design-before-copying-it) to check whether an existing mechanism is necessary. The agent should tell you directly what became simpler and what still needs attention. Technical evidence belongs in the handoff for the next engineer.
+
+For a product choice, expect one self-contained question in the conversation. For example, “If someone dismisses a reminder on their phone, should it disappear on their laptop too? I recommend yes so they only have to dismiss it once.” How to store that decision is an engineering choice.
+
+## Workspace housekeeping
+
+Both agents read the [workspace rules](../rules/10-development-environment.md) when creating temporary files. For repeated builds, ask for the space used before and after, the evidence kept and the reason for any large files left behind. The same guidance applies when another agent resumes a task.
+
+The installed hooks remove their own temporary file lists and successful finish-time output. They keep the result summary and the latest failure or incomplete log for each check key. The hooks do not sweep your workspace. A reviewer checks the agent’s other temporary outputs and the evidence needed for handoff.
+
+A stop message can flag work missing from the default branch. It grants no permission to merge, push, deploy or delete a branch. For a local or review-only assignment, keep the work at the requested destination and report its status.
+
 ## What Claude Code sees
 
 | When | What |
@@ -60,7 +74,7 @@ A new checkout needs no access to the installer's machine to read these rules. C
 
 ## What Claude Code blocks
 
-These are refused in every permission mode:
+When the corresponding hooks are installed and enabled, they check the following actions. They supplement the permissions of your tools and accounts.
 
 | Action | Why |
 |---|---|
@@ -68,10 +82,10 @@ These are refused in every permission mode:
 | Running `cd somewhere && …` chains | A chained `cd` hides where a command ran; use absolute paths |
 | Changing cloud infrastructure (Fly, Cloudflare, Terraform, AWS, GitHub secrets and rulesets) | It must ask you first. Read-only commands still work. |
 | Skipping hooks (`--no-verify`) or force-pushing | That turns the checks off or rewrites history |
-| Ending its turn with commits that are not on the default branch | A session's work ends merged into the default branch and pushed there; a pushed work branch is a backup, not done |
+| Ending its turn with commits that are not on the default branch | The first reminder flags outstanding integration. Follow the assigned handoff even when the hook mentions the default branch |
 | Ending its turn while format, lint, types or the direct tests fail on the files it changed | Its own work is checked while it is still in front of it |
 | A second whole test run or whole type check on commits that already had one | The whole suite runs once per set of commits; after that, only what failed and what changed |
-| Running a deploy command when your latest message did not ask for a deploy | Work is merged and stops there; deploys happen when you ask, or nightly |
+| Running a recognized deploy command without a direct request | The hook checks a per-session decision or an exact listed device-test command. It leaves message text out of the decision file. See [Deployment settings](options.md#the-nightly-deploy) |
 
 A person can switch individual session hooks off in `.coast-eng-standards/config.json`. See [Options](options.md).
 

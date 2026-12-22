@@ -1,6 +1,6 @@
 # Coast Engineering Standards
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-22*
 
 Engineering rules for software built with AI coding agents, and the checks that enforce them.
 
@@ -9,6 +9,8 @@ Install it into a project and every commit and push is checked against the rules
 Supported platforms: iOS, macOS, Android, React Native, web (TypeScript) and Python services. Full documentation with search: [up-coast.github.io/coast-engineering-standards](https://up-coast.github.io/coast-engineering-standards/).
 
 Use [Codex or Claude Code](docs/ai-agents.md). Add `--codex` to the installer command for project-level `AGENTS.md` instructions. Both use the same local rules and Git hooks. The session hooks below run in Claude Code only.
+
+Both agents follow [workspace housekeeping](docs/ai-agents.md#workspace-housekeeping) during builds and handoffs.
 
 ## How this repo came to be
 
@@ -60,7 +62,7 @@ You need macOS or Linux, `git`, and Python 3.10 or newer. The [quickstart](docs/
    npm install -g jscpd@5.1.2
    ```
 
-2. Fetch the newest release into `~/.cache/coast-standards/<version>/`. No clone is needed. The one-line command is in the [quickstart](docs/quickstart.md); it sets `$v` to the version.
+2. Fetch the newest release into `~/.cache/coast-standards/<version>/`. The [quickstart](docs/quickstart.md) shows how to fetch the published tag and set `$v` to the version.
 
 3. Preview what the installer would change. Nothing is written.
 
@@ -74,13 +76,7 @@ You need macOS or Linux, `git`, and Python 3.10 or newer. The [quickstart](docs/
    python3 ~/.cache/coast-standards/$v/enforcement/adopt.py /path/to/your/project
    ```
 
-5. Commit and push what it wrote.
-
-   ```bash
-   git add -A
-   git commit -m "Adopt Coast Engineering Standards"
-   git push
-   ```
+5. Review `git status --short`, stage only the installation changes and inspect `git diff --cached`. Commit on the agreed branch. Push only when authorized.
 
 6. Name your project's type in its `CLAUDE.md`: app, backend service, data/ML pipeline, or library/CLI. [`rules/PROJECT-TYPES.md`](rules/PROJECT-TYPES.md) says which rules apply to each. A project with a frontend and an API is two types, one per part.
 
@@ -128,7 +124,7 @@ An existing project does not have to fix everything first. The installer counts 
 
 **Already using version 2 or 3?** Read the [version 4 migration steps](docs/options.md#upgrade-from-version-2-or-3) before installing. The project directory, environment prefix and scheduled commands change.
 
-Claude Code checks for updates when a session starts. Codex users run the installer explicitly. A new major version is never installed automatically: you adopt it on purpose with `--release`. The session is then told what changed and to fix the existing code for any new rule: small fixes right away, larger ones only after the builder says yes. Set `auto_update` to `false` in `.coast-eng-standards/config.json` to turn this off. Details: [Automatic updates](docs/options.md#automatic-updates).
+Claude Code checks for updates when a session starts and defers installation on a dirty or detached checkout. Codex users run the installer explicitly. A new major version is never installed automatically: you adopt it on purpose with `--release`. The session is then told what changed and to fix the existing code for any new rule: small fixes right away, larger ones only after the builder says yes. Set `auto_update` to `false` in `.coast-eng-standards/config.json` to turn this off. Details: [Automatic updates](docs/options.md#automatic-updates).
 
 To update by hand:
 
@@ -138,7 +134,7 @@ To update by hand:
    python3 ~/.cache/coast-standards/$v/enforcement/adopt.py /path/to/your/project --release latest
    ```
 
-2. Commit and push the changes.
+2. Review and commit the installation changes on the agreed branch.
 
 What an update does:
 
@@ -195,7 +191,7 @@ The same file also sets:
 
 - `rules.severity`: lower a scanner rule to a baseline count or a warning.
 - `rules.retired_words`: extra words the scanner refuses.
-- `auto_update`: install each new release at the start of a session (default `true`).
+- `auto_update`: check for same-major updates when Claude Code starts (default `true`).
 - `ratchet_days`: how far out a new baseline's deadline is (default 90).
 - `full_checks.where`: run the whole set of checks inside the push (`push`, the default) or after the merge on another machine (`after-merge`).
 - `own_checks`: the pieces and time limit of the check that runs when an AI agent ends its turn.
@@ -233,7 +229,7 @@ When a newer instruction from a project's builder conflicts with a rule here, th
 A refusal prints one line: the check, the file and line, the rule, and what to do.
 
 1. Fix what it names and commit again. This is the answer almost every time.
-2. If a baseline count went down and the push still refuses, record the lower count. Then commit the two baseline files with your change. An AI agent may run this itself, because it can only lower counts.
+2. If a baseline count went down and the push still refuses, record the lower count. Then commit the updated baseline with your change. An AI agent may run this itself, because it can only lower counts.
 
    ```bash
    python3 ~/.cache/coast-standards/$v/enforcement/adopt.py /path/to/your/project --lower-baselines

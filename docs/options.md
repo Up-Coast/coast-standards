@@ -1,6 +1,6 @@
 # Options
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-22*
 
 Every setting you can change, and where it lives. The installer creates all of these files in a `.coast-eng-standards/` folder in your project.
 
@@ -42,7 +42,7 @@ Run the installer as `python3 <release>/enforcement/adopt.py <project> [flags]`.
 | `--org NAME` | The organisation's name. Saved as `owner.org`. |
 | `--release VERSION` | Downloads that version (for example `1.9.1`, or `latest` for the newest) and installs from it instead of from the copy you ran. Use it to update. |
 | `--measure-tools [STEPS]` | Measures the tool baselines again: build warnings, formatter findings, linter findings and a missing test target. A first install does this anyway. Add a list to skip work, for example `--measure-tools format,lint` to measure without building. |
-| `--lower-baselines` | Writes only the two baseline files, measured from the code as it is now. A count that fell is lowered. A count that rose is left and reported. Nothing is installed. Use it when a push is refused because a count went down. An AI agent may run it, because it can only lower counts. It cannot be combined with `--init`, `--measure-tools` or `--secret-scan`, and the project must already be installed. |
+| `--lower-baselines` | Updates the ratchet baseline, measured from the code as it is now. A count that fell is lowered. A count that rose is left and reported. Nothing is installed. Use it when a push is refused because a count went down. An AI agent may run it, because it can only lower counts. It cannot be combined with `--init`, `--measure-tools` or `--secret-scan`, and the project must already be installed. |
 | `--codex` | Adds the project instructions for Codex in `AGENTS.md`. The installer refreshes the managed section on subsequent runs. See [Codex setup](ai-agents.md#codex-setup). |
 | `--ci` | Also installs the template that runs the whole set of checks after each merge: `.github/workflows/coast-eng-standards-main-check.yml` on web, React Native, Android and Python, or `ci_scripts/ci_post_clone.sh` on iOS and macOS. A copy the project changed is kept. See [Checks after the merge](#checks-after-the-merge). |
 | `--secret-scan` | Scans every tracked file for secrets again. A first install always does this. |
@@ -113,7 +113,7 @@ An example with some changes:
 | `session_hooks.off` | list of names | `[]` | AI agent guard-rails that do not run. Names are in the table below. |
 | `linters.off` | list of names | `[]` | Linters and formatters the pre-push hook skips. The installer adds no config file for them. Names are in the table below. |
 | `writing_guides.off` | list of names | `[]` | Writing guides the installer does not add to `.claude/skills/`. Names are in the table below. Switch them off if your project already has its own documentation instructions. |
-| `auto_update` | `true` or `false` | `true` | Keeps the project on the newest release of its major version. At the start of every Claude Code session, the project installs the newest release and commits it on its own. A new major version is never installed this way. Set `false` to stay on the installed release until a person runs the installer. See [Automatic updates](#automatic-updates). |
+| `auto_update` | `true` or `false` | `true` | Keeps the project on the newest release of its major version. Claude Code checks at startup and commits updates locally on a clean branch. A new major version is never installed this way. Set `false` to stay on the installed release until a person runs the installer. See [Automatic updates](#automatic-updates). |
 | `ratchet_days` | whole number, 1 or more | `90` | Days from today to the deadline the installer writes on a new baseline. |
 | `full_checks.where` | `"push"` or `"after-merge"` | `"push"` | Where the whole set of checks runs. `push`: inside the push to the default branch, on the machine that pushes. `after-merge`: somewhere else, after the merge (see [Checks after the merge](#checks-after-the-merge)); the push then runs only the quick checks. |
 | `own_checks.off` | list of names | `[]` | Pieces of the finish-time check that do not run: `format`, `lint`, `types`, `tests`. See [The finish-time check](#the-finish-time-check). |
@@ -121,8 +121,8 @@ An example with some changes:
 | `deploy.command` | text | `""` | The command that deploys the project, for example `npm run deploy`. Blank means the nightly run checks but does not deploy. A session may run this command only when the builder's latest message asks for a deploy. |
 | `deploy.nightly` | `true` or `false` | `true` | Whether the nightly run deploys after its checks pass. `false` switches the nightly deploy off. |
 | `deploy.time` | 24-hour time | `"02:30"` | When the nightly run starts, in the time zone of the machine that runs it. |
-| `deploy.ask_words` | list of words | `["deploy", "release", "ship"]` | The words that count as the builder asking for a deploy. One of them must be in the builder's latest message for a session to run a deploy command. |
-| `deploy.test_commands` | list of commands | `[]` | Deploy commands a session may run without being asked, for example `["firebase deploy --only functions"]`. A command matches when it has the same program and its arguments start with the listed ones. For a product that is not live, has no test server and cannot show new work on the builder's device until the server has it. The session runs it straight from its work, before the push checks. Empty the list when the product is live or a test server exists. See [Deploying for device testing](#deploying-for-device-testing). |
+| `deploy.ask_words` | list of words | `["deploy", "release", "ship"]` | The verbs or phrases the Claude Code hook recognizes in a direct deployment request. |
+| `deploy.test_commands` | list of commands | `[]` | Deploy commands a session may run without being asked, for example `["firebase deploy --only functions"]`. The full command must match, including all arguments. For a product that is not live, has no test server and cannot show new work on the builder's device until the server has it. The session runs it straight from its work, before the push checks. Empty the list when the product is live or a test server exists. See [Deploying for device testing](#deploying-for-device-testing). |
 | `versioning.scheme` | `semver`, `calver` or `custom` | `"semver"` | How an agent decides a release's version from what changed since the last one. `semver` is the convention in `rules/07-documentation-git-process.md`: 0.x for betas, 1.0 for the first public launch, minor for new functionality, patch for bug fixes only, major for something significant. `calver` builds the version from the release date. `custom` uses the text in `versioning.custom`. |
 | `versioning.custom` | text | `""` | Your own version scheme, in a sentence or two, for example `major.week.build, as in 1.26.2 for week 2 of 2026`. Required when `versioning.scheme` is `custom`, and an agent follows it instead of the default. With `calver` it may describe the form of the date. |
 | `fixer.command` | text | `""` | The agent command a failing default branch, or a nightly deploy that failed, is handed to. The failures are appended as its last argument. Blank means no agent is started. Review the configured agent’s permissions and billing before enabling it. Upgrades keep an existing command. |
@@ -164,8 +164,8 @@ A rule whose every check is switched off is counted as **switched off**, never a
 | `unpushed-at-stop` | Refuses to end an agent's turn with commits that are not on the remote's default branch (a pushed work branch does not count). |
 | `own-checks-at-stop` | Refuses to end an agent's turn while format, lint, types or the related tests fail on the files the agent changed. |
 | `full-run-once` | Refuses a second whole test run or whole type check on commits that already had one. |
-| `deploy-needs-ask` | Refuses a deploy command unless the builder's latest message asks for a deploy. A command that starts with one in `deploy.test_commands` passes. |
-| `rules-at-start` | Updates the project to the newest release when `auto_update` is on, then prints the rules and the enforced count when a session starts. Switching it off also stops automatic updates. |
+| `deploy-needs-ask` | Refuses a deploy command unless the builder's latest message asks for a deploy. An exact command in `deploy.test_commands` passes. |
+| `rules-at-start` | Checks for same-major updates when `auto_update` is on, then prints the rules and the enforced count when a session starts. Switching it off also stops automatic updates. |
 
 ### Linters (`linters.off`)
 
@@ -340,9 +340,9 @@ With `auto_update` on (the default), every Claude Code session start does this b
 
 1. Reads the newest version. The answer is reused for 5 minutes, so several sessions starting together ask once.
 2. Compares it with `.coast-eng-standards/standards-version`. When the project is on the newest release, nothing else happens.
-3. Checks the remote's default branch. When it already has the newest release, nothing is installed. The session is told to merge or rebase onto that branch first, because the session that installed it there also fixed the code for the new rules.
+3. Checks the remote's default branch. If it already has the newest release, nothing is installed here. Follow the agreed integration plan and leave pinned reviews at their assigned revision.
 4. When the newest release is a new major version (`3.0.0` for a project on `2.9.0`), nothing is installed. The session is told the major exists and follows the release the project carries. A major version changes what a project must do, so it is adopted on purpose, per project: read its changelog, then run the installer with `--release <version>`.
-5. Otherwise downloads the release, runs its installer with `--yes`, and commits only the files the installer wrote, as one commit on the current branch: `Coast Engineering Standards <old> → <new> (self-update)`. Nothing is pushed.
+5. Defers if the checkout has staged, unstaged or untracked changes, no commit or a detached HEAD. Otherwise it downloads the release and runs the installer. It checks the branch, commit and changed files against the installer’s report before staging. Unexpected changes stop the automatic commit. Review any files left behind. A successful update makes one local commit on the current branch. Nothing is pushed.
 6. Tells the session what changed: the changelog sections between the two releases, and what the new or changed checks find in the existing code (findings, files and folders).
 7. Tells the session how to apply the new rules to the existing code, sized in story points:
 
@@ -351,7 +351,7 @@ With `auto_update` on (the default), every Claude Code session start does this b
 | 3 or less: one module or feature, a handful of files, a mechanical change, and the existing tests show nothing broke | Fixes it in that session, in its own commit, before other work. |
 | 5 or more: many files, more than one module or feature, real unknowns, or regression testing beyond the existing tests | Does not start. It asks the builder, with the size and the reason, and waits for a yes. |
 
-A failed check or download never stops the session. It prints one line naming the release the session follows.
+These safeguards take effect after installing the updated hooks. On an older release, use a clean checkout for the upgrade. A failed check or download never stops the session. It prints one line naming the release the session follows.
 
 To update without a Claude Code session, run the updater by hand from the project:
 
@@ -454,7 +454,9 @@ Use one isolated checkout per runner. Keep ignored build output separate from pr
 
 Print a schedule for it with `nightly.py schedule --print launchd`, `cron` or `systemd`. Switch the nightly deploy off with `"nightly": false` under `deploy`.
 
-A session runs a deploy command only when the builder's latest message asks for one (`deploy.ask_words`). The `deploy-needs-ask` session hook refuses it otherwise. The one exception is a command listed in `deploy.test_commands`, described next.
+Ask directly in a short message such as “Please deploy it now.” The Claude Code hook uses `deploy.ask_words` to recognize a request. “Is it deployed?”, a negation, an example in a code block or a conditional instruction cannot stand in for a request. When in doubt, give the command separately. The agent must verify the intended project, destination and authorization. The hook cannot infer every target or detect every possible shell command.
+
+The hook keeps a session decision for the current deployment settings. It clears the decision at the next message. Older releases may have kept prompt text in `coast-eng-standards-gate/asks/` inside the Git directory. The new hook ignores those files and leaves them for private review.
 
 ### Deploying for device testing
 
@@ -464,7 +466,7 @@ Some products cannot show new work on the builder's device until the server side
 "deploy": {"test_commands": ["firebase deploy --only functions"]}
 ```
 
-A session runs a listed command at once, from its own work. It does not wait for the push checks or the whole set of checks, and it does not wait to be asked. The whole set runs in the nightly run or before a release build. A command matches when it has the same program and its arguments start with the listed ones, so a run with `--project app` added at the end matches, and the same program with `--only hosting` does not. Every other deploy command still needs the builder's ask.
+Only the full listed command qualifies for device testing. Adding `--project app`, changing the arguments or prefixing an environment assignment loses the exception. Put the intended destination in the approved command and verify the active account. A local-only assignment still excludes deployment. Run the complete checks on the agreed schedule.
 
 When the product goes live or a test server exists, set `test_commands` to `[]`. Deploys then go to the test server first, then to production.
 

@@ -1,5 +1,7 @@
 # Priority rules — the non-negotiables
 
+*Last updated: 2026-12-22*
+
 Always loaded with the platform rules file (`docs/domain-rules.md`). Other numbered files are reference for their area. Higher rules win.
 
 ## 1. DRY is the rule above all other rules
@@ -19,7 +21,7 @@ UI strings, errors and labels included, live in the string catalog. Backends and
 
 ## 2b. Simple and elegant: clear, easy to read and understand
 
-Implement the standard native pattern in full: no workarounds, hacks, partial fixes or unused abstractions. Reuse existing helpers, and an established library whose licence is compatible and recorded.
+Start from the outcome and the contracts people rely on. Choose the simplest design that satisfies them. Before adding or keeping a layer, job or second path during a restructure, explain what would break without it. Reuse existing helpers and standard platform patterns. Record the compatible licence of any library you add.
 [check: review]
 
 ## 2b-1. Fix the class, not the instance
@@ -48,16 +50,20 @@ Never commit customer data, operational data, user content or credentials.
 
 ## 5. Never invent domain logic behind a safety or business decision
 
-Stub client-owned or undefined logic, labelled. Flag nulls, placeholders and unvalidated data; never fake them. [check: review]
+Preserve the agreed outcome. When a product choice is needed, ask the builder directly in the conversation, one decision at a time. Give a concrete example and a recommendation. Hold the affected change and continue independent work. Keep unconfirmed behaviour out of shipping paths. [check: review]
 
 ## 6. Tests are mandatory and honest
 
 Write the failing test first. Never weaken a test or mark a failing task done.
 [check: scan:test-weakened, review]
 
-## 7. Every commit gets pushed — same session, no exceptions
+## 7. Finish at the authorized destination
 
-A session's work ends merged into the default branch and pushed there, in the same session; a pushed work branch is not done. If refused, fetch, reconcile, push. Commit once per task. [check: session:unpushed-at-stop]
+Commit once per task. The integrator completes the approved merge and push in the same session when authorized. For local work, review branches or pending approvals, hand off the revision and remaining checks. A hook cannot grant permission to publish. [check: session:unpushed-at-stop, process]
+
+## 7a. Clean up the task's temporary files
+
+Follow `10-development-environment.md` when creating temporary files. Remove only your own disposable output after each run. Protect work in progress and evidence needed for review. Report significant leftovers at handoff. [check: process, review]
 
 ## 8. Native/platform-standard first
 
@@ -68,12 +74,12 @@ Use platform features unless approved otherwise. On unexplained failure, confirm
 
 Publish nothing before the builder's manual QA pass. Supply a testable build and a feature checklist. [check: process]
 
-## 10. Standing decisions (never re-open)
+## 10. Respect confirmed decisions
 
 - One subscription layer per app, chosen once.
 - Draft marketing freely; publish only on the builder's go, each time.
 - Check claims about external products against primary sources.
-- A decision recorded in the code or the docs (a comment that says the builder decided, a decisions record) stands. A plan carries it forward; a builder never reverses it; a verifier checks the live behaviour, not only that the change matches the plan. It changes only when the builder says so in the current conversation, and the change quotes the builder.
+- Respect confirmed decisions until the builder changes them. Check the original instruction or approved record before attributing a choice to the builder. Code, comments and agent summaries alone cannot establish approval. Verify the resulting behaviour in the product.
 [check: process]
 
 ## Definition of done: a rule without its guard is not done (2026-09-01)
