@@ -344,12 +344,7 @@ With `auto_update` on (the default), every Claude Code session start does this b
 4. When the newest release is a new major version (`3.0.0` for a project on `2.9.0`), nothing is installed. The session is told the major exists and follows the release the project carries. A major version changes what a project must do, so it is adopted on purpose, per project: read its changelog, then run the installer with `--release <version>`.
 5. Defers if the checkout has staged, unstaged or untracked changes, no commit or a detached HEAD. Otherwise it downloads the release and runs the installer. It checks the branch, commit and changed files against the installer’s report before staging. Unexpected changes stop the automatic commit. Review any files left behind. A successful update makes one local commit on the current branch. Nothing is pushed.
 6. Tells the session what changed: the changelog sections between the two releases, and what the new or changed checks find in the existing code (findings, files and folders).
-7. Tells the session how to apply the new rules to the existing code, sized in story points:
-
-| Size | What the session does |
-|---|---|
-| 3 or less: one module or feature, a handful of files, a mechanical change, and the existing tests show nothing broke | Fixes it in that session, in its own commit, before other work. |
-| 5 or more: many files, more than one module or feature, real unknowns, or regression testing beyond the existing tests | Does not start. It asks the builder, with the size and the reason, and waits for a yes. |
+7. Tells the session to apply the rules within the authorized task. Unrelated findings are reported once and left alone. Only assigned migrations call for sizing the fixes in story points. Small mechanical changes in one area (3 or less) can proceed within scope. Larger changes (5 or more) need approval for the migration scope. Existing approval counts.
 
 These safeguards take effect after installing the updated hooks. On an older release, use a clean checkout for the upgrade. A failed check or download never stops the session. It prints one line naming the release the session follows.
 

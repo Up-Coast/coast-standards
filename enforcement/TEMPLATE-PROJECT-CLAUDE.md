@@ -18,7 +18,7 @@ Document each module and named function as you work. Follow the [project documen
 
 ### Enforcement
 
-This project's checkable rules are in `{{RULES_DOCUMENT}}`. Reviews judge every change against exactly that file.
+Apply `{{RULES_DOCUMENT}}` within the assignment. Respect the builder's original instructions, corrections and exclusions. Resolve routine details yourself. Review the full diff and its effects against those instructions, including anything the builder said to leave alone.
 
 {{WRITING_GUIDES}}
 
@@ -61,7 +61,7 @@ Read `full_checks.where` in `{{CONFIG_FILE}}` before choosing commands. Keep eac
 - **Respect the assigned destination.** A stop reminder cannot authorize a push or merge. For local or review-only work, hand off the revision and outstanding checks.
 - **Deploy only when the builder asks.** The only standing exception for an agent is an authorized device test command in `deploy.test_commands`. Respect any narrower instructions. Report what actually ran.
 - **Decide the version before you cut any build or release.** Work out what changed since the last release and pick the version by the scheme in `versioning` in `{{CONFIG_FILE}}`. {{VERSIONING}} The build number is a separate counter that rises on every upload; it is never part of the version and never the patch number. A product that has not launched publicly is never 1.0 or higher.
-- **A red default branch comes first.** When the session starts with `The default branch is RED on record`, fix that before other work.
+- **Report a failing default branch.** Investigate and repair it only when the assignment covers that work. Keep all required checks in place.
 - **The session hooks load only when Claude Code is opened in this project's folder.** If this session did not start with `Coast Engineering Standards — what this session is held to:`, none of them run. Tell the builder in one line to reopen Claude Code in the project's folder. The git hooks still run on commit and push, and the commit runs the finish-time check on the staged code files.
 - **When checks are slow,** do not work around them. Tell the builder the options, which are theirs to choose: `full_checks.where: after-merge`, `own_checks.off`, `own_checks.seconds`, or a dated entry in the exceptions file.
 

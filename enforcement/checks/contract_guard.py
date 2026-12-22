@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that designated contract evidence is unchanged between two exact commits.
+"""Compare protected evidence and optional task boundaries between two exact commits.
 
 Invoke this copy from a trusted installation with the project as the working directory.
 The trusted runner supplies both commit IDs, literal protected paths and a verifier.
@@ -33,14 +33,20 @@ def tree(commit):
     return entries
 
 
-def compare(base, candidate, paths):
-    """Find changes to the exact files or subtrees specified by the trusted runner."""
+def literal_path(path):
+    """Reject ambiguous paths before using them as permission boundaries."""
+    clean = PurePosixPath(path)
+    if clean.is_absolute() or ".." in clean.parts or not clean.parts or str(clean) != path:
+        raise ValueError(f"use a literal repository-relative path without a trailing slash: {path!r}")
+    return path
+
+
+def compare(base, candidate, paths, allowed=None):
+    """Check protected evidence first. An optional task boundary can only narrow permission."""
     old, new = tree(base), tree(candidate)
     protected = set()
     for path in paths:
-        clean = PurePosixPath(path)
-        if clean.is_absolute() or ".." in clean.parts or not clean.parts or str(clean) != path:
-            raise ValueError(f"use a literal repository-relative path without a trailing slash: {path!r}")
+        literal_path(path)
         matches = {name for name in old if name == path or name.startswith(path + "/")}
         if not matches:
             raise ValueError(f"protected path absent from the baseline: {path!r}")
@@ -50,7 +56,19 @@ def compare(base, candidate, paths):
         protected.update(matches)
         protected.update(name for name in new if name == path or name.startswith(path + "/"))
     changed = sorted(name for name in protected if old.get(name) != new.get(name))
-    return {"base": base, "candidate": candidate, "paths": paths, "changed": changed}
+    report = {"base": base, "candidate": candidate, "paths": paths, "changed": changed}
+    if allowed:
+        roots = {literal_path(path) for path in allowed}
+        # Existing files cannot silently become directories. Check both sides of moves.
+        prefixes = tuple(path + "/" for path in roots if path not in old)
+        report["allowed_changes"] = sorted(roots)
+        report["out_of_scope"] = sorted(
+            name for name in old.keys() | new.keys()
+            if old.get(name) != new.get(name)
+            and ((name not in roots and not name.startswith(prefixes))
+                 or (name in new and not new[name].startswith((b"100644 blob ", b"100755 blob "))))
+        )
+    return report
 
 
 def require_checkout(candidate):
@@ -62,10 +80,13 @@ def require_checkout(candidate):
 
 
 def verify(args):
-    report = compare(args.base, args.candidate, args.paths)
+    report = compare(args.base, args.candidate, args.paths, args.allow_change)
     report["verification"] = "not-run"
     if report["changed"]:
         print("Contract evidence changed. Review the named paths against the approved requirements.", file=sys.stderr)
+        return report, 1
+    if report.get("out_of_scope"):
+        print("Changes outside the approved task. Review out_of_scope before verification.", file=sys.stderr)
         return report, 1
     if args.evidence_only:
         return report, 0
@@ -86,6 +107,8 @@ def main():
     parser.add_argument("base", help="approved full commit ID")
     parser.add_argument("candidate", help="proposed full commit ID")
     parser.add_argument("paths", nargs="+", help="protected file or folder relative to the repository root")
+    parser.add_argument("--allow-change", action="append", metavar="PATH",
+                        help="limit changes to these literal files or subtrees, repeat for each approved path")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--evidence-only", action="store_true", help="compare files only, without verifying behaviour")
     mode.add_argument("--verify", nargs=argparse.REMAINDER, help="last option, followed by the trusted verifier and its arguments")

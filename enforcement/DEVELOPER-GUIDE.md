@@ -973,6 +973,8 @@ Run from the standards repo root. The whole suite takes two to three minutes. `-
 
 ## 16. Limits, stated plainly
 
+The [contract guard](../docs/module-contracts.md#run-the-guard) compares protected evidence between exact commits. A trusted runner can also supply repeated `--allow-change PATH` options before `--verify` or `--evidence-only` to enforce [task boundaries](../docs/module-contracts.md#limit-a-task-to-approved-paths). The installer cannot infer the approved paths or authorize a change. Review the actual effects against the original assignment.
+
 - The scanner reads lines, not program structure. Rules that need a syntax tree are deferred.
 - The module check discovers roots by convention or from `.coast-eng-standards/module-kinds.json`. On web and React Native, `import_matrix.py --inventory` shows [file ownership and public entries](../docs/what-gets-checked.md#check-which-files-the-module-check-sees). A shared module has a public boundary. A loose source group has only a direction check. The scanner reads static imports, `require` and `import()` with literal paths. It misses computed paths.
 - Kotlin/Java nested members and accessors are not checked for doc comments.

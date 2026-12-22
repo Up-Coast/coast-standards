@@ -8,7 +8,7 @@ Read this when a task audits a project, reviews a restructure or claims work is 
 
 ## The method
 
-1. **Name the scope** at the start and in the report. One layer proves nothing about others.
+1. **Name the scope** from the original request, corrections and exclusions. Report gaps in an audit. Edit only when remediation was assigned.
 2. **Rebuild the inventory from primary sources** (code, specs, decision log) and compare it with the tracker. Missing items are findings; items the code satisfies are closed.
 3. **Sweep for the shapes that hide unbuilt work:**
    - Dispatch tables, factories and hook maps that return nothing for a case.
@@ -28,7 +28,7 @@ Read this when a task audits a project, reviews a restructure or claims work is 
 
 Use the [architecture review](02-architecture-and-code.md) on the full change since the agreed base, including earlier sessions. The reviewer independently traces the highest-risk paths through the running system and challenges the reason for added or retained complexity. A lower count of imports can hide a dependency behind a registry or a queue. [check: review]
 
-Tell the builder directly what became simpler, which real risks remain and what was verified. Bring product choices to the conversation as they arise, following [Working style](01-working-style.md). Keep revisions, evidence, scope and gaps in the existing technical handoff for the next engineer. Reuse prior evidence when it still applies. [check: process]
+Tell the builder directly what became simpler, which real risks remain and what was verified. Apply the [decision criteria](01-working-style.md) before interrupting the builder. Keep revisions, evidence, scope and gaps in the existing technical handoff for the next engineer. Reuse prior evidence when it still applies. [check: process]
 
 ## Every built surface is on a route
 

@@ -4,7 +4,15 @@
 
 Always loaded with the platform rules file (`docs/domain-rules.md`). Other numbered files are reference for their area. Higher rules win.
 
-## 1. DRY is the rule above all other rules
+## Stay within the assignment
+
+Before editing, identify the requested outcome, required methods, exclusions and acceptance criteria from the builder's original instructions and corrections. Later instructions replace only what they change. Apply every rule below within that scope. A review alone authorizes no edits. [check: process]
+
+Never substitute a preferred outcome, omit a requirement or add unrelated work. If a constraint is unsafe, infeasible or conflicts with another, hold the affected step, explain why and get agreement before departing from the instruction. Continue independent work. [check: review]
+
+Before handoff, compare the full change and its effects against those instructions. Explain what requirement each change serves. Correct and disclose deviations without disturbing anyone else's work. Never rewrite the task, tests or checks to justify a deviation. [check: review]
+
+## 1. DRY within the assignment
 
 Define each piece of knowledge once. Checkable rules: DRY-1 to DRY-7 in the platform rules file.
 
@@ -26,7 +34,7 @@ Start from the outcome and the contracts people rely on. Choose the simplest des
 
 ## 2b-1. Fix the class, not the instance
 
-Search for every place with the defect's shape and fix them all through shared code, or record why one is left. Change sibling paths (error, cancel, keyboard, cold load) together, and add a guard. A second rejection of one area means building the shared piece, never a second patch.
+Search for the same defect across sibling paths (error, cancel, keyboard, cold load). Fix the shared cause within the assigned scope and add a guard. Report relevant unrelated findings once and leave them untouched.
 [check: review, process]
 
 ## 2c. A coding agent never changes infrastructure unless told to
@@ -34,7 +42,7 @@ Search for every place with the defect's shape and fix them all through shared c
 Never change infrastructure (cloud, secrets, DNS, deploys, CI, accounts) unless asked in this conversation; finish the rest and ask. Read-only checks and assigned setup work are fine.
 [check: session:infra-command]
 
-## 2d. Facts about the world are never hardcoded — ask, don't assume
+## 2d. Read external facts from their source
 
 Never inline an external fact (branch, path, URL, port, tier, limits). Read it from its owner or one configured place, through one shared function. [check: scan:env-literal]
 
@@ -48,9 +56,11 @@ Follow `03-security-owasp.md`. Auth, payment, input and data-access changes get 
 Never commit customer data, operational data, user content or credentials.
 [check: scan:secret-literal]
 
-## 5. Never invent domain logic behind a safety or business decision
+## 5. Make engineering decisions within the agreed requirements
 
-Preserve the agreed outcome. When a product choice is needed, ask the builder directly in the conversation, one decision at a time. Give a concrete example and a recommendation. Hold the affected change and continue independent work. Keep unconfirmed behaviour out of shipping paths. [check: review]
+Follow explicit requirements and agreed contracts. Where they leave details open, choose and test the simplest safe, established approach yourself. This includes visible edge cases, error handling, recovery and minor interface details. [check: review]
+
+Ask the builder only when the evidence leaves a consequential product or policy decision unresolved, or an action needs separate authorization. Never invent a business or safety rule. Follow [Working style](01-working-style.md) before asking. [check: review]
 
 ## 6. Tests are mandatory and honest
 
@@ -59,7 +69,7 @@ Write the failing test first. Never weaken a test or mark a failing task done.
 
 ## 7. Finish at the authorized destination
 
-Commit once per task. The integrator completes the approved merge and push in the same session when authorized. For local work, review branches or pending approvals, hand off the revision and remaining checks. A hook cannot grant permission to publish. [check: session:unpushed-at-stop, process]
+Commit when authorized by the task or agreed workflow. The integrator completes the approved merge and push in the same session when authorized. For local work, review branches or pending approvals, hand off the revision and remaining checks. A hook cannot grant permission to publish. [check: session:unpushed-at-stop, process]
 
 ## 7a. Clean up the task's temporary files
 
@@ -67,7 +77,7 @@ Follow `10-development-environment.md` when creating temporary files. Remove onl
 
 ## 8. Native/platform-standard first
 
-Use platform features unless approved otherwise. On unexplained failure, confirm it and ask; never stack workarounds.
+Use platform features unless approved otherwise. Reproduce and investigate unexpected failures. Fix the cause within scope and report any concrete blocker.
 [check: scan:native-pattern]
 
 ## 9. The builder is the final QA gate on every release

@@ -4,6 +4,19 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.7.0 — 2026-12-22
+
+Keep engineering decisions within the assigned task and check the limits set by the builder.
+
+### Added
+
+- **Optional limits on changed files.** A trusted runner can use `contract_guard.py --allow-change` to reject edits outside approved files or folders before running the verifier.
+
+### Fixed
+
+- **Fewer interruptions for engineering decisions.** Claude Code and Codex should follow explicit requirements and handle routine edge cases, recovery and minor interface choices independently. Questions are reserved for consequential unresolved decisions and required authorizations.
+- **Respect the assignment.** Both agents and independent reviewers compare actual changes with the original instructions, corrections and exclusions. Startup notices no longer direct agents to fix unrelated issues.
+
 ## 4.6.0 — 2026-12-22
 
 Keep product decisions with the builder and protect local work during agent sessions.

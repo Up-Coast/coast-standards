@@ -170,7 +170,7 @@ The person responsible for the change. A fixer agent is optional and off in new 
 3. After each attempt, the checks run again on what failed and on what changed. The build and the type check run whole.
 4. When it is still red after the last attempt, `notify.command` gets one line.
 
-Every session that starts while the default branch is red on record opens with a line saying so: `The default branch is RED on record: …`. Fix it before other work. The fixer's account must be able to land work on the default branch: push to it, or open and merge a pull request.
+If the default branch is red on record, the session reports the failure at startup. Fix it only when the assignment covers that work. A separately configured nightly fixer needs permission to land changes on the default branch through the project's integration workflow.
 
 ### Why didn't tonight's deploy happen?
 

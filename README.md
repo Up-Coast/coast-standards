@@ -10,7 +10,7 @@ Supported platforms: iOS, macOS, Android, React Native, web (TypeScript) and Pyt
 
 Use [Codex or Claude Code](docs/ai-agents.md). Add `--codex` to the installer command for project-level `AGENTS.md` instructions. Both use the same local rules and Git hooks. The session hooks below run in Claude Code only.
 
-Both agents follow [workspace housekeeping](docs/ai-agents.md#workspace-housekeeping) during builds and handoffs.
+Both agents [handle routine engineering decisions](docs/ai-agents.md#when-the-agent-should-ask-you) and follow [workspace housekeeping](docs/ai-agents.md#workspace-housekeeping) during builds and handoffs.
 
 ## How this repo came to be
 
@@ -124,7 +124,7 @@ An existing project does not have to fix everything first. The installer counts 
 
 **Already using version 2 or 3?** Read the [version 4 migration steps](docs/options.md#upgrade-from-version-2-or-3) before installing. The project directory, environment prefix and scheduled commands change.
 
-Claude Code checks for updates when a session starts and defers installation on a dirty or detached checkout. Codex users run the installer explicitly. A new major version is never installed automatically: you adopt it on purpose with `--release`. The session is then told what changed and to fix the existing code for any new rule: small fixes right away, larger ones only after the builder says yes. Set `auto_update` to `false` in `.coast-eng-standards/config.json` to turn this off. Details: [Automatic updates](docs/options.md#automatic-updates).
+Claude Code checks for updates when a session starts and defers installation on a dirty or detached checkout. Codex users run the installer explicitly. Adopt a new major version with `--release`. The session reports new findings and applies the rules within the authorized task. Set `auto_update` to `false` in `.coast-eng-standards/config.json` to turn automatic updates off. See [Automatic updates](docs/options.md#automatic-updates).
 
 To update by hand:
 
@@ -222,7 +222,7 @@ The same file can also excuse one scanner rule on one file. See [Options](docs/o
 
 `.coast-eng-standards/config.json`, `.coast-eng-standards/rules-exceptions.json` and the installed checks define what is enforced. A switch or an exception is always a person’s decision. Claude Code session hooks can refuse edits. Protect these files independently if you use [Codex or other editors](docs/ai-agents.md).
 
-When a newer instruction from a project's builder conflicts with a rule here, the newer instruction wins. Update the rules in the same session so they do not stay out of date.
+Follow the builder's explicit project requirements where they differ from a standard practice. Respect safety and authorization limits. A project decision gives no permission to edit governing checks or change the standards themselves.
 
 ## When a check stops you
 
