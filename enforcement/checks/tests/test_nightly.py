@@ -305,6 +305,8 @@ class CheckAndFixTest(unittest.TestCase):
         self.assertEqual(len(out.strip().splitlines()), 1)
         self.assertIn("The default branch is RED on record", out)
         self.assertIn("tests/a.test.ts", out)
+        self.assertIn("only if authorized", out)
+        self.assertNotIn("Fix it before other work", out)
 
 
 class ScheduleTest(unittest.TestCase):

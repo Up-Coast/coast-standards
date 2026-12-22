@@ -53,6 +53,38 @@ class ContractGuard(unittest.TestCase):
         for candidate, path in ((self.base, "missing"), ("HEAD", "contracts"), (self.base, "contracts/*")):
             self.assertEqual(self.check(candidate, path).returncode, 2)
 
+    def test_scoped_review_blocks_unrelated_edits_before_running_the_verifier(self):
+        old = self.root / "outside.ts"
+        old.write_text("unchanged\n")
+        self.base = self.commit()
+        feature = self.root / "src" / "import"
+        feature.mkdir(parents=True)
+        (feature / "retry.ts").write_text("retry()\n")
+        (self.root / "notes.md").write_text("Recovery behaviour\n")
+        allowed = self.commit()
+        scope = ("contracts", "--allow-change", "src/import", "--allow-change", "notes.md")
+        runner = [sys.executable, "-I", "-c", "pass"]
+        ok = self.check(allowed, *scope, verify=runner)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual(json.loads(ok.stdout)["verification"], "passed")
+        old.rename(feature / "moved.ts")
+        (feature / "redirect.ts").symlink_to(self.test)
+        (feature.parent / "import-old.ts").write_text("unrelated()\n")
+        result = self.check(self.commit(), *scope, verify=runner)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["out_of_scope"], ["outside.ts", "src/import-old.ts", "src/import/redirect.ts"])
+        self.assertEqual(report["verification"], "not-run")
+
+    def test_scoped_review_never_overrides_protected_evidence(self):
+        self.test.write_text("expect(response.status).toBe(200);\n")
+        changed = self.commit()
+        result = self.check(changed, "contracts/visitor.test.ts", "--allow-change", "contracts")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(json.loads(result.stdout)["changed"], ["contracts/visitor.test.ts"])
+        for path in ("", ".", "../src", "/src", "src//other"):
+            self.assertEqual(self.check(changed, "contracts", "--allow-change", path).returncode, 2)
+
     def test_verification_requires_the_exact_clean_revision_and_a_successful_runner(self):
         paths = ["contracts/visitor.test.ts"]
         runner = [sys.executable, "-I", "-c", "import sys; sys.exit(int(sys.argv[1]))"]

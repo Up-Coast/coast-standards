@@ -52,7 +52,22 @@ A new checkout needs no access to the installer's machine to read these rules. C
 
 The reviewer compares the full set of changes with the starting revision. Use [the design and contract review](module-contracts.md#review-the-design-before-copying-it) to check whether an existing mechanism is necessary. The agent should tell you directly what became simpler and what still needs attention. Technical evidence belongs in the handoff for the next engineer.
 
-For a product choice, expect one self-contained question in the conversation. For example, “If someone dismisses a reminder on their phone, should it disappear on their laptop too? I recommend yes so they only have to dismiss it once.” How to store that decision is an engineering choice.
+## When the agent should ask you
+
+State the outcome you want and any exceptions to standard behaviour. The agent checks the requirements and agreed contracts first, then uses engineering judgment for details left open. The same [decision criteria](../rules/01-working-style.md#questions-and-decisions) apply to Claude Code and Codex.
+
+If you ask for a review, expect findings. If you ask for changes, your instructions about what to do, how to do it and what to leave alone remain binding. For example, an agent asked to repair retries must keep an explicit requirement to preserve saved choices, even if resetting the form would be simpler.
+
+An independent reviewer compares the changes and their effects with your original instructions and corrections. They should reject any unrequested changes, including inside a permitted file. A local runner can also [limit a task to approved paths](module-contracts.md#limit-a-task-to-approved-paths).
+
+| Situation | What the agent should do |
+|---|---|
+| A contact was saved before an optional newsletter was archived. | Keep completed work, identify the unavailable choice and let the person skip it explicitly and finish the rest. The engineer can implement this without asking you. |
+| A connection failed while checking the newsletter. | Keep the choice pending and allow a safe retry. A timeout cannot establish that the newsletter was archived. |
+| A feature explicitly requires every selection to succeed. | Follow that requirement. Preserve progress and show what still needs attention. |
+| A replacement newsletter exists, but the scope of the original consent is unclear. | Leave the person unsubscribed from the replacement. Check the consent terms. If a policy decision is still needed, raise it once in chat. Never infer consent. |
+
+Expect a direct question only for a consequential unresolved choice or a required authorization. The agent should explain the user impact, recommend an option and keep working on independent tasks. It should handle related edge cases under the same decision.
 
 ## Workspace housekeeping
 

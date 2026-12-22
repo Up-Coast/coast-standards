@@ -11,6 +11,7 @@ Document each module and named function as you work. Follow the [project documen
 
 ### Check the change
 
+- Respect the builder's original instructions, corrections and exclusions. Resolve routine details yourself. Review the full diff and its effects against those instructions, including anything the builder said to leave alone.
 - Read `full_checks.where` in `{{CONFIG_FILE}}`. Confirm `git config --get core.hooksPath` points to `{{HOOKS_DIR}}`. Report missing tools, rules or hooks. A new clone needs its own hook setup.
 - Test the observable result at the smallest useful boundary. Reuse existing coverage. Check a relevant failure path. Report evidence for each acceptance criterion.
 - From the repository root, before handing off uncommitted changes, run the following on the checkout. Include failures and unverified results in the handoff. These commands include changes made by others in the same checkout.

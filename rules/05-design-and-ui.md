@@ -13,7 +13,7 @@ On the web, **DES-5** is there too: one shared shell for every page, with no sec
 ## Reading design mocks (the builder's drawing conventions)
 
 - **A mock draws the thing that changed. Persistent chrome it doesn't redraw is still there.** Render a drill-in mock with a breadcrumb inside its parent. [check: process]
-- **If you ever conclude a mock "needs redrawing" before you can build it, STOP and ask**. [check: process]
+- **Resolve routine gaps in a mock** using the requirements, design system and platform conventions. Keep the intended interaction. Follow [Working style](01-working-style.md) if the design leaves a consequential choice unresolved. [check: process]
 - **Illustrative numbers are illustrative.** Design tables for the real scale. [check: process]
 
 ## Interaction rulings (standing, from the Coast conformance round)

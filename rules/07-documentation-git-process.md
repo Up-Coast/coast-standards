@@ -6,7 +6,7 @@ Read this when a task commits, pushes, reviews or writes docs.
 
 ## Git
 
-- **Commit per task, not per session.** Each is one finished, tested task, named in its message. [check: process]
+- **When commits are authorized**, group one finished, tested task per commit unless the agreed workflow calls for separate steps. Name the task in the message. [check: process]
 - **Respect the assigned branch and role.** Follow the destination in the priority rules. Name the branch, commit, verification and next owner at handoff. A work branch alone is no proof of integration. [check: session:unpushed-at-stop, process]
 - **Repos are private in the builder's organization** unless the builder says otherwise. Secret-scan all history before a first push: server keys, `.p8`/`.p12` and `.env` files block it and are reported; client-safe SDK keys do not. [check: process, scan:secret-literal]
 - **Worktrees: fine when a person or session manages them; not in shipped software.** The creator cleans them up. Shipped software uses one checkout unless cleanup survives every ending (pause, block, crash, abandon). Park work as a commit on its branch; keep `main` releasable. [check: process]
@@ -14,8 +14,8 @@ Read this when a task commits, pushes, reviews or writes docs.
 - **One integrator ships.** Background builders commit locally. The integrator combines the work and follows the project’s configured gate on the integrated revision. Use the verification cadence in `06-testing.md`. A merge gives no new authority to deploy or migrate. [check: process]
 
 - **A server deploy that device testing needs goes out at once.** When new work cannot be tried on the builder's own device until the server has it, and the product is not live and has no test server, the session runs the project's listed test deploy command (`deploy.test_commands`) straight from its work. It does not wait for the push checks or the whole set, and does not wait to be asked. Report exactly what was deployed. Follow the assigned branch and any stricter limits from the builder. Only the listed commands go out this way; every other deploy still needs the builder's ask. The whole set runs in the nightly run or before a release build. The owner lists the commands and empties the list once the product is live or a test server exists. [check: session:deploy-needs-ask]
-- **A ticket is closed in the same turn its work reaches main.** Merged means done: comment with the commit and close the ticket then, and say in that comment what is still unproven. Never leave it open to wait for the builder's testing; a problem found later is a new ticket, or a reopened one only when the work was wholly wrong. Before ending a turn that merged work, check that every ticket it was for is closed: no later session knows to do it. [check: process]
-- **A session that installs a new release of the standards applies its new and changed rules to the existing code, sized in story points first.** A 3 or less (one module or feature, a handful of files, a mechanical change, the existing tests show nothing broke) is fixed in that session, in its own commit, before other work. A 5 or more (many files, more than one module or feature, real unknowns, or regression testing beyond the existing tests) waits for the builder's yes, asked in one line with the size and the reason. A session whose remote already carries the release merges it instead and fixes nothing twice. [check: process]
+- **Follow the authorized ticket workflow.** Close a ticket when its agreed criteria are met and the work reaches its intended destination. Record the revision and verification. A merge alone cannot prove the outcome. [check: process]
+- **An update applies within the assignment.** Report unrelated findings once. An update gives no permission for product changes. For an assigned migration, size remediation first. A 3 or less covers a small mechanical change in one area with existing tests. A 5 or more covers multiple areas, significant unknowns or broader regression work and needs approval. Use existing approval for the assigned scope. [check: process]
 - **Retire task worktrees safely.** Confirm integration and check for active users, newer commits, local edits, untracked files and ignored work. Remove only your own idle, clean worktree with Git. Never force removal. Branch deletion needs separate authorization for the local or remote branch. Recheck its tip immediately before deletion. [check: process]
 - **Protect the default branch where the platform allows it.** Require a pull request. Prevent deletion and force-pushes. Keep the bypass list empty. [check: tool:gh-ruleset]
 - **Versions and build numbers.** One file holds the version, raised only per release with a dated change-log section. Builds get an increasing number from one source and record their commit. Git-installed repos raise and tag the version every merge to main. The build number is a separate counter that rises on every upload; it is never part of the version and never the patch number. [check: review]
@@ -31,7 +31,7 @@ Read this when a task commits, pushes, reviews or writes docs.
 
 ## Pull requests
 
-- Commit the task text with the change, in a predictably named file.
+- Keep the original task and subsequent corrections available to the reviewer in the existing review record. Identify any approved plan by its revision. Preserve the source separately from the implementer's summary. Keep private prompts and credentials out of Git. [check: process]
 - Self-check before review: rules followed, no inline UI strings or styles, architecture approvals honoured, each test states its criterion.
 - Attach screenshots of designed features. Flag sensitive code for heavier review.
 - A rejection names the problem and a compliant version. A review lists each check, pass or fail, citing real files and rules.
@@ -63,12 +63,15 @@ File a deferral or rejection in the deciding session. People's tasks go in the p
 
 ## Commit and PR cadence for agent-built work
 
-- **Commit at every step boundary**: plan agreed, generated files, tests, implementation. [check: process]
-- **Two PRs per feature: the plan merges before the implementation opens.** [check: process]
-- **External working-tree drift gets its own commit.** Describe it factually; mention it once. **Never restore deleted files automatically.** [check: process]
-- **Never run git against a network or FUSE-mounted working copy**, such as a sandbox mount. Use a local clone; back up by pull, merge, push. [check: process]
+- Follow the approved workflow for separate plan, test and implementation commits. [check: process]
+- When the workflow calls for a separate plan PR, integrate the approved plan before opening the implementation PR. [check: process]
+- Preserve others' working changes. Never stage, commit, restore or discard them as part of your work. Flag a conflict only when it affects the task. [check: process]
+- **Never run git against a network or FUSE-mounted working copy**, such as a sandbox mount. Use a local clone and follow the assigned destination. [check: process]
 
 ## Reviews are real reviews
+
+- A reviewer who did not implement the change checks the entire diff, tests, settings and observed effects against the original request, corrections and exclusions. Trace each change to a requirement or necessary supporting work. Block missing requirements, unapproved substitutions, unrelated changes and weakened checks. If the source is unavailable, report that limit and withhold approval. [check: review]
+- Enforce explicit file limits in review. For projects using the contract guard, pass the approved paths to the independent runner with `contract_guard.py --allow-change`. Keep the path list outside the candidate's control. Check behaviour separately even when every path passes. [check: process, review]
 
 - Check the repository's actual merge requirements. A pull request can require zero GitHub approvals. Required approvals, resolved conversations and hosted status checks depend on repository settings. A project can run its checks locally and record an independent review outside GitHub.
 - The reviewer decides what blocks. Record the verdict and evidence in the project's review record. When using pull request comments, resolve each thread there. Only the reviewer can clear a blocker after the fix.

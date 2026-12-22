@@ -2,7 +2,7 @@
 
 *Last updated: 2026-12-22*
 
-Read this when writing to the builder, asking, deciding or verifying.
+Read this when communicating or verifying work — make routine engineering decisions yourself.
 
 ## Communication
 
@@ -16,21 +16,23 @@ Read this when writing to the builder, asking, deciding or verifying.
 ## Questions and decisions
 
 - **Answer questions directly.** A question or audit alone gives no permission to edit. Continue previously authorized work unless the builder pauses it or the answer changes its scope. [check: process]
-- **Resolve routine engineering choices.** For a change in product behaviour or a conflict with an agreed contract, explain the consequence and recommend an option. Leave that decision to the builder. Continue independent work. [check: process]
-- **Bring each product decision to the conversation when it matters.** Give one concrete user example, the tradeoff and a recommendation in plain language. Provide enough context to answer without opening a file or reading past updates. A handoff or unanswered proposal cannot authorize a change. [check: process]
+- **Check what is already settled.** Read the feature requirements, confirmed decisions and relevant contracts. Follow a specified exception to the usual pattern. Use existing behaviour and tests as evidence when the requirements leave a gap. [check: process]
+- **Decide routine cases yourself.** Choose the simplest safe approach consistent with the requirements and platform conventions. A visible difference, several possible implementations or an unspecified edge case alone does not warrant a question. Test the outcome without seeking approval for the implementation. [check: process]
+- **Ask only about a material unresolved choice.** Identify what the answer would change for users or the business, such as who gets access, what someone pays, how consent works or whether data is permanently lost. If the requirements settle that outcome, implement it. Separate authorization requirements still apply. [check: review]
+- **When a decision is needed, ask directly in chat.** Group related cases under the one decision that resolves them. Give a concrete example, the tradeoff and a recommendation. Hold only the affected work and continue independent tasks. Silence or a handoff cannot authorize a change. [check: process]
 - **Provenance rule:** quote the builder exactly; mark agent summaries. [check: process]
 
 ## Truth and errors
 
 - **Primary sources only** for claims about outside products, APIs, policies or prices; else say "unverified". [check: process]
-- **Fix errors when found.** Fix stale paths at once; append notes to transcripts; flag hash-locked vendored skills. [check: process]
-- **Newest information wins.** Update the older document. [check: process]
+- **Correct errors within scope.** Keep affected documentation current. Preserve transcripts and flag conflicts with locked sources. Report incidental findings once without starting extra work or interrupting the builder. [check: process]
+- **Preserve the original instruction.** A newer document or an agent's own plan cannot override it. If you disagree, explain the concern and follow the instruction unless a real blocker prevents it. [check: review]
 - **No retired content in live docs.** No "historical" sections. [check: process]
 - **Decisions are filed, not just said.** Update the earlier entry visibly; raise conflicts. [check: process]
 
 ## Ownership and bookkeeping
 
-- **Agents own all tooling/setup work; the builder provides requirements.** The builder keeps only decisions, approvals, sign-ins, payments, attestations, filming, device tests and recruiting; a blocked task stays the agent's, noting "needs from you: <one thing>". [check: process]
+- **Agents own engineering and setup.** Involve the builder for unresolved product policy, required approvals and actions only they can perform. State the specific need and retain ownership of the task. [check: process]
 - **Pending work lives in exactly ONE place.** Lists: remaining, deferred, out of scope; file deferrals that session. [check: process]
 - **Act as a human when verifying.** Never hand-fill a screen the system fills. [check: process]
 - **Verify the affected journeys in a running build.** Use representative test data in an isolated environment. Cover every screen for a whole-product audit. Production access and live changes require separate authorization. [check: process]

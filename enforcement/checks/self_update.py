@@ -7,8 +7,7 @@ When the project's config has ``auto_update`` true (the default) and a newer rel
 one in ``<state_dir>/standards-version`` exists:
 
 1. If the remote's default branch already carries that release, nothing is installed here: the
-   session is told to merge it, because the session that put it there also applied its new rules
-   (two sessions must not pay for the same fix).
+   session follows the approved integration plan.
 2. A release with a higher major version than the project's is never installed here: the session
    is told the major exists and follows the release the project carries. A major is adopted on
    purpose, per project, by running the installer with ``--release``.
@@ -16,9 +15,7 @@ one in ``<state_dir>/standards-version`` exists:
    and the files it wrote are committed on their own, as one commit on the current branch. Nothing
    is pushed: the push gate runs when the session pushes.
 4. The session is told what changed (the changelog sections between the two releases) and what
-   the new or changed checks find in the existing code (findings, files, areas), with the rule
-   that sizes the fix: a 3 or less in story points is fixed in this session; a 5 or more waits
-   for the builder's yes.
+   the new or changed checks find in the existing code. The assignment limits any remediation.
 
 It never stops a session: a failure is one line saying which release the session follows.
 Stdlib only; shipped into the project's checks directory.
@@ -48,11 +45,10 @@ ADOPT_TIMEOUT_SECONDS = 240
 SCAN_TIMEOUT_SECONDS = 120
 SIGNATURES_FILE = "rules_signatures.json"
 # The sizing rule, said to the session with every update that brings new or changed rules.
-SIZING = ("Apply the new and changed rules to the existing code. Size that work in story points first: "
-          "a 3 or less (one module or feature, a handful of files, a mechanical change, the existing tests "
-          "show nothing broke) is done in this session, in its own commit, before other work. A 5 or more "
-          "(many files, more than one module or feature, real unknowns, or regression testing beyond the "
-          "existing tests) is not started: ask the builder in one line, with the size and why, and wait for a yes.")
+SIZING = ("Apply the updated rules only within the authorized task. Report unrelated findings without changing "
+          "the product. For an assigned standards migration, size remediation in story points. "
+          "Work sized a 3 or less can proceed within scope. A 5 or more needs approval. If it is missing, "
+          "ask the builder once for the migration scope and continue independent work.")
 
 
 # A major version changes what an adopted project must do, so no session crosses one on its own.
@@ -209,7 +205,7 @@ def _update(root):
                               env=CHILD_ENV)
     except subprocess.TimeoutExpired:
         return [f"Coast Engineering Standards {newest}: the install took over {ADOPT_TIMEOUT_SECONDS}s and was stopped; "
-                f"run python3 {os.path.join(release_dir, 'enforcement', 'adopt.py')} {root} --yes and commit what it writes."]
+                "review the working tree for partial changes and keep them separate from task edits."]
     if done.returncode != 0:
         tail = " / ".join((done.stdout + done.stderr).strip().splitlines()[-3:])
         return [f"Coast Engineering Standards {newest}: the install failed ({tail}); this session follows {installed}."]
@@ -233,7 +229,7 @@ def _update(root):
             lines.append(f"Committed on its own as \"{message}\" ({git(root, 'rev-parse', '--short', 'HEAD')}); "
                          "it goes out with this session's next push.")
         else:
-            lines.append("The update's files could not be committed on their own; commit them before other work: "
+            lines.append("The update's files could not be committed. Keep these separate from task edits: "
                          + ", ".join(written))
     notes = releases.changelog_between(release_dir, installed, newest)
     if notes:

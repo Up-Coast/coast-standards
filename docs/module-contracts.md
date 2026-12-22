@@ -58,6 +58,21 @@ The guard compares Git objects including file modes. A changed, added, removed o
 
 Exit 0 means the selected mode succeeded. Exit 1 indicates a changed reference or failed verifier. Exit 2 indicates invalid input or an unavailable check. A release decision requires both exit 0 and `"verification": "passed"`. The optional `--evidence-only` mode replaces `--verify` for a quick comparison. It never runs tests and reports `"not-run"`. The guard trusts the verifier’s exit status and cannot certify the quality of its assertions.
 
+## Limit a task to approved paths
+
+When an assignment limits which files may change, give the trusted runner the approved paths before work starts. Keep them with the original instructions outside the implementation agent's control. For example, allow edits to the import code and its tests while protecting the existing contract suite.
+
+```sh
+python3 "$STANDARDS/enforcement/checks/contract_guard.py" \
+  "$APPROVED_BASE" "$CANDIDATE" tests/contracts \
+  --allow-change src/import --allow-change tests/import \
+  --verify "$VERIFIER"
+```
+
+Repeat `--allow-change` for each literal path relative to the repository root. An existing file covers that file alone. A folder or new path covers the named path and its descendants. Use no trailing slash or wildcards. The guard checks both ends of a move and rejects new or changed symlinks and submodules. Protected evidence takes precedence even inside a permitted folder.
+
+A violation returns exit 1 before the verifier runs. Inspect `out_of_scope` for path violations and `changed` for changes to protected evidence. Omitting the flag leaves the original evidence check in place. The option checks committed differences only. It cannot prevent local edits, detect external actions or decide whether an allowed file now does the wrong thing. Review the behaviour independently against the original request.
+
 ## Try a TypeScript consumer
 
 The [web example](https://github.com/Up-Coast/coast-engineering-standards/tree/main/enforcement/examples/web-contract) contains an in-memory approval module, a consumer with independently declared types and a verifier. It exercises signed-out, wrong-role and wrong-account calls, error fields, successful writes and retries. The specific error numbers belong to the example. Real projects choose their own disclosure policy.

@@ -308,7 +308,7 @@ def red(root):
     tests = record.get("failed_tests") or []
     return (f"The default branch is RED on record: {full_check.describe(record)}"
             + (f"; failed test files: {' '.join(tests[:10])}" if tests else "")
-            + ". Fix it before other work, running only the failed tests and the tests related to what you change.")
+            + ". Report the failure. Fix it only if authorized, running the failed tests and related checks.")
 
 
 # ---------------------------------------------------------------- schedule

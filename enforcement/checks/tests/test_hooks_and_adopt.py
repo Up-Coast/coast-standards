@@ -363,6 +363,9 @@ class AdoptTests(unittest.TestCase):
         self.assertIn('"tools/checks/own_checks.py" --worktree', text)
         guide = "10-development-environment.md"
         for instructions in (text, project.read("CLAUDE.md")):
+            self.assertIn("original instructions", instructions)
+            self.assertNotIn("before other work", instructions)
+            self.assertRegex(instructions, r"01-working-style\.md.*routine engineering decisions")
             self.assertRegex(instructions, rf"{guide}.*temporary files")
             self.assertRegex(instructions, r"02-architecture-and-code\.md.*restructure")
             self.assertRegex(instructions, r"08-auditing-and-completeness\.md.*restructure")
@@ -2061,11 +2064,19 @@ class SelfUpdateTests(unittest.TestCase):
         self.assertEqual(sh(self.project.path, "git", "status", "--porcelain"), "", "the update is committed, nothing left over")
         self.assertIn(f"New or changed checks: {self.dropped}", out)
         self.assertIn("a 3 or less", out)
+        self.assertIn("only within the authorized task", out)
+        self.assertNotIn("before other work", out)
         self.assertIn("A 5 or more", out)
         self.assertIn("ask the builder", out)
         self.assertIn(f"## {self.number}", out, "the changelog of the releases in between")
         # Already on the newest: nothing to say, nothing written.
         self.assertEqual(self.run_update().strip(), "Coast Engineering Standards: this project carries the newest release.")
+
+    def test_uncommitted_update_reports_the_problem_without_assigning_new_work(self):
+        self.project.write(".git/index.lock", "busy")
+        out = self.run_update()
+        self.assertIn("could not be committed", out)
+        self.assertNotIn("before other work", out)
 
     def test_auto_update_off_keeps_the_release(self):
         config = json.loads(self.project.read(".coast-eng-standards/config.json"))
