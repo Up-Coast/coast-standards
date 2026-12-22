@@ -4,6 +4,15 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.8.0 — 2026-12-22
+
+Make missing effects visible to callers and reviewers.
+
+### Added
+
+- **Callable deferred work.** All six platforms check changed named functions for common empty implementations and stale declarations. An explicitly deferred optional effect can return a distinct result while the surrounding feature keeps working.
+- **Current inventory.** Run `python3 .coast-eng-standards/checks/project_docs.py --deferred` in an adopted project. Claude Code and Codex receive the same instructions. An upgrade reports possible gaps without authorizing product changes.
+
 ## 4.7.0 — 2026-12-22
 
 Keep engineering decisions within the assigned task and check the limits set by the builder.

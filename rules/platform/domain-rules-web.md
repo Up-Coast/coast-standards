@@ -1,4 +1,4 @@
-<!-- coast-standards-release: 3.4.0 -->
+<!-- coast-standards-release: 4.8.0 -->
 # Project rules
 
 Your project's rules: edit, delete or add any; reviewers check every change against this file. Each rule ends with what checks it: `review` a reviewer, `scan:` the scanner refuses it, `ratchet:` a count that may only fall, `advisory:` reported only, `tool:`, `tsc`, `eslint` or `prettier` the pre-push hook, `process` the pipeline or a person. Write every rule so a reviewer can answer yes or no.
@@ -115,6 +115,10 @@ Why, with every source and where practitioners disagree: [Research: modular arch
 
 - **MOD-12** A module is a folder (for example `src/modules/<name>/`) whose `index.ts` is its interface and whose `server.ts` is its server-only entry (it imports `server-only`); every other file in the folder is internal. In a workspace, a module is a package whose `exports` are its interface. The route tree (Next.js `app/`) is the composition root: pages import modules' front doors and compose them. [check: scan:import-matrix, review]
 - **MOD-13** Modules call each other's interfaces with async functions. A reaction that must happen is an event row written to the jobs or outbox table in the same transaction as the change, run by an idempotent handler. A reaction inside the same request registers a listener on the module it depends on. Never use `after()` for work that must happen; `LISTEN`/`NOTIFY` only wakes a worker and never carries the event. [check: review]
+
+<!-- shared-section: shared/deferred.md -->
+- **MOD-14** Trace required effects through the implementation and verify what the caller observes. Only an explicitly deferred optional effect may return `notImplementedYet`. Document `@deferred missing effect | caller behaviour` on that function. Handle the result explicitly. Never report a missing effect as saved, queued or successful. Remove the marker when the effect works and prove it through the caller. [check: scan:unfinished-function, review]
+<!-- end shared-section -->
 
 ## Coding (C)
 

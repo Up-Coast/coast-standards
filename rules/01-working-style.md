@@ -33,7 +33,7 @@ Read this when communicating or verifying work — make routine engineering deci
 ## Ownership and bookkeeping
 
 - **Agents own engineering and setup.** Involve the builder for unresolved product policy, required approvals and actions only they can perform. State the specific need and retain ownership of the task. [check: process]
-- **Pending work lives in exactly ONE place.** Lists: remaining, deferred, out of scope; file deferrals that session. [check: process]
+- **Keep one planning record.** Use the project's existing tracker or decision record. A project needs no ticket system. For a deferred implementation, use MOD-14 and derive its current status from the source. [check: process]
 - **Act as a human when verifying.** Never hand-fill a screen the system fills. [check: process]
 - **Verify the affected journeys in a running build.** Use representative test data in an isolated environment. Cover every screen for a whole-product audit. Production access and live changes require separate authorization. [check: process]
 - **Long-running commands.** Capture output once in a private log and share its path when useful. Preserve the command's exit status. Stop only your own confirmed hung runs. Follow `10-development-environment.md` for retention. [check: process]

@@ -96,6 +96,8 @@ Every task starts with two documents. The [priority rules](rules/00-priority-rul
 
 ### Project documentation
 
+Run `python3 .coast-eng-standards/checks/project_docs.py --deferred` to list declared deferrals and potential stubs from current code. No ticket system is required.
+
 The installer generates a local [module and function reference](docs/project-documentation.md) in Markdown and JSON. Run `python3 .coast-eng-standards/checks/project_docs.py --write` after editing sources. A successful full verification also refreshes the files. Review them before sharing. Use the module guide and the working product to write user instructions.
 
 ### What the installer adds

@@ -1,6 +1,6 @@
 # What gets checked
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-22*
 
 A summary of what the checks look for. The exact rules for your platform are in your project's `docs/domain-rules.md`. Each rule there names the check that enforces it.
 
@@ -12,6 +12,10 @@ A summary of what the checks look for. The exact rules for your platform are in 
 - Text upper-cased in code instead of in the design.
 - More than one strings file per language in a module. Each module owns its own catalog.
 - Strings-file keys that are English sentences instead of names.
+
+## Unfinished functions
+
+The `unfinished-function` check inspects changed named functions for common empty bodies, placeholders and inconsistent deferral markers. A [declared deferral](project-documentation.md#identify-deferred-work) has a distinct result. A reviewer verifies approval, actual effects and caller behaviour. Use the project reference to find older cases across the working tree.
 
 ## Modules
 

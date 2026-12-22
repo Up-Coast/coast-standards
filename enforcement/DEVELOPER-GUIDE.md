@@ -310,6 +310,7 @@ Each signature needs fixtures in `checks/tests/plants/<platform>/`: `<id>.fail.<
 | Built-in | Module | Finds |
 |---|---|---|
 | `ui-string-literal` | `literals.py` | User-facing text written inline (Swift, Kotlin/XML, TSX/JSX, Python). |
+| `unfinished-function` | `deferred_work.py` | Empty named bodies, placeholders and mismatches between a documented deferral and its explicit return value (MOD-14). |
 | `doc-comments` | `check_doc_comments.py` | Public declarations with no doc comment (§6). |
 | `import-matrix` | `import_matrix.py` | Imports between modules: only through a module's front door, never one implementation from another, no cycles (web, React Native, Python), nothing imports the app, shared modules never import a feature. Public Next.js server entries need a side-effect import of `server-only`. Kinds come from conventions or `.coast-eng-standards/module-kinds.json`. |
 | `no-modules` | `import_matrix.py` | `advisory`: the project has no feature module. Printed on every push; never a refusal. |
@@ -323,7 +324,7 @@ Each signature needs fixtures in `checks/tests/plants/<platform>/`: `<id>.fail.<
 | `plaintext-http` | `check_rules.py` | `http://` URLs, `usesCleartextTraffic="true"`, and `NSAllowsArbitraryLoads` set to `<true/>`. |
 | `exported-component` (android) | `check_rules.py` | Manifest components exported with no permission and no LAUNCHER category. |
 
-Added-scope built-ins read the whole file but report only added lines.
+Added-scope built-ins read the whole file. Most report only added lines. `unfinished-function` checks affected declarations, including a deletion inside a body. It reports the declaration line. [Project documentation](../docs/project-documentation.md#identify-deferred-work) uses the same reader on current sources.
 
 ### 5.5 Ratchets and baselines
 

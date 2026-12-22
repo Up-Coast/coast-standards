@@ -4,6 +4,12 @@
 
 Read this when a task adds, moves or reviews code, especially during a restructure. Platform behaviour applies to type A only. Backends use `types/backend-service.md`.
 
+## Callable work that is deliberately deferred
+
+Leave an unused idea out of production code. When a needed operation is optional and the builder has deferred it, isolate only that missing effect. Keep the current feature callable. Give the operation a documented result that distinguishes absence from failure, disabled behaviour, queued work and success. Use an exhaustive result type when available. Check the result at every caller. Do not silently change a published contract. Use a compatible internal boundary or hold the affected work if compatibility is impossible. [check: review]
+
+For MOD-14 use a named function, put `@deferred missing effect | caller behaviour` in its documentation and return only the distinct `notImplementedYet` case. A genuinely empty implementation such as an optional callback needs `@no-op reason`. It must already fulfil its entire contract. Neither marker grants permission to omit required work or bypass a denial, privacy, payment, safety or durability requirement. [check: review]
+
 ## Choose the simplest design that meets the need
 
 - **Separate outcomes from implementation.** Trace an affected operation from its caller to its visible and stored effects. Check the agreed behaviour, permissions, timing and failure recovery against the product decision and actual consumers. An existing job, table or helper alone proves no requirement. [check: review]

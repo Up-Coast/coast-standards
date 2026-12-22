@@ -59,7 +59,7 @@ Each item is in exactly one list:
 2. **Deferred ideas**: may be built later.
 3. **Out of scope**: decided against. Never re-raise without a person's explicit approval.
 
-File a deferral or rejection in the deciding session. People's tasks go in the project's one tracker entry, with agent and builder lists. Never use a second tracker. [check: process]
+Record decisions in the project's existing workflow. Follow its ticket policy when one exists. A source declaration under MOD-14 is sufficient for a deferred implementation without a tracker. Keep the original approval separate from current status. On completion remove the deferral, check the caller and refresh the project reference. Close any corresponding planning item. Never keep a parallel status list in memory or documentation. [check: process]
 
 ## Commit and PR cadence for agent-built work
 

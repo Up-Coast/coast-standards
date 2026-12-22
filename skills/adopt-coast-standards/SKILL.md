@@ -47,6 +47,10 @@ This skill says where the releases are and how to run the installer. The install
    - the baselines (counts of existing problems that may only go down) and their deadline, 90 days out,
    - the version now recorded in `.coast-eng-standards/standards-version`.
 
+## Check the current source after installation or upgrade
+
+Run `python3 .coast-eng-standards/checks/project_docs.py --deferred` from the project root using the installed checks path. Tell the owner which effects are explicitly deferred and which possible stubs need review. Report inventory errors. Do not treat these as permission to implement features, rewrite tests or mark old code as approved.
+
 ## Upgrading
 
 Claude Code checks for updates at session start on projects where `auto_update` is on in `.coast-eng-standards/config.json` (the default). To upgrade by hand, run the installer again with a newer release:

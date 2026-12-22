@@ -3314,6 +3314,75 @@
         "web": {},
         "python": {}
       }
+    },
+    {
+      "id": "unfinished-function",
+      "rule": "MOD-14",
+      "kind": "builtin",
+      "severity": "block",
+      "scope": "added",
+      "applies_to": [
+        "*"
+      ],
+      "excludes": [
+        "tests",
+        "docs",
+        "plans",
+        "design_bundle",
+        "generated",
+        "governing",
+        "git",
+        "manifest",
+        "gallery"
+      ],
+      "words": "verify the effect, implement it or declare an approved deferral with a distinct result. See MOD-14",
+      "platforms": {
+        "ios": {
+          "files": [
+            "**/*.swift"
+          ]
+        },
+        "macos": {
+          "files": [
+            "**/*.swift"
+          ]
+        },
+        "android": {
+          "files": [
+            "**/*.kt",
+            "**/*.java"
+          ]
+        },
+        "react-native": {
+          "files": [
+            "**/*.ts",
+            "**/*.tsx",
+            "**/*.js",
+            "**/*.jsx",
+            "**/*.mts",
+            "**/*.cts",
+            "**/*.mjs",
+            "**/*.cjs"
+          ]
+        },
+        "web": {
+          "files": [
+            "**/*.ts",
+            "**/*.tsx",
+            "**/*.js",
+            "**/*.jsx",
+            "**/*.mts",
+            "**/*.cts",
+            "**/*.mjs",
+            "**/*.cjs"
+          ]
+        },
+        "python": {
+          "files": [
+            "**/*.py"
+          ]
+        }
+      }
     }
   ]
 }

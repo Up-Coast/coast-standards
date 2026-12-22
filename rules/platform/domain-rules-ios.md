@@ -1,4 +1,4 @@
-<!-- coast-standards-release: 3.4.0 -->
+<!-- coast-standards-release: 4.8.0 -->
 # Project rules
 
 Your project's rules: edit, delete or add any; reviewers check every change against this file. Each rule ends with what checks it: `review` a reviewer, `scan:` the scanner refuses it, `ratchet:` a count that may only fall, `advisory:` reported only, `tool:`, `swiftlint` or `swiftformat` the pre-push hook, `process` the pipeline or a person. Write every rule so a reviewer can answer yes or no.
@@ -128,6 +128,10 @@ Why, with every source and where practitioners disagree: [Research: modular arch
 <!-- shared-section: shared/apple-modules.md -->
 - **MOD-12** A module is a Swift package target. Its interface is an `<Name>Interface` target, a deliberately designed `public` API, or a struct-of-closures dependency the app fills in; everything else is `internal`. Each package keeps its own `Localizable.xcstrings`, read with `Bundle.module`. [check: scan:import-matrix, review]
 - **MOD-13** UI state uses Observation (`@Observable`, iOS 17 and macOS 14 or later; `ObservableObject` before that). One-off work is `async`/`await`; streams are `AsyncSequence` or `AsyncStream`; one owner's callbacks are a delegate or a closure. `NotificationCenter` is only for system and app-wide broadcasts. Combine only where an Apple API hands out a publisher. [check: review]
+<!-- end shared-section -->
+
+<!-- shared-section: shared/deferred.md -->
+- **MOD-14** Trace required effects through the implementation and verify what the caller observes. Only an explicitly deferred optional effect may return `notImplementedYet`. Document `@deferred missing effect | caller behaviour` on that function. Handle the result explicitly. Never report a missing effect as saved, queued or successful. Remove the marker when the effect works and prove it through the caller. [check: scan:unfinished-function, review]
 <!-- end shared-section -->
 
 <!-- shared-section: shared/apple-coding.md -->

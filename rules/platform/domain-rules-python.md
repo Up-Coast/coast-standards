@@ -1,4 +1,4 @@
-<!-- coast-standards-release: 3.4.0 -->
+<!-- coast-standards-release: 4.8.0 -->
 # Project rules
 
 Your project's rules: edit, delete or add any; reviewers check every change against this file. Each rule ends with what checks it: `review` a reviewer, `scan:` the scanner refuses it, `ratchet:` a count that may only fall, `advisory:` reported only, `tool:`, `ruff` or `mypy` the pre-push hook, `process` the pipeline or a person. Write every rule so a reviewer can answer yes or no.
@@ -36,6 +36,10 @@ Why, with every source and where practitioners disagree: [Research: modular arch
 
 - **MOD-12** A module is a package: its `__init__.py` and `__all__` are its interface, and a name or submodule with a leading underscore is internal. Other modules import the package, never a submodule inside it. [check: scan:import-matrix, review]
 - **MOD-13** Modules call each other's interfaces. A reaction that must happen is written to an outbox or job queue in the same transaction as the change and run by an idempotent handler. [check: review]
+
+<!-- shared-section: shared/deferred.md -->
+- **MOD-14** Trace required effects through the implementation and verify what the caller observes. Only an explicitly deferred optional effect may return `notImplementedYet`. Document `@deferred missing effect | caller behaviour` on that function. Handle the result explicitly. Never report a missing effect as saved, queued or successful. Remove the marker when the effect works and prove it through the caller. [check: scan:unfinished-function, review]
+<!-- end shared-section -->
 
 ## Security (SEC)
 

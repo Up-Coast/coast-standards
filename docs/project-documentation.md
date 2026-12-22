@@ -1,6 +1,6 @@
 # Document a project
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-22*
 
 Keep a description with every named function and a short guide with every module. The installer and successful full verification runs turn those sources into a searchable local reference. You can rebuild it in any editor, without an AI service.
 
@@ -15,6 +15,7 @@ python3 .coast-eng-standards/checks/project_docs.py --check
 
 | Command | Result |
 |---|---|
+| `--deferred` | List current explicit deferrals and potential stubs. Combine with `--json` for data or `--check` for an audit. Use `--write` alone for the full local reference. |
 | No flags | Print the current Markdown reference. |
 | `--json` | Print the machine-readable inventory for a documentation tool. |
 | `--write` | Refresh `reference.md` and `reference.json` in `coast-eng-standards-gate/` under this checkout’s Git directory. The command prints the location. |
@@ -25,6 +26,60 @@ The generator reads tracked and non-ignored new files in the working tree. It sk
 Installation and a successful full battery refresh the local files. A dry run, normal edit, commit, quick push or reuse of an earlier result does not. Run `--write` after editing the sources. Run `--check` in the project’s independent check if you want missing documentation to block a release. The existing public declaration check remains active according to your settings.
 
 The generated files stay local. Worktrees have separate copies. Never publish them automatically. They include internal names and comments. Review the intended audience, remove confidential details and regenerate from the approved release before sharing.
+
+## Identify deferred work
+
+An operation can remain callable while the builder postpones an optional effect. Keep the actual decision in the existing workflow. A ticket system is optional. The live inventory comes from the implementation.
+
+1. Check the approved scope. If an idea has no callers, omit the placeholder. If the missing effect is required, hold the dependent claim or operation. Never skip access control, consent, a charge or a required write.
+2. Document only the missing operation with `@deferred missing effect | caller behaviour`. Keep its body to a single explicit return. Give partial work a separate function so real effects stay visible.
+3. Return a distinct case in the existing outcome convention. Use a compatible internal boundary when callers rely on an existing public API. Handle the result explicitly. A feature flag alone only describes availability.
+4. Exercise the real caller. Verify the retained outcome, the missing effect and the absence of misleading receipts or success events. Test actual failures separately. Report the distinction to the owner.
+5. When implementing the effect, remove the marker and placeholder result together. Keep the other caller guarantees. Verify the actual effect and regenerate the reference. Close any related ticket.
+
+For example, a meditation app can save the script now while its owner decides how to store individual audio blocks. The caller keeps both outcomes. It can never infer audio storage from script creation alone.
+
+```swift
+enum BlockStorage {
+    case notImplementedYet
+}
+
+/// @deferred Audio blocks are not stored | Keep the script and omit the audio receipt
+func saveAudioBlocks(_ blocks: [AudioBlock]) -> BlockStorage {
+    return .notImplementedYet
+}
+
+func createMeditation(_ draft: Draft) throws -> Creation {
+    let script = try saveScript(draft.script)
+    let audio = saveAudioBlocks(draft.blocks)
+    return Creation(script: script, audio: audio)
+}
+```
+
+Use the language's normal documentation syntax. Put the marker on its own documentation line immediately above the function. For Python, put it in the function docstring. Choose a typed case when supported. The identifiers below belong to the application. The standards add no runtime library.
+
+| Platform | Documentation | Example explicit return |
+|---|---|---|
+| iOS, macOS | `/// @deferred …` | `return .notImplementedYet` |
+| Android | `/** @deferred … */` | `return Storage.NotImplementedYet` in Kotlin, `return Storage.NOT_IMPLEMENTED_YET;` in Java |
+| Web, React Native | `/** @deferred … */` | `return Storage.NotImplementedYet;` using an enum or named constant |
+| Python | `"""@deferred …"""` | `return Storage.NOT_IMPLEMENTED_YET` |
+
+Use `@no-op reason` only for a genuinely complete, deliberately empty contract. For example, a silent progress observer accepts progress updates and intentionally displays nothing. A future writer that currently discards data cannot use that exemption.
+
+### Audit an existing project
+
+Run this command from the project root. Use your configured checks directory if it differs.
+
+```sh
+python3 .coast-eng-standards/checks/project_docs.py --deferred --check
+```
+
+The report labels each recognized function with its current file and line. A `deferred` row describes the missing effect and the permitted fallback. A `review` row means the scanner found a possible stub or a mismatched marker. The combined command returns 1 for review items or source inventory errors. It allows documented deferrals. It does not enforce documentation coverage. Run `--check` separately for that. Omit `--check` to inspect without gating. Run again after changes. A stored report only describes its generation time.
+
+The normal change check examines affected named functions, including deletion of an implementation. The audit also covers older code. Review empty bodies, common placeholder forms and stale markers before adopting changes. An upgrade alone gives no authority to implement, delete or mark a capability as deferred.
+
+The reader uses Python syntax trees and conservative patterns for common named functions and methods in other languages. It skips interface-only declarations, test doubles in recognized test paths and anonymous callbacks. Complex syntax, generated code, feature flags, indirect calls, partial implementations and plausible success values can hide gaps. Check required effects through their consumers and persisted state. No scan establishes that the builder approved a deferral.
 
 ## Document a module once
 
