@@ -1,6 +1,6 @@
 # Coast Engineering Standards
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-22*
 
 Engineering rules for software built with AI coding agents, and the checks that enforce them.
 
@@ -9,6 +9,8 @@ Install it into a project and every commit and push is checked against the rules
 Supported platforms: iOS, macOS, Android, React Native, web (TypeScript) and Python services. Full documentation with search: [up-coast.github.io/coast-engineering-standards](https://up-coast.github.io/coast-engineering-standards/).
 
 Use [Codex or Claude Code](docs/ai-agents.md). Add `--codex` to the installer command for project-level `AGENTS.md` instructions. Both use the same local rules and Git hooks. The session hooks below run in Claude Code only.
+
+Both agents follow [workspace housekeeping](docs/ai-agents.md#workspace-housekeeping) during builds and handoffs.
 
 ## How this repo came to be
 

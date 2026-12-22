@@ -4,6 +4,24 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.5.0 — 2026-12-22
+
+Keep temporary work bounded and protect the files needed for handoff.
+
+### Added
+
+- **Workspace housekeeping for Claude Code and Codex.** Agents limit temporary copies, preserve review evidence and report large leftovers. Routine cleanup excludes shared tools, databases and unpublished work.
+
+### Changed
+
+- **Respect local and review-only assignments.** Integration reminders distinguish outstanding work from permission to merge. Branch deletion requires separate authorization.
+- **Writing guides work across models.** Both guides drop the model announcement. The installer keeps locally edited copies.
+
+### Fixed
+
+- **Discard temporary check files.** Refused pushes and retries clean up their own lists. Finish-time checks keep compact results and preserve diagnostics across a successful retry.
+- **Protect long-running pushes.** An hour-old lock with a live owner or unknown contents stays in place.
+
 ## 4.4.4 — 2026-12-21
 
 Keep incomplete verification visible and recognize nested source folders in Swift modules.

@@ -1,6 +1,6 @@
 # Coast Engineering Standards Enforcement — Developer Guide
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-22*
 
 The technical reference for developers who adopt or maintain the enforcement layer: the scanner, the hooks and the installer. The current release number is in the root `CHECKS-VERSION`. The design and build plan are in [README.md](README.md).
 
@@ -523,7 +523,7 @@ The exit status is 1 when any seat failed. Their output is not written to `last-
 
 ### 8.5 One push at a time
 
-A lock directory in the git directory lets one push run per checkout. A lock older than an hour is removed. After waiting, the hook fetches again and stops quickly if the remote moved ahead of this branch.
+Each hook run keeps its temporary lists and reports in a private folder and removes it on exit. A forced kill can leave that folder behind. The shared Git directory holds a push lock with the process ID in a subdirectory. After an hour the hook can reclaim an empty legacy lock or one whose owner has exited. It leaves live owners and unexpected contents alone. After waiting, the hook fetches again and stops quickly if the remote moved ahead of this branch.
 
 ### 8.6 Excusing a seat
 
@@ -565,6 +565,7 @@ own_checks.py --status               the last result in this checkout
 - A fingerprint of the paths and their content hashes is compared with the session's last result. A pass requires matching paths, contents and checkout inputs. It exits 0 at once on a hit. The same failing content exits 2 with the stored lines.
 - Otherwise it takes the machine lock and runs `pre-push --own` under `own_checks.seconds`. Pass: exit 0, and each file’s path and content hash join `<git dir>/coast-eng-standards-gate/own/passed.json` for the current inputs. Fail: exit 2 with the failing pieces and failure lines on stderr. Past the limit: the process group is killed, exit 0, and stdout says `NOT JUDGED`.
 - `--range` passes at once when all changed paths and contents at `<tip>` match the cache for the checkout inputs, and otherwise runs `pre-push --own` on them. A failure exits 1 with `FAIL own-checks <tip>:0:<piece>: …`.
+- Each run discards its temporary input list and successful output. The latest failed or incomplete run with output for each session or command keeps its log in `<git dir>/coast-eng-standards-gate/own/`. Successful retries preserve that log.
 - Every run appends `{"date", "session", "files", "result", "failed", "seconds"}` to `<git common dir>/coast-eng-standards-gate/own-checks.jsonl`. `result` is `pass`, `fail`, `cached-pass`, `cached-fail` or `not-judged`.
 - The machine lock is the directory `<temp prefix>heavy.lock` in the system temp folder, holding the holder's pid. A lock whose pid is dead is broken. The lock wait and the run share the one time limit.
 

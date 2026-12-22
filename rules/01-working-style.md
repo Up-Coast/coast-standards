@@ -1,5 +1,7 @@
 # Working style — how agents work with the builder
 
+*Last updated: 2026-12-22*
+
 Read this when writing to the builder, asking, deciding or verifying.
 
 ## Communication
@@ -35,7 +37,7 @@ Read this when writing to the builder, asking, deciding or verifying.
 - **Pending work lives in exactly ONE place.** Lists: remaining, deferred, out of scope; file deferrals that session. [check: process]
 - **Act as a human when verifying.** Never hand-fill a screen the system fills. [check: process]
 - **Verify the whole product against the design, in live mode.** No fixture data; check every screen. [check: process]
-- **Long-running commands:** `tee` to a log, share its path, kill hung runs. [check: process]
+- **Long-running commands.** Capture output once in a private log and share its path when useful. Preserve the command's exit status. Stop only your own confirmed hung runs. Follow `10-development-environment.md` for retention. [check: process]
 
 ---
 

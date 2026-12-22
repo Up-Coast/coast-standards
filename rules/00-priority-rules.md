@@ -1,5 +1,7 @@
 # Priority rules — the non-negotiables
 
+*Last updated: 2026-12-22*
+
 Always loaded with the platform rules file (`docs/domain-rules.md`). Other numbered files are reference for their area. Higher rules win.
 
 ## 1. DRY is the rule above all other rules
@@ -55,9 +57,13 @@ Stub client-owned or undefined logic, labelled. Flag nulls, placeholders and unv
 Write the failing test first. Never weaken a test or mark a failing task done.
 [check: scan:test-weakened, review]
 
-## 7. Every commit gets pushed — same session, no exceptions
+## 7. Finish at the authorized destination
 
-A session's work ends merged into the default branch and pushed there, in the same session; a pushed work branch is not done. If refused, fetch, reconcile, push. Commit once per task. [check: session:unpushed-at-stop]
+Commit once per task. The integrator completes the approved merge and push in the same session when authorized. For local work, review branches or pending approvals, hand off the revision and remaining checks. A hook cannot grant permission to publish. [check: session:unpushed-at-stop, process]
+
+## 7a. Clean up the task's temporary files
+
+Follow `10-development-environment.md` when creating temporary files. Remove only your own disposable output after each run. Protect work in progress and evidence needed for review. Report significant leftovers at handoff. [check: process, review]
 
 ## 8. Native/platform-standard first
 

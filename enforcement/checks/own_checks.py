@@ -245,15 +245,29 @@ def alive(pid):
 
 def holder(path):
     try:
-        with open(os.path.join(path, "pid"), encoding="utf-8") as handle:
-            return int(handle.read().strip())
+        marker = os.path.join(path, "pid")
+        if os.path.islink(path) or os.path.islink(marker) or not os.path.isfile(marker):
+            return None
+        with open(marker, encoding="utf-8") as handle:
+            pid = int(handle.read(32).strip())
+            return pid if 0 < pid < 2**31 else None
     except (OSError, ValueError):
         return None
 
 
-def break_lock(path):
-    import shutil
-    shutil.rmtree(path, ignore_errors=True)
+def remove_lock(path, pid):
+    """Remove only an empty abandoned directory or the expected owner's lock marker."""
+    try:
+        if os.path.islink(path):
+            return False
+        if pid is not None:
+            if os.listdir(path) != ["pid"] or holder(path) != pid:
+                return False
+            os.unlink(os.path.join(path, "pid"))
+        os.rmdir(path)
+        return True
+    except OSError:
+        return False
 
 
 def take_lock(path, deadline):
@@ -263,16 +277,14 @@ def take_lock(path, deadline):
             os.mkdir(path)
         except FileExistsError:
             pid = holder(path)
-            if pid is not None and not alive(pid):
-                break_lock(path)
+            if pid is not None and not alive(pid) and remove_lock(path, pid):
                 continue
             if pid is None:
                 try:
-                    if time.time() - os.stat(path).st_mtime > 30:   # a holder that died before it wrote its pid
-                        break_lock(path)
+                    if time.time() - os.lstat(path).st_mtime > 30 and remove_lock(path, None):
                         continue
-                except OSError:
-                    continue
+                except FileNotFoundError:
+                    pass
             if time.time() >= deadline:
                 return False
             time.sleep(0.5)
@@ -283,8 +295,7 @@ def take_lock(path, deadline):
 
 
 def release_lock(path):
-    if holder(path) == os.getpid():
-        break_lock(path)
+    remove_lock(path, os.getpid())
 
 
 # ---------------------------------------------------------------- one run of the checks
@@ -340,27 +351,40 @@ def run_checks(checkout, key, files):
     if command is None:
         return Result("not-judged", lines=[f"{HOOK_ID}: NOT JUDGED — no pre-push hook was found to run the checks"])
     os.makedirs(checkout.own_dir, exist_ok=True)
-    listing = os.path.join(checkout.own_dir, f"{key}.listing")
-    log = os.path.join(checkout.own_dir, f"{key}.log")
-    with open(listing, "w", encoding="utf-8") as handle:
-        handle.write("".join(path + "\n" for path in files))
     deadline = time.time() + checkout.seconds
     lock = lock_path(checkout)
     if not take_lock(lock, deadline):
         return Result("not-judged", lines=[f"{HOOK_ID}: NOT JUDGED — another run held the machine lock ({lock}) "
                                            f"for the whole {checkout.seconds} s"])
     try:
-        with open(log, "w", encoding="utf-8") as output:
-            process = subprocess.Popen(command + ["--own", listing], cwd=checkout.root, stdin=subprocess.DEVNULL,
-                                       stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
-            try:
-                status = process.wait(timeout=max(1.0, deadline - time.time()))
-            except subprocess.TimeoutExpired:
-                kill_group(process)
-                return Result("not-judged", log=log, lines=[
-                    f"{HOOK_ID}: NOT JUDGED — the checks did not finish in {checkout.seconds} s"])
+        with tempfile.TemporaryDirectory(dir=checkout.own_dir) as scratch:
+            listing = os.path.join(scratch, "files")
+            with open(listing, "w", encoding="utf-8") as handle:
+                handle.writelines(path + "\n" for path in files)
+            log = os.path.join(scratch, "output")
+            result = check_listing(checkout, command, listing, log, deadline)
+            if result.kind != "pass":
+                # Keep the diagnostic available at the reported path across a successful retry.
+                result.log = os.path.join(checkout.own_dir, f"{key}.log")
+                os.replace(log, result.log)
+                if result.kind == "not-judged":
+                    result.lines.append(f"the whole output is in {result.log}")
+            return result
     finally:
         release_lock(lock)
+
+
+def check_listing(checkout, command, listing, log, deadline):
+    """Run the selected checks and read their private output before releasing the lock."""
+    with open(log, "w", encoding="utf-8") as output:
+        process = subprocess.Popen(command + ["--own", listing], cwd=checkout.root, stdin=subprocess.DEVNULL,
+                                   stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            status = process.wait(timeout=max(1.0, deadline - time.time()))
+        except subprocess.TimeoutExpired:
+            kill_group(process)
+            return Result("not-judged", lines=[
+                f"{HOOK_ID}: NOT JUDGED — the checks did not finish in {checkout.seconds} s"])
     seconds, failed, unmatched = {}, [], False
     with open(log, encoding="utf-8", errors="replace") as handle:
         for line in handle:
@@ -372,12 +396,11 @@ def run_checks(checkout, key, files):
                 if match.group(3) == "failed":
                     failed.append(match.group(1))
     if status == 0 and unmatched:
-        return Result("not-judged", seconds=seconds, log=log, lines=[
-            f"{HOOK_ID}: NOT JUDGED — no selected tests ran. Check exclusions and run the suite that owns them.",
-            f"the whole output is in {log}"])
+        return Result("not-judged", seconds=seconds, lines=[
+            f"{HOOK_ID}: NOT JUDGED — no selected tests ran. Check exclusions and run the suite that owns them."])
     if status == 0:
-        return Result("pass", seconds=seconds, log=log)
-    return Result("fail", failed=failed or ["checks"], seconds=seconds, lines=failure_lines(checkout, log, failed), log=log)
+        return Result("pass", seconds=seconds)
+    return Result("fail", failed=failed or ["checks"], seconds=seconds, lines=failure_lines(checkout, log, failed))
 
 
 def refusal(result, piece_line, closing):

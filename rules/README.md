@@ -1,6 +1,6 @@
 # The rules
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-22*
 
 An agent holds two files on every task and reads the others only when its task touches their area.
 
@@ -31,7 +31,7 @@ For example, `04-localization.md` holds the locale defaults; the twelve checked 
 | [07-documentation-git-process.md](07-documentation-git-process.md) | Docs, diagrams, decision logs, git and pull-request practice | every project |
 | [08-auditing-and-completeness.md](08-auditing-and-completeness.md) | How to audit: rebuild the list from the code, never review the list | every project |
 | [09-models-and-agents.md](09-models-and-agents.md) | Default model effort, checking which model is running | every project |
-| [10-development-environment.md](10-development-environment.md) | Single commands and permission prompts, disk space, the cost of switching branches | every project |
+| [10-development-environment.md](10-development-environment.md) | Commands, temporary files, disk space, worktrees and device builds | every project |
 
 ### By project type
 

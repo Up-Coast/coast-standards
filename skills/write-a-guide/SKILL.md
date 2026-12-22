@@ -47,18 +47,6 @@ Every sentence has a job: it gives a fact the reader will use, sets context they
 
 **Audit.** Search the draft for `not because`, `nobody`, `honest`, `plainly`, `the real`, `the truth`, `here's the thing`, `isn't about` and `—`. Then read every paragraph against the job test; a search finds only a fraction.
 
-## The model this skill is tuned for
-
-This skill is tuned for Opus 5 at medium effort. On another model or effort level it may be followed less closely.
-
-Each time you load this skill, tell the person you are working for, in one line, before you start writing:
-
-- the model you are running on, as your system prompt names it
-- the effort level, if your context states it; if it does not, say the effort level is not visible to you
-- whether that matches Opus 5 at medium effort
-
-Example: "Loaded write-a-guide, which is tuned for Opus 5 at medium effort. This session runs Opus 5; the effort level is not visible to me."
-
 ## Before writing
 
 1. **Read one existing doc where this one will live.** Match its length, heading style, list punctuation and how it names people.

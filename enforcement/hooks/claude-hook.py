@@ -57,8 +57,8 @@ name; ``verify_rules.py`` resolves it by finding the id in this file and in
   ``git log <remote default branch>..HEAD`` is non-empty (a commit that is
   not on the remote's default branch, whatever its own branch or upstream
   says: a pushed work branch is a backup, not done) or the working tree
-  holds changes to product source, with "merge it into <default> and push
-  <default>". The default branch is ``refs/remotes/origin/HEAD``, else
+  holds changes to product source. A reminder grants no authority to merge.
+  The default branch is ``refs/remotes/origin/HEAD``, else
   ``origin/main``, else ``origin/master``. A branch with no upstream is
   compared the same way. The refusal is said once per set of commits, so an
   integration session can hold commits until its single push.
@@ -818,7 +818,7 @@ def unpushed_at_stop(event):
     default_ref = remote_default_ref(root)
     if not default_ref:
         print("unpushed-at-stop: there is no remote default branch to compare with (no origin/main), so nothing "
-              "can be checked — add the remote and push the default branch when the work is ready to leave this machine.")
+              "can be checked. Report local work and follow the authorized destination.")
         return PASS
     default = default_ref.split("/", 1)[1]
     ahead = run(["git", "log", "--oneline", f"{default_ref}..HEAD"], cwd=root)
@@ -837,16 +837,16 @@ def unpushed_at_stop(event):
         # hours and pushes once at the end, and a refusal at every turn in between
         # only makes it push early and queue behind every other session's gate.
         print(f"unpushed-at-stop: {len(ahead_lines)} commit(s) are still not on {default_ref} "
-              f"(said once; merge into {default} and push {default} before the session ends).")
+              "(said once). Respect the authorized destination and report any outstanding integration.")
         return PASS
-    lines = [f"unpushed-at-stop: merge into {default} and push {default} before finishing."]
+    lines = [f"unpushed-at-stop: Only an authorized integrator may merge into {default} and push {default}."]
     if ahead_lines:
         lines.append(f"{len(ahead_lines)} commit(s) are not on {default_ref}: " + "; ".join(ahead_lines[:5]))
-        lines.append(f"A work branch that is pushed does not count: the work is finished only when it is on {default}.")
+        lines.append(f"A work branch that is pushed does not count as integration into {default}.")
     if changed:
         lines.append("uncommitted changes to product source: " + ", ".join(changed[:10]))
-    lines.append(f"Commit what is finished, merge it into {default}, push {default} (every session's work ends "
-                 "merged and pushed in the same session), then finish.")
+    lines.append("For local or review-only work, leave it at the assigned destination and report the revision "
+                 "and remaining checks. This message grants no permission to commit, push or merge.")
     return refuse(*lines)
 
 

@@ -48,7 +48,8 @@ GIT_REDIRECT_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COM
 
 # rules-at-start runs the self-update first; here it must never reach the network, so the newest
 # version is read from a file that is not there (the update says it could not check, and moves on).
-NO_RELEASES = tempfile.mkdtemp(prefix="coast-eng-standards-no-releases-")
+_offline = tempfile.TemporaryDirectory(prefix="coast-eng-standards-no-releases-")
+NO_RELEASES = _offline.name
 
 
 def git_env():
@@ -487,7 +488,7 @@ class UnpushedAtStop(HookCase):
         self.repo.commit("home")
         sh(self.repo.path, "git", "push", "-q", "-u", "origin", "work/home")
         self.assertRefused(self.stop(), "merge into main and push main", "1 commit(s) are not on origin/main",
-                           "pushed does not count")
+                           "pushed does not count", "Only an authorized integrator", "local or review-only")
 
     def test_a_branch_with_no_upstream_is_refused_when_its_commits_are_not_on_main(self):
         sh(self.repo.path, "git", "checkout", "-q", "-b", "work/about")
@@ -514,6 +515,7 @@ class UnpushedAtStop(HookCase):
         second = self.stop()
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertIn("said once", second.stdout)
+        self.assertIn("authorized destination", second.stdout)
 
 
 # ---------------------------------------------------------------- rules-at-start

@@ -25,18 +25,6 @@ Run `project_docs.py --write` from the installed checks directory for a fresh lo
 
 The rest of this skill explains each point and how to apply it to each kind of page.
 
-## The model this skill is tuned for
-
-This skill is tuned for Opus 5 at medium effort. On another model or effort level it may be followed less closely.
-
-Each time you load this skill, tell the person you are working for, in one line, before you start writing:
-
-- the model you are running on, as your system prompt names it
-- the effort level, if your context states it; if it does not, say the effort level is not visible to you
-- whether that matches Opus 5 at medium effort
-
-Example: "Loaded write-developer-documentation, which is tuned for Opus 5 at medium effort. This session runs Opus 5; the effort level is not visible to me."
-
 ## Before you write
 
 1. **Name the reader.** The default reader is a developer who knows the language and platform, but has never seen this project. Skip what they already know. Explain what is specific to this project.

@@ -11,6 +11,7 @@ Run from the repo root:  python3 -m unittest discover -s enforcement/checks/test
 
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
@@ -236,6 +237,10 @@ class Stop(OwnChecksCase):
         p.touch("src/a.ts")
         p.failing()
         self.assertEqual(p.stop().returncode, 2)
+        folder = Path(p.git_dir, "coast-eng-standards-gate", "own")
+        refusal = folder / "s1.log"
+        self.assertIn("FAIL lint", refusal.read_text())
+        self.assertFalse(list(folder.glob("*.listing")))
         p.write("src/a.ts", "export const a = 11;\n")
         p.failing(False)
         result = p.stop()
@@ -244,6 +249,7 @@ class Stop(OwnChecksCase):
         self.assertEqual(p.stop().returncode, 0)
         self.assertEqual(p.call_count(), 2, "an unchanged pass is not run again")
         self.assertEqual([entry["result"] for entry in p.log()], ["fail", "pass", "cached-pass"])
+        self.assertIn("FAIL lint", refusal.read_text(), "a successful retry preserves the last failure")
 
     def test_equal_bytes_at_another_path_cannot_borrow_a_pass(self):
         p = self.project
@@ -272,6 +278,9 @@ class Stop(OwnChecksCase):
         p.write("src/b.ts", "export const b = 4;\n")
         p.write("src/new.ts", "export const c = 5;\n")
         self.assertEqual(p.own("--worktree").returncode, 0)
+        folder = Path(p.git_dir, "coast-eng-standards-gate", "own")
+        self.assertFalse(list(folder.glob("*.log")), "a pass needs only its summary and cache")
+        self.assertFalse(list(folder.glob("*.listing")))
         self.assertEqual(sorted(p.last_files()), ["src/a.ts", "src/b.ts", "src/new.ts"])
         self.assertEqual(git(p.path, "diff", "--cached", "--name-only"), "src/a.ts")
         self.assertEqual(p.own("--staged").returncode, 0)
@@ -325,6 +334,9 @@ class Stop(OwnChecksCase):
         self.assertLess(time.time() - started, 20)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("own-checks-at-stop: NOT JUDGED — the checks did not finish in 2 s", result.stdout)
+        folder = Path(p.git_dir, "coast-eng-standards-gate", "own")
+        self.assertTrue((folder / "s1.log").is_file())
+        self.assertFalse(list(folder.glob("*.listing")))
         with open(p.calls + ".pid", encoding="utf-8") as handle:
             pid = int(handle.read())
         time.sleep(0.5)
@@ -334,6 +346,18 @@ class Stop(OwnChecksCase):
 
 
 class MachineLock(OwnChecksCase):
+    def test_an_old_lock_with_unrelated_files_is_left_alone(self):
+        p = self.project
+        p.write(".coast-eng-standards/config.json", json.dumps({"own_checks": {"seconds": 1}}))
+        lock = Path(p.tmp, "coast-eng-standards-heavy.lock")
+        lock.mkdir()
+        (lock / "private").write_text("keep")
+        os.utime(lock, (1, 1))
+        p.touch("src/a.ts")
+        self.assertIn("NOT JUDGED", p.stop().stdout)
+        self.assertEqual((lock / "private").read_text(), "keep")
+        self.assertEqual(p.call_count(), 0)
+
     def test_two_runs_take_turns(self):
         p = self.project
         p.touch("src/a.ts", session="one")

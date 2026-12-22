@@ -20,6 +20,7 @@ import datetime as _dt
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import subprocess
@@ -57,7 +58,8 @@ def shipped_ios_rules():
 
 
 # No test reaches the network: the newest version and main's tarball default to files that are not there.
-NO_RELEASES = tempfile.mkdtemp(prefix="coast-eng-standards-no-releases-")
+_offline = tempfile.TemporaryDirectory(prefix="coast-eng-standards-no-releases-")
+NO_RELEASES = _offline.name
 
 
 def clean_env(**overrides):
@@ -359,6 +361,10 @@ class AdoptTests(unittest.TestCase):
             self.assertIn(path, text)
             self.assertIn(path, project.read("CLAUDE.md"))
         self.assertIn('"tools/checks/own_checks.py" --worktree', text)
+        guide = "10-development-environment.md"
+        for instructions in (text, project.read("CLAUDE.md")):
+            self.assertRegex(instructions, rf"{guide}.*temporary files")
+        self.assertIn(guide, project.read(".coast-eng-standards/rules/00-priority-rules.md"))
         self.assertNotIn("{{", text)
         project.write("AGENTS.md", text.replace("tools/checks", "obsolete") + "\nMy notes below.\n")
         self.assertEqual(project.adopt()[0], 0)
@@ -769,9 +775,15 @@ class AdoptTests(unittest.TestCase):
         # files that failed plus the tests the new changes reach, not the whole related set.
         base, tip = self._vitest_project()
         overrides, record = self._stub("npx", self.FAILING_VITEST)
+        temporary = tempfile.TemporaryDirectory(prefix="other tasks ")
+        self.addCleanup(temporary.cleanup)
+        overrides["TMPDIR"] = temporary.name
+        neighbor = "coast-eng-standards-scope.keep"
+        os.mkdir(os.path.join(temporary.name, neighbor))
         code, out = self.project.hook("pre-push", "--seat", "tests", stdin=self._push_refs(base, tip),
                                       env=clean_env(STUB_FAIL="1", **overrides))
         self.assertNotEqual(code, 0, out)
+        self.assertEqual(os.listdir(temporary.name), [neighbor], "a refusal cleans up only its own files")
         self.project.write("src/two.ts", "export const two = 22;\n")
         self.project.commit("the fix")
         fixed = sh(self.project.path, "git", "rev-parse", "HEAD")
@@ -779,6 +791,7 @@ class AdoptTests(unittest.TestCase):
                                       env=clean_env(**overrides))
         self.assertEqual(code, 0, out)
         self.assertIn(f"a retry of {tip[:8]} runs the 1 test file(s) that failed there", out)
+        self.assertEqual(os.listdir(temporary.name), [neighbor], "a retry leaves no temporary listing")
         self.assertEqual(self._calls(record)[-1],
                          "npx --no-install vitest related --run --passWithNoTests src/two.ts tests/a.test.ts")
         self.assertFalse(os.path.exists(os.path.join(self.project.path, ".git", "coast-eng-standards-gate", "failed-tests")),
@@ -1415,6 +1428,8 @@ class AdoptTests(unittest.TestCase):
         with open(os.path.join(REPO_ROOT, "skills", "write-developer-documentation", "SKILL.md"), encoding="utf-8") as handle:
             self.assertEqual(self.project.read(developer), handle.read())
         self.assertTrue(os.path.isfile(os.path.join(self.project.path, guide)))
+        for skill in (developer, guide):
+            self.assertNotRegex(self.project.read(skill), r"(?i)\b(?:opus|sonnet)\b|the model you are running on")
         block = self.project.read("CLAUDE.md")
         self.assertIn("follow the writing guides in `.claude/skills/write-developer-documentation/SKILL.md`", block)
         self.assertIn("They are guidance, not checks", block)
@@ -1748,9 +1763,18 @@ class HookTests(unittest.TestCase):
         self.stop_push(waiting)
         self.assertTrue(said, "the waiting push says why it waits")
         shutil.rmtree(lock, ignore_errors=True)
+        # Age alone cannot release another live process's lock.
+        os.makedirs(os.path.join(lock, f"pid-{os.getpid()}"))
+        two_hours_ago = time.time() - 7200
+        os.utime(lock, (two_hours_ago, two_hours_ago))
+        waiting = self.start_push()
+        said = self.gate_says(waiting, "another push is running in this checkout")
+        self.stop_push(waiting)
+        self.assertTrue(said, "a long-running push keeps its lock")
+        self.assertTrue(os.path.isdir(os.path.join(lock, f"pid-{os.getpid()}")))
+        shutil.rmtree(lock)
         # A lock left behind by a dead push is broken, not waited on for ever.
         os.makedirs(lock, exist_ok=True)
-        two_hours_ago = time.time() - 7200
         os.utime(lock, (two_hours_ago, two_hours_ago))
         stale = self.start_push()
         said = self.gate_says(stale, "breaking a push lock left behind")
@@ -1759,25 +1783,28 @@ class HookTests(unittest.TestCase):
         shutil.rmtree(lock, ignore_errors=True)
 
     def gate_says(self, push, words, seconds=60):
-        """True once the running hook has written ``words`` to its own log (<git dir>/coast-eng-standards-gate/push.*).
-        Read from the log, not the pipe: killing the hook's process group can drop what tee had not
-        yet passed on, and a loaded machine needs more than a fixed few seconds to get there."""
-        gate = os.path.join(self.project.path, ".git", "coast-eng-standards-gate")
-        deadline = time.time() + seconds
-        while time.time() < deadline:
-            for name in (os.listdir(gate) if os.path.isdir(gate) else []):
-                if name.startswith("push.") and words in open(os.path.join(gate, name), encoding="utf-8", errors="replace").read():
-                    return True
-            if push.poll() is not None:
-                return False
-            time.sleep(0.5)
+        """Read this push's output even if the hook already renamed its temporary log."""
+        deadline = time.monotonic() + seconds
+        output = b""
+        while (left := deadline - time.monotonic()) > 0:
+            if not select.select([push.stdout], [], [], left)[0]:
+                break
+            chunk = os.read(push.stdout.fileno(), 4096)
+            if not chunk:
+                break
+            output += chunk
+            if words.encode() in output:
+                return True
         return False
 
     def start_push(self):
         """The pre-push hook as git would run it, in a process group of its own."""
+        # SIGKILL in stop_push prevents shell traps from removing this run's files.
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
         return subprocess.Popen(["sh", os.path.join(self.project.path, ".githooks", "pre-push"), "origin", "x"],
                                 cwd=self.project.path, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True, env=clean_env(), start_new_session=True)
+                                stderr=subprocess.STDOUT, text=True, env=clean_env(TMPDIR=scratch.name), start_new_session=True)
 
     def stop_push(self, push):
         """Kills the hook's whole process group and returns what it printed. The hook runs itself

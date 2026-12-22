@@ -1,6 +1,8 @@
 # The development environment
 
-Read this when running commands, freeing disk, switching branches, installing a build on a device, or building Settings in an app.
+*Last updated: 2026-12-22*
+
+Read this when running commands, creating temporary files, cleaning up, switching branches, installing a device build or building Settings.
 
 ## Run atomic commands
 
@@ -11,11 +13,15 @@ Run one command at a time, with little piping. Never chain `cd X && …`: it nev
 - **Do not write a loop such as `until ! pgrep -f "<name>"; do sleep 5; done`.** `pgrep -f` matches whole command lines, and the loop's own shell has that name in its command line. The loop finds itself and never ends. [check: review]
 - Wait on a process you started by its process id (`wait <pid>`, or the tool's own completion notice). To wait on a process someone else started, take its id once (`pgrep -x <program>`, which matches the program name only) and poll that id with a time limit.
 
-## Disk space is a real constraint, and it breaks the tools
+## Workspace housekeeping
 
-- **Check free space before booting an unfamiliar simulator runtime or emulator image.** [check: process]
-- Cleanup order: old simulator runtimes (keep the project's), unused and unavailable simulator devices, build caches, scratch directories of ended sessions only.
-- **Never delete a person's own files to reclaim space.** Report what is large. [check: process]
+- **Plan for disk use.** Check free space before large downloads, repeated builds, extra checkouts or new simulator and emulator images. Measure the task folder before and after heavy work. If space is tight, run one build at a time or pause before the next one. [check: process]
+- **Isolate temporary files.** Use one private folder per run within the approved workspace or the tool’s temporary directory. Keep it out of version control. Use automatic cleanup on success, failure and cancellation where the tool supports it. [check: review]
+- **Limit copies.** Reuse compatible build output where verification permits. When comparing clean builds, record each result and release its disposable output before the next build. Avoid a fresh permanent log, checkout or dependency installation for every attempt. [check: process]
+- **Keep enough evidence to repeat the check.** Record the revision, command, result, failures and skips. Preserve required logs, test reports, manifests, patches and files needed to resume. Verify archives and their references before discarding originals. Keep secrets and personal data out of reports. [check: review]
+- **Remove only your own disposable output.** Confirm the exact path, ownership and that no process or other task still needs it. Never follow a link outside the task folder or delete by age, name or ignored status alone. Leave uncertain files in place. [check: process]
+- **Protect shared resources.** Routine cleanup excludes user files, unpublished work, other sessions, shared caches, simulator installations, databases and container volumes. Get explicit authorization for maintenance beyond the task. Follow `07-documentation-git-process.md` for worktrees and branches. [check: process]
+- **Check before handoff or resuming interrupted work.** Recheck what remains and who needs it. Report significant retained paths, sizes, reasons and when they can be removed. Include measured space changes for large runs. Use the existing handoff. [check: review]
 
 ## Branch switching has a cost — plan for it
 
