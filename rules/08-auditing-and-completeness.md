@@ -1,6 +1,8 @@
 # Auditing and completeness — never trust the tracker
 
-Read this when a task audits a project or claims work is complete.
+*Last updated: 2026-12-22*
+
+Read this when a task audits a project, reviews a restructure or claims work is complete.
 
 **An audit rebuilds the list from the code; it never reviews the list.** A tracker only records what someone wrote down.
 
@@ -21,6 +23,12 @@ Read this when a task audits a project or claims work is complete.
 5. **File every finding that session** in the pending-work list: what it is, what happens today on that path, severity.
 6. **Rank by what a user can reach.** Say which findings a user can reach today, and how.
 7. **Retire false completeness claims.** Prove "everything not listed is done" with a sweep or delete it, and state what was checked and when. [check: process]
+
+## Review a restructure across sessions
+
+Use the [architecture review](02-architecture-and-code.md) on the full change since the agreed base, including earlier sessions. The reviewer independently traces the highest-risk paths through the running system and challenges the reason for added or retained complexity. A lower count of imports can hide a dependency behind a registry or a queue. [check: review]
+
+Tell the builder directly what became simpler, which real risks remain and what was verified. Bring product choices to the conversation as they arise, following [Working style](01-working-style.md). Keep revisions, evidence, scope and gaps in the existing technical handoff for the next engineer. Reuse prior evidence when it still applies. [check: process]
 
 ## Every built surface is on a route
 

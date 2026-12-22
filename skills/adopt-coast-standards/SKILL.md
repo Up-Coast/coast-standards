@@ -12,13 +12,7 @@ This skill says where the releases are and how to run the installer. The install
 
 ## Steps
 
-1. **Download the newest release.** This command finds the newest tag, downloads it, and unpacks it to `~/.cache/coast-standards/<version>/`:
-
-   ```bash
-   v=$(curl -fsSL https://api.github.com/repos/Up-Coast/coast-engineering-standards/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))') && mkdir -p ~/.cache/coast-standards && curl -fsSL "https://github.com/Up-Coast/coast-engineering-standards/archive/refs/tags/v$v.tar.gz" | tar xz -C ~/.cache/coast-standards && rm -rf ~/.cache/coast-standards/"$v" && mv ~/.cache/coast-standards/coast-engineering-standards-"$v" ~/.cache/coast-standards/"$v" && echo "Coast Engineering Standards $v is at ~/.cache/coast-standards/$v"
-   ```
-
-   Use the printed version in the paths below. To get a different release, use a copy already in the cache: `adopt.py <project> --release <version>`.
+1. **Confirm the target and version.** Check the assigned branch, local edits, installed version and any pinned handoff before installing. For an existing project use a trusted installer with the requested `--release` for preview and installation. For a first install follow [Get the newest release](https://github.com/Up-Coast/coast-engineering-standards/blob/main/docs/quickstart.md#2-get-the-newest-release). It sets `$v`. Preserve existing cache directories.
 
 2. **Do a dry run and show the user the list of files.** Nothing is written.
 
@@ -41,7 +35,7 @@ This skill says where the releases are and how to run the installer. The install
    - pass `--yes` (everything on), then have the user put their answers in `.coast-eng-standards/config.json`, or
    - have the user run `adopt.py <project> --init` in a terminal themselves.
 
-4. **Install.** Then commit the files it wrote and push. The first push runs every check.
+4. **Install.** Use the same release and options you previewed. Add `--codex` to both commands for Codex instructions. Review the actual diff, stage only installation changes and respect the assigned branch and permissions for commits and pushes. Check the configured schedule before reporting verification.
 
    ```bash
    python3 ~/.cache/coast-standards/$v/enforcement/adopt.py <project>
@@ -55,13 +49,13 @@ This skill says where the releases are and how to run the installer. The install
 
 ## Upgrading
 
-A project upgrades itself at the start of every Claude Code session while `auto_update` is on in `.coast-eng-standards/config.json` (the default). To upgrade by hand, run the installer again with a newer release:
+Claude Code checks for updates at session start on projects where `auto_update` is on in `.coast-eng-standards/config.json` (the default). To upgrade by hand, run the installer again with a newer release:
 
 ```bash
 python3 ~/.cache/coast-standards/<any version>/enforcement/adopt.py <project> --release <new version>
 ```
 
-It replaces its own files, keeps anything the project edited, and lowers any baseline count that has gone down.
+The installer replaces governed files and retains local settings and edited writing guides. Review any project-specific changes before committing.
 
 ## Rules for the agent
 

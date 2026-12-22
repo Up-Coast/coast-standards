@@ -1,6 +1,6 @@
 # Where the checks run
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-22*
 
 This page says which checks run at each moment, on which machine, and how long they take. Pick a setup below, then set the keys it names in `.coast-eng-standards/config.json`. Every key and flag is described once, in [Options](options.md).
 
@@ -193,7 +193,7 @@ Read the nightly log, `.git/coast-eng-standards-gate/nightly.log` in the nightly
 
 ### How do I deploy now?
 
-- **Through an agent:** say so in your own message, using one of `deploy.ask_words` (`deploy`, `release`, `ship`, in any form). The `deploy-needs-ask` session hook refuses a deploy command when your latest message has none of them.
+- **Through an agent** give a direct instruction such as “Please deploy to staging.” Asking whether a release is deployed gives no permission. Confirm the target. See [Deployment settings](options.md#the-nightly-deploy).
 - **For testing on your device:** list the server deploy command in `deploy.test_commands`. A session then runs it straight from its work, with no ask and no wait for the checks. See [Deploying for device testing](options.md#deploying-for-device-testing).
 - **Manual release.** Use the checked path below. Running a raw deploy command can bypass the verification step.
 - **Checked first:** in the nightly clone, run `python3 .coast-eng-standards/checks/nightly.py deploy`. It checks the default branch, reports a failure or invokes the configured fixer, and deploys only when green.

@@ -1,18 +1,18 @@
 # Working with models and agents in a codebase
 
+*Last updated: 2026-12-22*
+
 Read this when a task picks a model or effort level, or needs a change in code it does not own.
 
 ## Model effort is set deliberately, and frugally
 
-Never use the provider's default effort. A frontier model defaults to medium; a mid-tier model may default to high.
-
-- **Use the lowest effort that reliably clears the job's quality bar.** [check: process]
+- **Respect the builder’s model and effort settings.** Where the choice is delegated and the tool supports it, use the lowest effort that reliably meets the task’s quality requirements. [check: process]
 - **Set it per role, not globally.** Reviews and second opinions lean higher; classification, extraction and yes/no checks run at minimum. [check: process]
 - **Tune from recorded real spend, never from paid calibration runs.** [check: process]
 
 ## Know which model is running before you start
 
-- **Read the actual model identity before beginning a task that was assigned to a specific model.** If it differs, stop and say so before building. [check: process]
+- **Check the model only when the builder explicitly requires one.** Report a mismatch or an identity you cannot verify before starting the affected task. Routine tasks need no model announcement. [check: process]
 
 ## Don't dictate diffs into code you don't own
 

@@ -364,6 +364,8 @@ class AdoptTests(unittest.TestCase):
         guide = "10-development-environment.md"
         for instructions in (text, project.read("CLAUDE.md")):
             self.assertRegex(instructions, rf"{guide}.*temporary files")
+            self.assertRegex(instructions, r"02-architecture-and-code\.md.*restructure")
+            self.assertRegex(instructions, r"08-auditing-and-completeness\.md.*restructure")
         self.assertIn(guide, project.read(".coast-eng-standards/rules/00-priority-rules.md"))
         self.assertNotIn("{{", text)
         project.write("AGENTS.md", text.replace("tools/checks", "obsolete") + "\nMy notes below.\n")
@@ -2074,6 +2076,57 @@ class SelfUpdateTests(unittest.TestCase):
         self.assertIn(f"auto_update is off (config): this session follows {self.older}.", out)
         self.assertEqual(self.project.read(".coast-eng-standards/standards-version").strip(), self.older)
 
+    def test_auto_update_defers_when_the_checkout_has_unfinished_work(self):
+        p = self.project
+        p.write("untracked.md", "Keep this")
+        p.write("CLAUDE.md", "Work in progress")
+        sh(p.path, "git", "add", "CLAUDE.md")
+        p.write("CLAUDE.md", "More edits")
+        before = p.snapshot()
+        head = sh(p.path, "git", "rev-parse", "HEAD")
+        self.assertIn("local changes", self.run_update())
+        self.assertEqual(before, p.snapshot())
+        self.assertEqual(sh(p.path, "git", "show", ":CLAUDE.md"), "Work in progress")
+        self.assertEqual(sh(p.path, "git", "rev-parse", "HEAD"), head)
+
+    def test_an_incomplete_cache_is_never_deleted_by_the_installer(self):
+        folder = os.path.join(self.work.name, "cache", self.number)
+        os.makedirs(folder)
+        private = os.path.join(folder, "notes")
+        with open(private, "w") as handle:
+            handle.write("keep")
+        self.assertIn("cache", self.run_update())
+        with open(private) as handle:
+            self.assertEqual(handle.read(), "keep")
+        self.assertEqual(self.project.read(".coast-eng-standards/standards-version").strip(), self.older)
+
+    def check_edit_during_update(self, command):
+        tool = os.path.join(self.work.name, "project-tool")
+        with open(tool, "w") as handle:
+            handle.write(f"#!/bin/sh\n{command}\n")
+        os.chmod(tool, 0o755)
+        self.env["JSCPD_BIN"] = tool
+        head = sh(self.project.path, "git", "rev-parse", "HEAD")
+        self.assertIn("nothing committed", self.run_update())
+        self.assertEqual(sh(self.project.path, "git", "rev-parse", "HEAD"), head)
+        self.assertEqual(sh(self.project.path, "git", "diff", "--cached", "--name-only"), "")
+
+    def test_edits_during_installation_are_never_swept_into_the_update(self):
+        self.check_edit_during_update("echo private > notes.txt")
+        self.assertEqual(self.project.read("notes.txt"), "private\n")
+
+    def test_a_detached_review_stays_on_the_selected_revision(self):
+        p = self.project
+        sh(p.path, "git", "switch", "--detach")
+        head = sh(p.path, "git", "rev-parse", "HEAD")
+        self.assertIn("detached", self.run_update())
+        self.assertEqual(sh(p.path, "git", "rev-parse", "HEAD"), head)
+        self.assertEqual(sh(p.path, "git", "status", "--porcelain"), "")
+
+    def test_an_edit_to_an_installed_file_after_it_was_written_is_left_for_review(self):
+        self.check_edit_during_update("echo 'Local edit' >> CLAUDE.md")
+        self.assertIn("Local edit", self.project.read("CLAUDE.md"))
+
     def test_when_the_remote_already_carries_it_the_session_merges_instead(self):
         origin = os.path.join(self.work.name, "origin.git")
         sh(self.work.name, "git", "init", "-q", "--bare", "-b", "main", origin)
@@ -2141,6 +2194,24 @@ class SelfUpdateTests(unittest.TestCase):
 
 
 class ReleasesModuleTests(unittest.TestCase):
+    def test_only_matching_releases_in_real_cache_directories_are_reused(self):
+        from unittest import mock
+        sys.path.insert(0, CHECKS_DIR)
+        import releases
+        with tempfile.TemporaryDirectory() as cache, mock.patch.object(releases, "CACHE_DIR", cache):
+            folder = os.path.join(cache, "3.0.0")
+            os.makedirs(os.path.join(folder, "enforcement"))
+            with open(os.path.join(folder, "CHECKS-VERSION"), "w") as handle:
+                handle.write("3.0.0")
+            with open(os.path.join(folder, "enforcement", "adopt.py"), "w") as handle:
+                handle.write("# installer")
+            self.assertEqual(releases.fetch_release("3.0.0"), folder)
+            os.rename(folder, os.path.join(cache, "3.0.2"))
+            os.symlink(os.path.join(cache, "3.0.2"), folder)
+            for version in ("3.0.0", "3.0.2", "../3.0.0"):
+                with self.subTest(version=version), self.assertRaises(releases.ReleaseError):
+                    releases.fetch_release(version)
+
     def test_versions_compare_as_numbers_and_ignore_the_commit(self):
         sys.path.insert(0, CHECKS_DIR)
         import releases

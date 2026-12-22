@@ -1,5 +1,7 @@
 # Design and UI
 
+*Last updated: 2026-12-22*
+
 Read this when a task builds or changes UI (project type A). Craft: `design-better` skill (`npx skills add BuildGreatProducts/builder-os`). Tokens: `design-system` skill.
 
 ## Tokens and components
@@ -37,7 +39,7 @@ Write what a support person would say aloud, in sentence case (labels follow del
 
 ## Verification
 
-Check the whole running product in live mode (not fixture data) against the design files. Never offer mocked UI in place of the build. [check: process]
+Compare the affected screens and states with the design in a running build. Use an isolated environment with representative data. Cover the entire product for a full design audit. Label any gaps where only a mock or preview was available. [check: process]
 
 ## Destructive actions
 

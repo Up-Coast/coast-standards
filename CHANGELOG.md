@@ -4,6 +4,21 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.6.0 — 2026-12-22
+
+Keep product decisions with the builder and protect local work during agent sessions.
+
+### Changed
+
+- **Review the whole restructure.** Trace real user outcomes, compare simpler alternatives and check indirect effects across earlier changes. Bring product decisions to the builder directly, one at a time. Keep the technical record for the next engineer.
+- **Use representative data safely.** Verify affected journeys in an isolated running build. Check every screen during a full design audit. A test instruction grants no access to production.
+- **Respect chosen tools and destinations.** Agents keep personal model settings, preview installations and stage only reviewed files on the authorized branch. The quickstart leaves existing release directories in place.
+
+### Fixed
+
+- **Protect unfinished work during updates.** Once installed, the updater waits on dirty and detached checkouts. It checks the branch and the installer's file list and contents before staging. It preserves unexpected files in the release cache.
+- **Require a direct deployment request.** Claude Code no longer treats status questions as approval. Device-test exceptions require the exact arguments. The hook saves a decision instead of the message. Older prompt files stay private in the Git directory for the owner to review.
+
 ## 4.5.0 — 2026-12-22
 
 Keep temporary work bounded and protect the files needed for handoff.

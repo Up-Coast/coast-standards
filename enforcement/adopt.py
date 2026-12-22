@@ -332,6 +332,7 @@ class Adoption:
         self.measure_tools = measure_tools
         self.lines = []
         self.changed = 0
+        self.written = {}  # expected content of each file this installer writes, None for removals
         self.first_adoption = not os.path.isfile(self.path(self.state("platform")))
         if self.measure_tools is None:
             # A first adoption always measures. An existing repository has warnings, lint
@@ -372,6 +373,8 @@ class Adoption:
             return None
 
     def say(self, verb, relative, note=""):
+        if verb == "removed":
+            self.written[relative] = None
         self.lines.append(f"{verb:<22} {relative}{(' — ' + note) if note else ''}")
         if verb.startswith(("wrote", "replaced", "removed", "would")):
             self.changed += 1
@@ -392,6 +395,7 @@ class Adoption:
         verb = ("would replace" if exists else "would write") if self.dry_run else ("replaced" if exists else "wrote")
         self.say(verb, relative, "governed" if governed else "")
         if not self.dry_run:
+            self.written[relative] = sha256(data)
             os.makedirs(os.path.dirname(full) or ".", exist_ok=True)
             with open(full, "wb") as handle:
                 handle.write(data)
@@ -410,6 +414,7 @@ class Adoption:
         if not os.path.isfile(full):
             self.say("would write" if self.dry_run else "wrote", relative, "seed — yours to edit from here")
             if not self.dry_run:
+                self.written[relative] = shipped
                 os.makedirs(os.path.dirname(full) or ".", exist_ok=True)
                 with open(full, "wb") as handle:
                     handle.write(data)
@@ -423,6 +428,7 @@ class Adoption:
         if replace_when_unedited and current == recorded:
             self.say("would replace" if self.dry_run else "replaced", relative, "seed still matched the shipped one, so it took this version")
             if not self.dry_run:
+                self.written[relative] = shipped
                 with open(full, "wb") as handle:
                     handle.write(data)
             self.seeds[relative] = {"sha256": shipped, "written": self.today.isoformat()}
@@ -1137,7 +1143,7 @@ def ask_once(config, ask=input, out=print):
 def ask_auto_update(ask=input, out=print):
     """The self-update switch (config auto_update): on unless the answer is no."""
     out("")
-    out("auto_update — at the start of every agent session, install the newest release of the standards and commit it.")
+    out("auto_update — at Claude Code startup, install same-major standards updates on a clean branch and commit them locally.")
     while True:
         try:
             answer = ask("Keep auto_update ON? (Enter or y keeps it on; n switches it off): ").strip().lower()
@@ -1232,6 +1238,7 @@ def main(argv=None):
     parser.add_argument("--org", metavar="NAME", help="the organisation's name (config owner.org)")
     parser.add_argument("--by", help="who is adopting (recorded in the baselines); default: git user.name")
     parser.add_argument("--today", help=argparse.SUPPRESS)
+    parser.add_argument("--report-changes", action="store_true", help=argparse.SUPPRESS)  # self_update.py only
     parser.add_argument("--secret-scan", action="store_true", help="run the tracked-tree secret scan even after the first adoption")
     parser.add_argument("--jscpd-bin", help="a jscpd binary to use (default: JSCPD_BIN, PATH, then npx --no-install)")
     parser.add_argument("--release", metavar="VERSION",
@@ -1353,6 +1360,8 @@ def main(argv=None):
         for line in secrets:
             print(line)
         return 1
+    if args.report_changes:
+        print(json.dumps(adoption.written, sort_keys=True))
     return 0
 
 

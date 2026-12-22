@@ -846,7 +846,7 @@ class DeployNeedsAsk(HookCase):
                                                    "tool_input": {"command": command}})
 
     def test_a_deploy_without_the_word_is_refused_and_with_it_passes(self):
-        self.assertRefused(self.bash("npm run deploy"), self.REFUSAL, "say in one line that the work is merged and not deployed")
+        self.assertRefused(self.bash("npm run deploy"), self.REFUSAL, "Report the actual branch and deployment status")
         result = self.prompt("The fix looks right. Please deploy it now.")
         self.assertPassed(result)
         self.assertEqual(result.stdout + result.stderr, "", "the prompt hook says nothing")
@@ -854,13 +854,16 @@ class DeployNeedsAsk(HookCase):
         self.prompt("Now fix the typo in the footer.")
         self.assertRefused(self.bash("npm run deploy"), self.REFUSAL)
 
-    def test_the_word_counts_in_its_forms_and_only_as_a_whole_word(self):
-        for text in ("Ship it", "we're releasing today", "is it deployed?", "Release the build", "go ahead and deploying is fine",
-                     "SHIPPING is ok"):
+    def test_a_direct_request_is_required_even_when_the_prompt_mentions_deployment(self):
+        for text in ("Ship it", "Release the build", "Can you please deploy it now?", "Please ship to staging"):
             with self.subTest(text=text):
                 self.prompt(text)
                 self.assertPassed(self.bash("fly deploy"))
-        for text in ("fix the relationship view", "redeployment notes only", "a shipment table", "no words here"):
+        for text in ("fix the relationship view", "redeployment notes only", "a shipment table", "no words here",
+                     "we're releasing today", "is it deployed?", "go ahead and deploying is fine", "SHIPPING is ok",
+                     "Did you deploy?", "How can I deploy?", "Review the deploy command", "What if I say 'deploy'?",
+                     "Do not merge, push, publish or deploy", "Deploy only after I approve", "Please deploy. Actually, wait.",
+                     "Explain this example:\n\n```\ndeploy\n```", "Ship it?", "Please deploy the release notes"):
             with self.subTest(text=text):
                 self.prompt(text)
                 self.assertRefused(self.bash("fly deploy"), self.REFUSAL)
@@ -901,9 +904,13 @@ class DeployNeedsAsk(HookCase):
         self.prompt("fix the typo in the footer")
         self.assertPassed(self.bash("firebase deploy --only functions"))
 
-    def test_a_listed_test_deploy_with_trailing_arguments_passes(self):
+    def test_a_listed_test_deploy_cannot_redirect_the_target_without_a_request(self):
         self.listed("firebase deploy --only functions")
-        self.assertPassed(self.bash("firebase deploy --only functions --project demo"))
+        self.assertRefused(self.bash("firebase deploy --only functions --project demo"), self.REFUSAL)
+        self.assertRefused(self.bash("PROJECT=other firebase deploy --only functions"), self.REFUSAL)
+        self.listed("make device-server")
+        self.assertRefused(self.bash("make device-server TARGET=production"), self.REFUSAL)
+        self.listed("firebase deploy --only functions")
         self.assertPassed(self.bash("npm test && firebase deploy --only functions"))
 
     def test_the_same_program_with_other_arguments_is_still_refused(self):
@@ -932,6 +939,28 @@ class DeployNeedsAsk(HookCase):
         self.prompt("deploy please", session="one")
         self.assertPassed(self.bash("npm run deploy", session="one"))
         self.assertRefused(self.bash("npm run deploy", session="two"), self.REFUSAL)
+
+    def test_deploy_decisions_do_not_store_prompts_or_replay_old_messages(self):
+        gate = os.path.join(self.repo.path, ".git", "coast-eng-standards-gate")
+        os.makedirs(os.path.join(gate, "asks"), exist_ok=True)
+        with open(os.path.join(gate, "asks", "test"), "w") as handle:
+            handle.write("deploy please")
+        self.assertRefused(self.bash("npm run deploy"), self.REFUSAL)
+        self.prompt("My private notes. Please deploy it now.")
+        self.assertPassed(self.bash("npm run deploy"))
+        markers = os.path.join(gate, "deploy-requests")
+        for name in os.listdir(markers):
+            with open(os.path.join(markers, name)) as handle:
+                self.assertRegex(handle.read(), r"^[a-f0-9]{64}$")
+        self.listed(command="make publish")
+        self.assertRefused(self.bash("make publish"), self.REFUSAL)
+        self.prompt("More private notes")
+        self.assertEqual(os.listdir(markers), [])
+        self.assertRefused(self.bash("npm run deploy"), self.REFUSAL)
+        for folder, _, names in os.walk(gate):
+            for name in names:
+                with open(os.path.join(folder, name), "rb") as handle:
+                    self.assertNotIn(b"private notes", handle.read())
 
     def test_the_session_start_names_the_new_refusals(self):
         result = self.repo.hook("rules-at-start", {"hook_event_name": "SessionStart", "source": "startup"})

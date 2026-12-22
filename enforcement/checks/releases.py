@@ -67,7 +67,8 @@ def newest_version(timeout=15, now=None):
     try:
         with open(cached, encoding="utf-8") as handle:
             seen = json.load(handle)
-        if now - float(seen.get("checked_at", 0)) < NEWEST_TTL_SECONDS and parse(seen.get("version")):
+        if (isinstance(seen, dict) and now - float(seen.get("checked_at", 0)) < NEWEST_TTL_SECONDS
+                and SEMVER.fullmatch(seen.get("version", ""))):
             return seen["version"]
     except (OSError, ValueError, TypeError):
         pass
@@ -76,12 +77,15 @@ def newest_version(timeout=15, now=None):
             version = response.read().decode("utf-8").strip()
     except OSError as error:
         raise ReleaseError(f"could not read the newest version from {VERSION_URL}: {error}")
-    if not parse(version):
+    if not SEMVER.fullmatch(version):
         raise ReleaseError(f"{VERSION_URL} does not hold a version (it says {version[:40]!r})")
     try:
         os.makedirs(CACHE_DIR, exist_ok=True)
-        with open(cached, "w", encoding="utf-8") as handle:
-            json.dump({"checked_at": now, "version": version}, handle)
+        with tempfile.TemporaryDirectory(dir=CACHE_DIR) as work:
+            temp = os.path.join(work, NEWEST_FILE)
+            with open(temp, "w", encoding="utf-8") as handle:
+                json.dump({"checked_at": now, "version": version}, handle)
+            os.replace(temp, cached)
     except OSError:
         pass   # the cache is a saving, not a need
     return version
@@ -92,12 +96,32 @@ def _download(url, archive, timeout):
         shutil.copyfileobj(response, handle)
 
 
+def cached_release(target, version):
+    """Reuse a matching release. Leave unexpected files and incomplete folders for review."""
+    if not os.path.lexists(target):
+        return False
+    stamp = os.path.join(target, "CHECKS-VERSION")
+    installer = os.path.join(target, "enforcement", "adopt.py")
+    try:
+        if (not any(os.path.islink(p) for p in (target, stamp, os.path.dirname(installer), installer))
+                and os.path.isfile(stamp) and os.path.isfile(installer)):
+            with open(stamp, encoding="utf-8") as handle:
+                if handle.read().strip() == version:
+                    return True
+    except (OSError, UnicodeError):
+        pass
+    raise ReleaseError(f"unexpected release cache at {target}. Existing files were left in place. "
+                       "Inspect it or use a fresh COAST_STANDARDS_CACHE directory.")
+
+
 def fetch_release(version, timeout=120):
     """The directory holding ``version`` of the standards: the cached copy, else its tag's tarball,
     else main's tarball when main is that version. Raises ReleaseError with the reason."""
     import tarfile
+    if not SEMVER.fullmatch(version):
+        raise ReleaseError("expected a release number like 4.5.0")
     target = os.path.join(CACHE_DIR, version)
-    if os.path.isfile(os.path.join(target, "enforcement", "adopt.py")):
+    if cached_release(target, version):
         return target
     os.makedirs(CACHE_DIR, exist_ok=True)
     tag_url = f"{RELEASES_BASE}v{version}.tar.gz"
@@ -116,8 +140,10 @@ def fetch_release(version, timeout=120):
         unpacked = os.path.join(work, "unpacked")
         os.makedirs(unpacked)
         with tarfile.open(archive) as tar:
-            members = [m for m in tar.getmembers() if not (m.issym() or m.islnk()) and ".." not in m.name.split("/")]
-            tar.extractall(unpacked, members=members)
+            members = [m for m in tar.getmembers() if (m.isfile() or m.isdir())
+                       and not os.path.isabs(m.name) and ".." not in m.name.split("/")]
+            options = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
+            tar.extractall(unpacked, members=members, **options)
         roots = [d for d in os.listdir(unpacked) if os.path.isdir(os.path.join(unpacked, d))]
         if len(roots) != 1 or not os.path.isfile(os.path.join(unpacked, roots[0], "enforcement", "adopt.py")):
             raise ReleaseError(f"{url} is not a release of the standards (no enforcement/adopt.py inside)")
@@ -125,8 +151,12 @@ def fetch_release(version, timeout=120):
             fetched = handle.read().strip()
         if fetched != version:
             raise ReleaseError(f"release {version} says it is {fetched} — refusing to install a mislabelled release")
-        shutil.rmtree(target, ignore_errors=True)
-        shutil.move(os.path.join(unpacked, roots[0]), target)
+        try:
+            os.rename(os.path.join(unpacked, roots[0]), target)
+        except OSError as error:
+            # A second session may have finished the same download first.
+            if not cached_release(target, version):
+                raise ReleaseError(f"could not save release {version} in the cache: {error}") from error
     return target
 
 

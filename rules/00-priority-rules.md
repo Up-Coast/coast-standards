@@ -21,7 +21,7 @@ UI strings, errors and labels included, live in the string catalog. Backends and
 
 ## 2b. Simple and elegant: clear, easy to read and understand
 
-Implement the standard native pattern in full: no workarounds, hacks, partial fixes or unused abstractions. Reuse existing helpers, and an established library whose licence is compatible and recorded.
+Start from the outcome and the contracts people rely on. Choose the simplest design that satisfies them. Before adding or keeping a layer, job or second path during a restructure, explain what would break without it. Reuse existing helpers and standard platform patterns. Record the compatible licence of any library you add.
 [check: review]
 
 ## 2b-1. Fix the class, not the instance
@@ -50,7 +50,7 @@ Never commit customer data, operational data, user content or credentials.
 
 ## 5. Never invent domain logic behind a safety or business decision
 
-Stub client-owned or undefined logic, labelled. Flag nulls, placeholders and unvalidated data; never fake them. [check: review]
+Preserve the agreed outcome. When a product choice is needed, ask the builder directly in the conversation, one decision at a time. Give a concrete example and a recommendation. Hold the affected change and continue independent work. Keep unconfirmed behaviour out of shipping paths. [check: review]
 
 ## 6. Tests are mandatory and honest
 
@@ -74,12 +74,12 @@ Use platform features unless approved otherwise. On unexplained failure, confirm
 
 Publish nothing before the builder's manual QA pass. Supply a testable build and a feature checklist. [check: process]
 
-## 10. Standing decisions (never re-open)
+## 10. Respect confirmed decisions
 
 - One subscription layer per app, chosen once.
 - Draft marketing freely; publish only on the builder's go, each time.
 - Check claims about external products against primary sources.
-- A decision recorded in the code or the docs (a comment that says the builder decided, a decisions record) stands. A plan carries it forward; a builder never reverses it; a verifier checks the live behaviour, not only that the change matches the plan. It changes only when the builder says so in the current conversation, and the change quotes the builder.
+- Respect confirmed decisions until the builder changes them. Check the original instruction or approved record before attributing a choice to the builder. Code, comments and agent summaries alone cannot establish approval. Verify the resulting behaviour in the product.
 [check: process]
 
 ## Definition of done: a rule without its guard is not done (2026-09-01)

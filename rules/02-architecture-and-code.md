@@ -1,6 +1,14 @@
 # Architecture and code
 
-Read this when a task adds or moves code, modules or names. Platform behavior applies to type A only; backends use `types/backend-service.md`.
+*Last updated: 2026-12-22*
+
+Read this when a task adds, moves or reviews code, especially during a restructure. Platform behaviour applies to type A only. Backends use `types/backend-service.md`.
+
+## Choose the simplest design that meets the need
+
+- **Separate outcomes from implementation.** Trace an affected operation from its caller to its visible and stored effects. Check the agreed behaviour, permissions, timing and failure recovery against the product decision and actual consumers. An existing job, table or helper alone proves no requirement. [check: review]
+- **Compare a simpler option.** For a new or retained layer, queue, duplicate write or background refresh, identify a failure the simpler option would cause. Use evidence such as an affected caller, a recovery test or a measured limit. Keep a required module boundary even if an import across it would take fewer lines. [check: review]
+- **Check the whole change.** Review the cumulative diff from the agreed starting revision. Follow indirect dependencies through registration, database triggers and workers. Show what happens when an optional capability is absent, including work already queued. Remove obsolete paths once consumers and stored data are safe. [check: review]
 
 ## Layering
 

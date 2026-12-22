@@ -1,6 +1,6 @@
 # Quickstart
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-22*
 
 About ten minutes from an existing project to live checks. You need macOS or Linux, `git`, and Python 3.10 or newer.
 
@@ -22,13 +22,15 @@ The checks use your platform's own linter, formatter and test runner. Install th
 
 ## 2. Get the newest release
 
-This command downloads the newest release to `~/.cache/coast-standards/<version>/` and sets `$v` to the version. No clone is needed.
+If you already have a trusted release, use its installer with `--release latest` for both preview and installation. For a first installation, get a shallow copy of the published tag. Use the same terminal for the remaining steps.
 
 ```bash
-v=$(curl -fsSL https://api.github.com/repos/Up-Coast/coast-engineering-standards/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))') && mkdir -p ~/.cache/coast-standards && curl -fsSL "https://github.com/Up-Coast/coast-engineering-standards/archive/refs/tags/v$v.tar.gz" | tar xz -C ~/.cache/coast-standards && rm -rf ~/.cache/coast-standards/"$v" && mv ~/.cache/coast-standards/coast-engineering-standards-"$v" ~/.cache/coast-standards/"$v" && echo "Coast Engineering Standards $v is at ~/.cache/coast-standards/$v"
+v=$(curl -fsSL https://api.github.com/repos/Up-Coast/coast-engineering-standards/releases/latest |
+  python3 -c 'import json,re,sys; print(re.fullmatch(r"v([0-9]+[.][0-9]+[.][0-9]+)", json.load(sys.stdin)["tag_name"]).group(1))') &&
+  git clone --quiet --depth 1 --branch "v$v" https://github.com/Up-Coast/coast-engineering-standards.git "$HOME/.cache/coast-standards/$v"
 ```
 
-Run the next steps in the same shell, so `$v` is still set. To change the rules or checks themselves, clone the repository instead; see [CONTRIBUTING.md](../CONTRIBUTING.md).
+Stop if the download fails. If the directory already exists, inspect it. Reuse a trusted copy with the matching `CHECKS-VERSION` and `enforcement/adopt.py`, or choose a fresh location. Leave any unexpected contents in place.
 
 ## 3. Preview the changes
 
@@ -69,32 +71,28 @@ What it adds:
 | `CLAUDE.md` | Instructions for Claude Code |
 | `AGENTS.md` | Instructions for Codex when you use `--codex` |
 
-## 5. Commit and push
+## 5. Review the changes
 
-```bash
-git add -A
-git commit -m "Adopt Coast Engineering Standards"
-git push
-```
+In the project directory, run `git status --short`. Stage only the reviewed installation files with `git add -- <paths>`. Check `git diff --cached` and commit on the agreed branch. Push only when authorized.
 
-The first push runs every check. It should pass, because existing problems were recorded as baselines.
+The standards check pushes to the default branch. The configured [check schedule](where-the-checks-run.md) determines which checks run then. Existing issues such as duplicate code can still block integration.
 
 ## What a baseline is
 
-Most existing projects already have warnings, style findings and some duplicated code. The installer counts them and records each count with a deadline 90 days out.
+The installer records counts for checks that allow existing findings, with a default deadline of 90 days. Duplicate code has no allowance.
 
 - A count may go down, never up.
 - After the deadline, the count must be zero.
 
 ## Updating later
 
-A project updates itself at the start of every Claude Code session while `auto_update` is on (the default). A new major version is never installed automatically. See [Automatic updates](options.md#automatic-updates). To update by hand:
+Claude Code checks for an update at session start and defers installation on a dirty or detached checkout while `auto_update` is on (the default). A new major version is never installed automatically. See [Automatic updates](options.md#automatic-updates). To update by hand:
 
 ```bash
 python3 ~/.cache/coast-standards/$v/enforcement/adopt.py /path/to/your/project --release latest
 ```
 
-Use a version number instead of `latest` to take a specific release, for example `--release 1.2.0`. The installer replaces its own files, keeps files you edited, and lowers any baseline count that fell. Then commit and push.
+Use a version number instead of `latest` to take a specific release, for example `--release 1.2.0`. The installer replaces its own files, keeps files you edited, and lowers any baseline count that fell. Review the changes as in step 5.
 
 ## For AI coding agents
 
