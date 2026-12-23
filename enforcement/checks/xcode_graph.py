@@ -216,12 +216,29 @@ class Project:
         path = self.path_of(reference)
         return [path] if path else []
 
-    def _settings(self, target):
-        configurations = self.objects.get(target.get("buildConfigurationList")) or {}
+    def _configurations(self, owner):
+        configurations = self.objects.get(owner.get("buildConfigurationList")) or {}
         for identifier in listed(configurations.get("buildConfigurations")):
-            settings = (self.objects.get(identifier) or {}).get("buildSettings")
-            if isinstance(settings, dict):
-                yield settings
+            configuration = self.objects.get(identifier) or {}
+            if isinstance(configuration.get("buildSettings"), dict):
+                yield configuration
+
+    def _settings(self, target):
+        for configuration in self._configurations(target):
+            yield configuration["buildSettings"]
+
+    def written(self, target, key, pattern):
+        """The setting's value when the project file itself says it: on the target, else on the project
+        when no build setting file stands between them. None when it is set elsewhere or not at all."""
+        for owner in (target, self.root_object):
+            configurations = list(self._configurations(owner))
+            for configuration in configurations:
+                value = configuration["buildSettings"].get(key)
+                if isinstance(value, str) and re.fullmatch(pattern, value.strip()):
+                    return value.strip()
+            if any(configuration.get("baseConfigurationReference") for configuration in configurations):
+                return None
+        return None
 
     def _targets(self):
         entries = {identifier: entry for identifier, entry in self.objects.items()
@@ -282,7 +299,9 @@ class Project:
                            if isinstance(settings.get(key), str) and "$" not in settings[key]), entry.get("name") or "")
             targets.append({"name": entry.get("name") or identifier, "type": "test" if kind else "library", "tests": kind,
                             "files": files, "folders": folders, "deps": sorted(deps), "packages": packages,
-                            "project": self.pbxproj, "module": re.sub(r"\W", "_", module)})
+                            "project": self.pbxproj, "module": re.sub(r"\W", "_", module),
+                            "ios": self.written(entry, "IPHONEOS_DEPLOYMENT_TARGET", r"\d+(\.\d+)*"),
+                            "families": self.written(entry, "TARGETED_DEVICE_FAMILY", r"[12](\s*,\s*[12])*")})
         return targets
 
 
@@ -438,6 +457,39 @@ def scheme_tests(root, scheme):
         if reference is not None and testable.get("skipped") != "YES" and reference.get("BlueprintName"):
             names.add(reference.get("BlueprintName"))
     return names, shown
+
+
+def ios_requirements(root, scheme=None):
+    """``(deployment target, device families)`` of what the scheme's tests build: the highest
+    ``IPHONEOS_DEPLOYMENT_TARGET`` the project file writes as a number (a tuple, or None) and the
+    device families every such target is built for (``{"iPhone", "iPad"}``, or None). A value set
+    in a build setting file or through another setting is not read, and counts as not said."""
+    workspace = Workspace(root)
+    if workspace.problem:
+        raise Unreadable(workspace.problem)
+    targets = workspace.targets
+    try:
+        in_scheme = scheme_tests(root, scheme)[0] if scheme else set()
+    except Unreadable:
+        in_scheme = set()
+    if in_scheme:
+        by_name = {target["name"]: target for target in targets}
+        wanted, queue = set(), list(in_scheme)
+        while queue:
+            name = queue.pop()
+            if name not in wanted:
+                wanted.add(name)
+                queue.extend((by_name.get(name) or {}).get("deps", ()))
+        targets = [target for target in targets if target["name"] in wanted]
+    minimum, families = None, None
+    for target in targets:
+        if target["ios"]:
+            found = tuple(int(part) for part in target["ios"].split("."))
+            minimum = found if minimum is None or found > minimum else minimum
+        if target["families"]:
+            named = {{"1": "iPhone", "2": "iPad"}[part.strip()] for part in target["families"].split(",")}
+            families = named if families is None else (families & named) or families
+    return minimum, families
 
 
 # ---------------------------------------------------------------- the selection

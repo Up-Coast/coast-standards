@@ -460,6 +460,56 @@ The output lists each target, its kind and its dependencies, the test targets th
 - A project that generates its `.xcodeproj` (XcodeGen, Tuist) and does not commit it has no project file to read at a commit, so every test run takes the whole scheme. Commit the generated project, or accept the whole scheme.
 - A change inside a local Swift package runs the whole scheme. The project file does not record which targets a package's sources reach.
 
+### Choose the simulator
+
+An iOS project's tests run on one simulator. The hook prints it before every test run, at a commit, in a push and in a full run:
+
+```text
+tests: destination — iPhone 17 (iOS 26.0, id=<UDID>), chosen by the environment variable COAST_STANDARDS_XCODE_DESTINATION
+```
+
+With no choice, the hook takes the compatible iPhone simulator with the newest runtime, then the greatest name, then the greatest id. That is the same device on every run of one machine. An iPad-only app gets an iPad.
+
+To choose the simulator yourself, set one of these. The first one set wins.
+
+| Where | Lasts | Command |
+|---|---|---|
+| The environment variable `COAST_STANDARDS_XCODE_DESTINATION` | One command, or one shell | `COAST_STANDARDS_XCODE_DESTINATION='name=iPhone 17' git commit` |
+| The clone's own git setting `coast-eng-standards.xcode-destination` | Every commit, push and finish-time check in this clone | `git config --local coast-eng-standards.xcode-destination 'name=iPhone 17'` |
+
+The git setting lives in `.git/config`, which is never committed. A simulator's id belongs to one machine, so `config.json` has no key for it. The variable's prefix and the setting's section follow the layout keys `env_prefix` and `temp_prefix`.
+
+The value names one simulator:
+
+| Value | Means |
+|---|---|
+| `id=<UDID>`, or the UDID alone | That simulator |
+| `name=iPhone 17`, or the name alone | The available simulator with exactly that name |
+| `name=iPhone 16,OS=18.2` | The one with that name on that runtime, when the name exists on several |
+| `platform=iOS Simulator,name=iPhone 16,OS=18.2` | The same; `xcodebuild`'s own form is accepted |
+
+List what can be chosen. This changes nothing:
+
+```sh
+python3 .coast-eng-standards/checks/xcode_destination.py list --scheme <scheme>
+```
+
+A choice is refused, with the simulators that would work, when:
+
+- no available simulator has that id or name;
+- the name fits more than one compatible simulator;
+- the simulator runs another system, is on a runtime older than the app's deployment target, or is a device family the app is not built for;
+- the simulator list cannot be read.
+
+A refused choice fails the tests with `FAIL tests xcode-destination:0:not-usable: …`. The tests do not run on another simulator or on the Mac.
+
+- **Deployment target and device family** are read from `IPHONEOS_DEPLOYMENT_TARGET` and `TARGETED_DEVICE_FAMILY` when the project file writes them as plain values. When a build setting file sets them, the printed line says the deployment target was not read, and `xcodebuild` judges the runtime.
+- **No compatible simulator, and no choice:** the tests run on the Mac (Designed for iPad), and the line says so.
+- **A macOS project** always tests on the Mac. A set choice is reported as not used.
+- **One test run per simulator at a time.** A test run holds a lock named after the simulator's id in the system temp folder. A second project that chose the same simulator waits and prints `tests: waiting for the simulator …`. Different simulators run together. A lock left by a run that died is broken.
+- The hook reads the simulator list. It never boots, shuts down, erases or deletes a simulator. `xcodebuild` boots the chosen simulator when it is not running.
+- The lock covers test runs these hooks start. It does not see a simulator another session is using by hand. When the automatic choice is already booted, the printed line says so. Give each session its own simulator with the variable.
+
 ## Project formatting
 
 Full Prettier checks on web and React Native projects use the project's usual settings and ignore files. They exclude the installed standards directory, checks, platform rule documents, the two writing guides and instruction files containing an installer block. Prettier handles whole files, so review any project notes alongside those blocks separately. Regular project documentation, unmanaged instructions, application code and tests still follow your project settings. The installer leaves your `.prettierignore` alone.

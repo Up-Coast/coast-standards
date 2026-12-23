@@ -301,8 +301,9 @@ def remove_lock(path, pid):
         return False
 
 
-def take_lock(path, deadline):
-    """True once this process holds the lock; False when the deadline passes first."""
+def take_lock(path, deadline, waiting=None):
+    """True once this process holds the lock; False when the deadline passes first. ``waiting`` is
+    called once, with the holder's pid, the first time a living holder makes this process wait."""
     while True:
         try:
             os.mkdir(path)
@@ -310,6 +311,9 @@ def take_lock(path, deadline):
             pid = holder(path)
             if pid is not None and not alive(pid) and remove_lock(path, pid):
                 continue
+            if pid is not None and waiting is not None:
+                waiting(pid)
+                waiting = None
             if pid is None:
                 try:
                     if time.time() - os.lstat(path).st_mtime > 30 and remove_lock(path, None):

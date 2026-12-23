@@ -881,16 +881,36 @@ confirm_tests_ran() {
   printf 'FAIL tests: %s (%s). Check that the selection names tests the runner can find.\n' "$ran_why" "$3" >&2
   return 1
 }
+# <destination> <simulator to hold, or empty> <scheme> <bundle> <log> [<xcodebuild argument>…]: one
+# xcodebuild test run. With a simulator named, the run holds that simulator's machine-wide lock
+# (xcode_destination.py locked), so two projects that chose the same device take turns.
+xcode_test_run() {
+  run_destination=$1; run_lock=$2; run_scheme=$3; run_bundle=$4; run_log=$5; shift 5
+  if [ -n "$run_lock" ]; then
+    python3 "$checks/xcode_destination.py" locked "$run_lock" -- xcodebuild test -quiet -scheme "$run_scheme" \
+      -destination "$run_destination" -resultBundlePath "$run_bundle" CODE_SIGNING_ALLOWED=NO "$@" > "$run_log" 2>&1
+  else
+    xcodebuild test -quiet -scheme "$run_scheme" -destination "$run_destination" -resultBundlePath "$run_bundle" \
+      CODE_SIGNING_ALLOWED=NO "$@" > "$run_log" 2>&1
+  fi
+}
 xcode_tests() {  # <scheme> [-only-testing:<Target>[/<Class>]…]
   scheme=$1; shift
+  # Where the tests run: the builder's own choice for this machine when there is one, else the
+  # automatic one. A choice that cannot be honoured is refused here; no other device is tried.
+  chosen=$(python3 "$checks/xcode_destination.py" choose --platform "$platform" --scheme "$scheme") || return 1
+  eval "$chosen"
+  printf 'tests: destination — %s\n' "$xcode_destination_words"
   log=$(mktemp "$gate_scratch/tests.XXXXXX") || return 1
   bundle="$log.xcresult"
-  xcodebuild test -quiet -scheme "$scheme" -destination "$(xcode_test_destination)" -resultBundlePath "$bundle" CODE_SIGNING_ALLOWED=NO "$@" > "$log" 2>&1
+  xcode_test_run "$xcode_destination" "$xcode_destination_lock" "$scheme" "$bundle" "$log" "$@"
   status=$?
-  if [ $status -ne 0 ] && [ "$platform" = ios ] && grep -q 'Unable to find a device matching the provided destination' "$log"; then
+  # Only an automatic choice falls back to the Mac. After an explicit choice the failure stands.
+  if [ $status -ne 0 ] && [ "$platform" = ios ] && { [ "$xcode_destination_how" = automatic ] || [ "$xcode_destination_how" = guess ]; } \
+      && grep -q 'Unable to find a device matching the provided destination' "$log"; then
     printf 'tests: no iOS simulator matched, so the tests run on the Mac (Designed for iPad)\n'
     rm -rf "$bundle"
-    xcodebuild test -quiet -scheme "$scheme" -destination 'platform=macOS,variant=Designed for [iPad,iPhone]' -resultBundlePath "$bundle" CODE_SIGNING_ALLOWED=NO "$@" > "$log" 2>&1
+    xcode_test_run 'platform=macOS,variant=Designed for [iPad,iPhone]' "" "$scheme" "$bundle" "$log" "$@"
     status=$?
   fi
   cat "$log"
@@ -1052,33 +1072,6 @@ xcode_scheme() {  # the state dir's xcode-scheme file, else the first scheme xco
 
 xcode_build_destination() {
   if [ "$platform" = "macos" ]; then echo "platform=macOS"; else echo "generic/platform=iOS Simulator"; fi
-}
-
-xcode_test_destination() {
-  if [ "$platform" = "macos" ]; then echo "platform=macOS"; return; fi
-  # The iPhone simulator on the NEWEST installed iOS runtime, by id: a device on an older
-  # runtime than the app's deployment target is invisible to xcodebuild (one adopting app, iOS 26,
-  # with iPhone 16 on iOS 18 — "no available devices matched the request").
-  udid=$(xcrun simctl list devices available -j 2>/dev/null | python3 -c 'import json, sys
-devices = json.load(sys.stdin)["devices"]
-def version(runtime):
-    tail = runtime.rsplit("iOS-", 1)[-1] if "iOS-" in runtime else ""
-    return tuple(int(part) for part in tail.split("-") if part.isdigit())
-best = None
-for runtime, entries in devices.items():
-    if "iOS" not in runtime:
-        continue
-    for device in entries:
-        if "iPhone" in device.get("name", "") and device.get("isAvailable", True):
-            key = (version(runtime), device["name"])
-            if best is None or key > best[0]:
-                best = (key, device["udid"])
-print(best[1] if best else "")' 2>/dev/null)
-  if [ -n "$udid" ]; then
-    echo "platform=iOS Simulator,id=$udid"
-  else
-    echo "platform=iOS Simulator,name=iPhone 16"
-  fi
 }
 
 # ------------------------------------------------------------------ the commands the seats run

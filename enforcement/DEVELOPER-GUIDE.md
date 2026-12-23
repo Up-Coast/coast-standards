@@ -46,6 +46,7 @@ Every rule in `rules/` names the check that enforces it. The enforcement layer r
 | Run records | `runs.py` | Keeps one line per whole run on a branch of its own, and prints the report (§8.8). |
 | Xcode Cloud hours | `xcode_cloud.py` | Reads the team's Xcode Cloud build time from the App Store Connect API (§8.8). |
 | Xcode test selection | `xcode_graph.py` | Reads `project.pbxproj`, the shared scheme and its test plan; names the test targets a change reaches and counts the tests a run executed (§8.3). |
+| Xcode test destination | `xcode_destination.py` | Chooses the simulator the tests run on, from a local choice or automatically, and holds one test run per simulator (§8.3). |
 | CI templates | `ci/` | `main-check.yml`, `ci_post_clone.sh` and `nightly.launchd.plist.example` (§8.9). |
 
 It is Python 3 (standard library only) and POSIX `sh`. It also needs the platform's toolchain and `jscpd`. The checks use no network and no AI model, with these exceptions: `adopt.py --release` and the self-update download releases, `runs.py` pushes the run records branch, `xcode_cloud.py` calls the App Store Connect API, and `nightly.py fix` starts the agent in `fixer.command`.
@@ -478,7 +479,7 @@ Then the checks run in this order, and any failure stops the push:
 | Check | ios / macos | android | react-native / web | python |
 |---|---|---|---|---|
 | `build` | `swift build -Xswiftc -warnings-as-errors`, or `xcodebuild build` with `SWIFT_TREAT_WARNINGS_AS_ERRORS=YES` (or the warnings ratchet) | requires `allWarningsAsErrors`; `gradlew build test lint` | requires `strict: true`; `tsc --noEmit`; `npm run build` if present | — |
-| `tests` | `swift test`, or `xcodebuild test` on the newest iPhone simulator; or the `tests-missing` ratchet | part of `build` | `npm test` | `pytest -q` with `PYTHONWARNINGS=error` |
+| `tests` | `swift test`, or `xcodebuild test` on the chosen simulator (`xcode_destination.py`); or the `tests-missing` ratchet | part of `build` | `npm test` | `pytest -q` with `PYTHONWARNINGS=error` |
 | `lint` | `swiftlint --strict` (or ratchet) | `gradlew detekt` | `eslint . --max-warnings 0` | `ruff check .`, `mypy .` |
 | `format` | `swift-format lint --strict` (or ratchet) | `ktlint` | `prettier --check .` | `ruff format --check .` |
 | `rules-scan` | the scanner on the pushed lines, then `--tree` once | same | same | same |
@@ -492,6 +493,7 @@ Then the checks run in this order, and any failure stops the push:
 - A missing tool is a refusal with its install command.
 - Xcode uses the scheme in `.coast-eng-standards/xcode-scheme`, or the first one listed. Builds run with `CODE_SIGNING_ALLOWED=NO`.
 - **Xcode test selection.** `scope.py --code-to` lists the changed code paths. `xcode_tests_selected` passes them to `xcode_graph.py select --scheme <scheme>`, which writes the `-only-testing:` arguments and prints `xcode_select` (`selected`, `none` or `whole`), the reason, the targets and the notes as shell assignments. The hook prints the reason on a `gate: tests —` line in `--own`, push and `--full` runs. `select` never reads a file name as a link: ownership comes from build phases and synchronized folders, dependencies from `PBXTargetDependency`, linked products, `TestTargetID`, `TEST_TARGET_NAME` and the `import` lines of each target's Swift files. `whole` is the answer for every case the project does not prove. `xcode_graph.py describe [--scheme <name>]` prints what was read.
+- **Xcode test destination.** `xcode_tests` evals `xcode_destination.py choose --platform <p> --scheme <scheme>` and prints `tests: destination — <words>`. The explicit choice is `<env_prefix>XCODE_DESTINATION`, else `git config <temp_prefix without its dash>.xcode-destination`; `resolve` validates it against `xcrun simctl list devices available -j` and `xcode_graph.ios_requirements` (deployment target, device family), and a choice that fails exits 1 with `FAIL tests xcode-destination:0:not-usable`. `xcode_destination_how` is `explicit`, `automatic`, `guess` (the list could not be read), `mac` (no compatible simulator) or `native` (macOS). Only `automatic` and `guess` take the Mac fallback after "Unable to find a device". With a simulator chosen, `xcode_test_run` wraps `xcodebuild` in `xcode_destination.py locked <UDID> --`, which holds `<tmp>/<temp_prefix>simulator-<UDID>.lock` with `own_checks.take_lock`. The build's destination stays `generic/platform=iOS Simulator`. No code path calls `simctl` with anything but `list`.
 - **Did the tests run.** `xcode_tests` passes `-resultBundlePath` and reads the count with `xcode_graph.py ran --bundle`; `swift_tests` pipes the `swift test` output to `xcode_graph.py counted`. `confirm_tests_ran` judges the count: a selected run with no test, or no readable count, prints `gate-no-tests` in `--own` (not judged) and `FAIL tests:` in a push or full run; a whole run with no test fails; a whole run with no readable count passes with `tests: NOT CONFIRMED`.
 - **Under `full_checks.where: after-merge`** a push (and a `--seat` run) skips `build` and `tests`, printing `gate: <seat> — NOT RUN in this push (full_checks.where is after-merge); pending until a full run` and two closing `gate: PENDING` lines with the `nightly.py verify` command, and runs the `own-checks` seat last: `own_checks.py --range <base> <tip>` for each pushed range (§8.8).
 
@@ -983,6 +985,7 @@ Run from the standards repo root. The whole suite takes two to three minutes. `-
 | `test_runs.py` | The records branch, the reader and the report. |
 | `test_xcode_cloud.py` | The App Store Connect reading, the hours and the pace. |
 | `test_xcode_graph.py` | Xcode test selection on written project files, the test count readers, and the hook with a recording `xcodebuild`. |
+| `test_xcode_destination.py` | The simulator choice: automatic, explicit, refused; the per-simulator lock; the hook's gates with a recording `xcrun`. |
 | `test_options_reference.py` | Every flag, setting, layout key and switchable name is in `docs/options.md`. |
 
 ---

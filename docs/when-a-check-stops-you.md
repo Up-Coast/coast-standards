@@ -138,9 +138,18 @@ A lock left by a push that died is removed automatically once it is an hour old.
 
 ## "No iOS simulator matched"
 
-**Means:** Xcode has no iPhone simulator on the newest installed iOS. The tests run on the Mac instead.
+**Means:** no simulator was chosen, and Xcode found no simulator that can run the app. The tests run on the Mac instead. The `tests: destination —` line says which device was tried.
 
 1. To test on a simulator, install an iOS runtime that matches your app's deployment target.
+2. To see the simulators the project can use: `python3 .coast-eng-standards/checks/xcode_destination.py list --scheme <scheme>`.
+
+## "FAIL tests xcode-destination:0:not-usable"
+
+**Means:** you chose a simulator for this machine, and the tests cannot run on it. The message says why: no simulator has that id or name, the name fits several, or the simulator cannot run the app. The tests did not run on any other device.
+
+1. Read the list under the message. Each line is a simulator the project can use.
+2. Choose one by its id, or by `name=<device name>,OS=<version>`: [Choose the simulator](options.md#choose-the-simulator).
+3. To return to the automatic choice, unset `COAST_STANDARDS_XCODE_DESTINATION` and run `git config --unset coast-eng-standards.xcode-destination`.
 
 ## "jscpd is not installed"
 

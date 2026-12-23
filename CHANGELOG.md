@@ -10,9 +10,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 - **Pending full checks are shown with their command.** Under `full_checks.where: after-merge`, the push ends with `gate: PENDING` lines, and a session start shows one line while the default branch's commit has no passing full run on record. `nightly.py pending` prints that line.
 - **`xcode_graph.py describe [--scheme <name>]` prints what an Xcode project proves about its tests:** each target, its dependencies, the test targets the scheme runs and the ones it leaves out. It changes no file.
 - The hook prints how many tests a `swift test` or `xcodebuild test` run executed.
+- **Choose the simulator an iOS project's tests run on.** Set `COAST_STANDARDS_XCODE_DESTINATION` for one command, or `git config --local coast-eng-standards.xcode-destination` for a clone. The value is `id=<UDID>` or `name=<device name>[,OS=<version>]`. Every gate that runs tests uses it. `xcode_destination.py list` prints the simulators a project can use.
+- The hook prints the test destination and how it was chosen before every Xcode test run.
+- Two projects that test on the same simulator take turns. Different simulators run together.
 
 ### Changed
 
+- **An explicit simulator choice is never replaced.** A choice that names no simulator, several, or one that cannot run the app fails the tests with the simulators that would work. The tests do not run on another simulator or on the Mac.
+- The automatic simulator choice keeps the deployment target and the device family when the project file states them, and breaks a tie by the simulator's id. A machine with no compatible simulator goes to the Mac without first asking for an iPhone 16 by name.
 - **Xcode test selection reads the project, not file names.** The tests of an Xcode project are the test targets that depend on the changed targets, taken from the project file, the shared scheme and its test plan. A commit, a push and a full run select the same way and print the reason. Before, the finish-time check matched `<Name>Tests.swift` by name, and a push ran every test. The set-up steps are in `docs/options.md`, "Xcode projects".
 - An Xcode project whose files do not prove which tests a change reaches runs the whole scheme and prints why.
 - A selected `swift test` or `xcodebuild test` run that reports no test is not a pass: not judged at a commit, refused in a push or a full run. A whole run that reports no test fails.
