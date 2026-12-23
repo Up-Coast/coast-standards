@@ -995,6 +995,7 @@ Run from the standards repo root. The whole suite takes two to three minutes. `-
 | `test_runs.py` | The records branch, the reader and the report. |
 | `test_xcode_cloud.py` | The App Store Connect reading, the hours and the pace. |
 | `test_xcode_graph.py` | Xcode test selection on written project files, the test count readers, and the hook with a recording `xcodebuild`. |
+| `test_xcode_real.py` | The result-bundle, `swift test` and simulator-list readers against the real tools on a throwaway package. Skipped where Xcode is not installed; the macOS CI job runs it. |
 | `test_xcode_destination.py` | The simulator choice: automatic, explicit, refused; the per-simulator lock; the hook's gates with a recording `xcrun`. |
 | `test_options_reference.py` | Every flag, setting, layout key and switchable name is in `docs/options.md`. |
 

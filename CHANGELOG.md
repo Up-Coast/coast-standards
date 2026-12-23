@@ -4,6 +4,10 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.9.0 — 2026-12-23
+
+Refuse checks that were not judged, verify a commit locally before a deploy, select Xcode tests from the project, choose the simulator, and measure an existing project before adopting.
+
 ### Added
 
 - **`nightly.py verify` checks a commit before a deploy, by hand.** It needs no scheduler and no hosted runner. It refuses a work branch, uncommitted or untracked files, and a checkout that is not the remote default branch's exact commit. It reuses a passing record for the same commit, confirms the commit did not move during the checks, and prints `VERIFIED <commit>`. It never pulls and never deploys.
@@ -37,6 +41,17 @@ What changes for a project that upgrades, one section per version. Every merge t
 - A finish-time run that exits 0 without a result for format, lint, types and tests is not judged. Before, it passed.
 - An interrupted finish-time check stops its test processes, releases the machine lock and records the result as not judged.
 - A web project with test files for a change and no test script reports the tests as not judged. Before, they were skipped.
+- The installer preview no longer reports a scan that stopped early as nothing found.
+
+### Upgrading
+
+Run the installer again. Then:
+
+- **Every project.** A commit whose finish-time check was not judged is now refused. Run the command the refusal prints. Exit 2 means the files are still not judged; it is never a pass.
+- **Projects on `full_checks.where: after-merge`.** A push prints the build and the wider tests as `PENDING`. Before a deploy, run `python3 .coast-eng-standards/checks/nightly.py verify` in a clean checkout of the default branch. Deploy only the commit it prints as `VERIFIED`. Nothing is scheduled for you.
+- **Xcode projects.** Run `python3 .coast-eng-standards/checks/xcode_graph.py describe --scheme <scheme>`. Until the project file, a shared scheme and its test targets prove which tests a change reaches, every test run takes the whole scheme and prints why. The steps are in [Xcode projects](docs/options.md#xcode-projects).
+- **iOS projects.** The tests run on the simulator the hook prints. To use another on your machine, see [Choose the simulator](docs/options.md#choose-the-simulator). A choice the project cannot use now fails the tests.
+- **Existing code.** `adopt.py <project> --dry-run` measures it without changing a file. See [Adopt in an existing project](docs/existing-projects.md).
 
 ## 4.8.3 — 2026-12-23
 
