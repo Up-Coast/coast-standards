@@ -268,6 +268,22 @@ class XcodeHookTests(XcodeProjectCase):
         self.assertIn("-only-testing:AppTests/HomeScreenTests", self.calls()[0])
         self.assertNotIn("-only-testing:AppTests ", self.calls()[0] + " ")
 
+    def test_a_generated_project_that_git_ignores_is_read_from_the_checkout(self):
+        # XcodeGen and Tuist projects are generated and ignored. The reader takes the project on disk, tracked or not.
+        self.project.write(".gitignore", ".build/\n*.xcodeproj\n")
+        sh(self.project.path, "git", "rm", "-r", "-q", "--cached", "App.xcodeproj")
+        self.project.commit("the project is generated, not committed")
+        self.project.write("App/Home.swift", "import Foundation\nlet changed = 1\n")
+        code, out = self.own("App/Home.swift")
+        self.assertEqual(code, 0, out)
+        self.assertIn("-only-testing:AppTests -only-testing:AppUITests", self.calls()[0])
+        # The definition a generator reads is project configuration: a change to it runs the whole scheme.
+        self.project.write("project.yml", "name: App\n")
+        code, out = self.own("project.yml", "App/Home.swift")
+        self.assertEqual(code, 0, out)
+        self.assertIn("gate: tests — the whole scheme: project.yml is project configuration", out)
+        self.assertNotIn("-only-testing", self.calls()[0])
+
     def test_an_unknown_mapping_runs_the_whole_scheme_and_says_why(self):
         self.project.write("App/New.swift", "import Foundation\n")
         code, out = self.own("App/New.swift")

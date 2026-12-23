@@ -446,7 +446,7 @@ The hook prints the selection and its reason on a `gate: tests —` line at a co
 Set up an existing Xcode app:
 
 1. Write the scheme name to `.coast-eng-standards/xcode-scheme`.
-2. Share that scheme and commit it: in Xcode, Product, Scheme, Manage Schemes, tick **Shared**. The file is `<project>.xcodeproj/xcshareddata/xcschemes/<scheme>.xcscheme`.
+2. Share that scheme: in Xcode, Product, Scheme, Manage Schemes, tick **Shared**, and commit it. The file is `<project>.xcodeproj/xcshareddata/xcschemes/<scheme>.xcscheme`. A generated project writes it from the scheme its definition declares.
 3. Add every test target to the scheme's Test action, or to its default test plan.
 4. Give each test target what it tests: a host application for unit tests, a target application for UI tests, or a target dependency on the framework.
 5. Read what the checks see. This changes no file:
@@ -457,7 +457,7 @@ Set up an existing Xcode app:
 
 The output lists each target, its kind and its dependencies, the test targets the scheme runs, the test targets it leaves out, and the code targets no test target depends on.
 
-- A project that generates its `.xcodeproj` (XcodeGen, Tuist) and does not commit it has no project file to read at a commit, so every test run takes the whole scheme. Commit the generated project, or accept the whole scheme.
+- A project that generates its `.xcodeproj` (XcodeGen, Tuist) is read from the generated project in the checkout, committed or not. Define the scheme and its test targets in the generator's own file, and generate the project before a commit. A change to `project.yml` runs the whole scheme. A checkout with no generated project has nothing to read, so the whole scheme is asked for.
 - A change inside a local Swift package runs the whole scheme. The project file does not record which targets a package's sources reach.
 
 ### Choose the simulator
