@@ -4,6 +4,19 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.9.1 — 2026-12-23
+
+Say when a changed file is judged whole in the installer preview, and leave no bytecode beside the checks.
+
+### Fixed
+
+- **The installer preview no longer says every existing line waits until it is edited.** A rule that the whole-tree scan also reports, such as a screen that reads storage, is judged on every line of a file a commit changes. The `rules, existing code` row now names those rules and says a commit that changes such a file is refused.
+- **A check run by hand leaves no `__pycache__` beside the checks.** `check_rules.py --preflight` wrote one, and `nightly.py verify` then refused the checkout for its untracked files. `check_rules.py`, `check_doc_comments.py`, `import_matrix.py`, `scope.py` and `config.py` now switch bytecode off, as the other checks do.
+
+### Upgrading
+
+- If a project has an untracked `.coast-eng-standards/checks/__pycache__` folder, delete it.
+
 ## 4.9.0 — 2026-12-23
 
 Refuse checks that were not judged, verify a commit locally before a deploy, select Xcode tests from the project, choose the simulator, and measure an existing project before adopting.
