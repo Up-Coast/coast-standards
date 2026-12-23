@@ -1,6 +1,6 @@
 # When a check stops you
 
-*Last updated: 2026-12-22*
+*Last updated: 2026-12-23*
 
 ## Reading a refusal
 
@@ -68,7 +68,17 @@ Build warnings, linter findings, formatter findings and duplicate code do not re
 2. End the turn again. Unchanged files get the same answer without running again.
 3. If something cannot be fixed, say plainly which and why. Claude Code ends the turn by itself after eight refusals in a row with no tool call between them.
 
-`own-checks-at-stop: NOT JUDGED` is not a refusal. The check did not finish within `own_checks.seconds`, or waited that long for another session's check. The turn ends. See [Where the checks run](where-the-checks-run.md#the-push-or-the-finish-time-check-takes-too-long).
+`own-checks-at-stop: NOT JUDGED` does not hold the turn, and it is not a pass. The check reached no verdict: it did not finish within `own_checks.seconds`, waited that long for another session's check, was interrupted, or ran none of the tests it selected. The turn ends and the line names the command that judges the files.
+
+## "FAIL pre-commit own-checks:0:not-judged: …"
+
+**Means:** the finish-time check on the staged files reached no verdict, so the commit is refused (exit 2). Nothing was cached as a pass.
+
+1. Read the reason on the line.
+2. Run the command the refusal prints, for example `python3 .coast-eng-standards/checks/own_checks.py --staged`.
+3. Commit again once it passes.
+
+[The commit was refused: NOT JUDGED](where-the-checks-run.md#the-commit-was-refused-not-judged) lists each reason and its fix. The push under `after-merge` prints the same refusal as `FAIL pre-push own-checks:0:not-judged: …`.
 
 ## "FAIL own-checks …: the … piece failed on what this push changed"
 
@@ -111,11 +121,35 @@ If the project had warnings at install, they are in the baseline. Only new ones 
 
 A lock left by a push that died is removed automatically once it is an hour old. The message names the lock folder if you want to remove it yourself.
 
+## "FAIL tests: the selected tests ran nothing"
+
+**Means:** a selected `swift test` or `xcodebuild test` run exited 0 and reported no test, or its count could not be read. A selection that ran nothing proves nothing, so the push or full run is refused. At a commit the same case is `NOT JUDGED`.
+
+1. Read the `gate: tests —` line above it. It names the selected test targets and why.
+2. For an Xcode project, run `python3 .coast-eng-standards/checks/xcode_graph.py describe --scheme <scheme>` and check that the scheme's Test action or test plan runs those targets.
+3. Check that the selected test classes still exist and are not all skipped or disabled.
+4. Run the selection by hand with the `-only-testing:` or `--filter` arguments the log shows.
+
+## "gate: tests — the whole scheme: …"
+
+**Means:** the Xcode project does not prove which tests the change reaches, so every test of the scheme runs. Nothing is refused. The words after the colon say what is missing.
+
+1. To narrow later runs, follow [Xcode projects](options.md#xcode-projects): share the scheme, add the file to a target, give the test target a dependency.
+
 ## "No iOS simulator matched"
 
-**Means:** Xcode has no iPhone simulator on the newest installed iOS. The tests run on the Mac instead.
+**Means:** no simulator was chosen, and Xcode found no simulator that can run the app. The tests run on the Mac instead. The `tests: destination —` line says which device was tried.
 
 1. To test on a simulator, install an iOS runtime that matches your app's deployment target.
+2. To see the simulators the project can use: `python3 .coast-eng-standards/checks/xcode_destination.py list --scheme <scheme>`.
+
+## "FAIL tests xcode-destination:0:not-usable"
+
+**Means:** you chose a simulator for this machine, and the tests cannot run on it. The message says why: no simulator has that id or name, the name fits several, or the simulator cannot run the app. The tests did not run on any other device.
+
+1. Read the list under the message. Each line is a simulator the project can use.
+2. Choose one by its id, or by `name=<device name>,OS=<version>`: [Choose the simulator](options.md#choose-the-simulator).
+3. To return to the automatic choice, unset `COAST_STANDARDS_XCODE_DESTINATION` and run `git config --unset coast-eng-standards.xcode-destination`.
 
 ## "jscpd is not installed"
 

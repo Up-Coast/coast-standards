@@ -1,6 +1,6 @@
 # Rules enforcement: design and build plan
 
-*Last updated: 2026-12-22*
+*Last updated: 2026-12-23*
 
 ## Summary
 
@@ -399,7 +399,7 @@ Two pushes running in the same working tree interfere: their builds cross, and t
 
 ### 4.10 Where the checks run
 
-The checks follow how a team works: an engineer's own work is checked when they finish it, the merge to the default branch keeps only quick checks, the whole set runs after the merge on another machine, and deploys happen when someone asks or on a schedule. The setups for builders are in [docs/where-the-checks-run.md](../docs/where-the-checks-run.md).
+The checks follow how a team works: an engineer's own work is checked when they finish it, the merge to the default branch keeps only quick checks, the whole set runs after the merge where the project set up a runner, or by hand with `nightly.py verify` before a deploy, and deploys happen when someone asks or on a schedule the project installed. The setups for builders are in [docs/where-the-checks-run.md](../docs/where-the-checks-run.md).
 
 | Moment | Check | Where it lives |
 |---|---|---|
@@ -407,6 +407,7 @@ The checks follow how a team works: an engineer's own work is checked when they 
 | Push to the default branch, `full_checks.where: push` | Every seat, on what the push changed | `pre-push` |
 | Push to the default branch, `after-merge` | The quick seats, and `own-checks` on content no finish-time check passed | `pre-push`, `own_checks.py --range` |
 | After the merge | Every seat, once per set of commits | `nightly.py check` in `ci/main-check.yml`, or Xcode Cloud with `ci/ci_post_clone.sh` |
+| Before a deploy, by hand | Every seat the records do not already prove for the exact remote commit | `nightly.py verify` |
 | Red default branch | The fixer agent, then one line to the builder | `nightly.py fix` |
 | Nightly | Check, fix, deploy; a deploy that fails goes to the fixer agent and is run again | `nightly.py deploy` on a schedule from `nightly.py schedule --print` |
 
@@ -655,7 +656,8 @@ Checks run only when code changes, and only on the changed code and what depends
 
 **How each step is scoped**
 
-- **Tests (SwiftPM):** `swift package describe` maps each changed file to its target. The affected set is those targets and every target that depends on them. The test step runs their test targets (`swift test --filter`) and says so when none depends on the change. An Xcode-project app has no readable graph, so its build and tests run whole when code changed.
+- **Tests (SwiftPM):** `swift package describe` maps each changed file to its target. The affected set is those targets and every target that depends on them. The test step runs their test targets (`swift test --filter`) and says so when none depends on the change.
+- **Tests (Xcode project):** `xcode_graph.py` reads the project file, the shared scheme and its test plan. The test step runs the test targets that depend on the changed targets (`xcodebuild test -only-testing:`), and the whole scheme with a printed reason when the project does not prove the mapping. The build runs whole when code changed.
 - **Build:** rebuilds only the affected targets under the warnings ratchet. The baseline entry carries a per-file map, `files` (written by `adopt.py --measure-tools`), and the count over the rebuilt files may not rise against those files' baseline. `lint-findings` and `format-findings` are judged the same way. An entry without the map runs the step whole and prints the re-measure command that enables scoping.
 - **Lint and format:** run on the changed files (`swiftlint --force-exclude` keeps the config's excludes). Xcode projects are file-scoped too.
 - **jscpd, the whole-tree scan and the doc-comment count:** run whenever code changed (a clone can pair a changed file with an unchanged one), and not otherwise.

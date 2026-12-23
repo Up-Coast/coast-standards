@@ -1,6 +1,6 @@
 # Coast Engineering Standards Enforcement — Developer Guide
 
-*Last updated: 2026-12-22*
+*Last updated: 2026-12-23*
 
 The technical reference for developers who adopt or maintain the enforcement layer: the scanner, the hooks and the installer. The current release number is in the root `CHECKS-VERSION`. The design and build plan are in [README.md](README.md).
 
@@ -40,11 +40,14 @@ Every rule in `rules/` names the check that enforces it. The enforcement layer r
 | Git hooks | `hooks/` | `pre-commit`, `commit-msg`, `pre-push`. |
 | Session hooks | `hooks/claude-hook.py` | Claude Code hooks that refuse actions an agent must not take. |
 | Installer | `adopt.py` | Installs everything into a project, and writes baselines so existing code can adopt. |
+| Adoption measurement | `adoption_review.py` | Measures a project as it is for the installer preview: runs the shipped checks from the release, writes nothing (§10.4). |
 | Finish-time check | `own_checks.py` | Checks the files an agent changed when it ends its turn (§8.8). |
 | The whole set, once | `full_check.py` | Runs every pre-push step once per set of commits and records the result (§8.8). |
 | Red main and the nightly deploy | `nightly.py` | Hands a red default branch to a fixer agent; checks and deploys each night (§8.8). |
 | Run records | `runs.py` | Keeps one line per whole run on a branch of its own, and prints the report (§8.8). |
 | Xcode Cloud hours | `xcode_cloud.py` | Reads the team's Xcode Cloud build time from the App Store Connect API (§8.8). |
+| Xcode test selection | `xcode_graph.py` | Reads `project.pbxproj`, the shared scheme and its test plan; names the test targets a change reaches and counts the tests a run executed (§8.3). |
+| Xcode test destination | `xcode_destination.py` | Chooses the simulator the tests run on, from a local choice or automatically, and holds one test run per simulator (§8.3). |
 | CI templates | `ci/` | `main-check.yml`, `ci_post_clone.sh` and `nightly.launchd.plist.example` (§8.9). |
 
 It is Python 3 (standard library only) and POSIX `sh`. It also needs the platform's toolchain and `jscpd`. The checks use no network and no AI model, with these exceptions: `adopt.py --release` and the self-update download releases, `runs.py` pushes the run records branch, `xcode_cloud.py` calls the App Store Connect API, and `nightly.py fix` starts the agent in `fixer.command`.
@@ -477,7 +480,7 @@ Then the checks run in this order, and any failure stops the push:
 | Check | ios / macos | android | react-native / web | python |
 |---|---|---|---|---|
 | `build` | `swift build -Xswiftc -warnings-as-errors`, or `xcodebuild build` with `SWIFT_TREAT_WARNINGS_AS_ERRORS=YES` (or the warnings ratchet) | requires `allWarningsAsErrors`; `gradlew build test lint` | requires `strict: true`; `tsc --noEmit`; `npm run build` if present | — |
-| `tests` | `swift test`, or `xcodebuild test` on the newest iPhone simulator; or the `tests-missing` ratchet | part of `build` | `npm test` | `pytest -q` with `PYTHONWARNINGS=error` |
+| `tests` | `swift test`, or `xcodebuild test` on the chosen simulator (`xcode_destination.py`); or the `tests-missing` ratchet | part of `build` | `npm test` | `pytest -q` with `PYTHONWARNINGS=error` |
 | `lint` | `swiftlint --strict` (or ratchet) | `gradlew detekt` | `eslint . --max-warnings 0` | `ruff check .`, `mypy .` |
 | `format` | `swift-format lint --strict` (or ratchet) | `ktlint` | `prettier --check .` | `ruff format --check .` |
 | `rules-scan` | the scanner on the pushed lines, then `--tree` once | same | same | same |
@@ -490,7 +493,10 @@ Then the checks run in this order, and any failure stops the push:
 - **A retry runs only what failed** (jest and vitest). When the related-tests run fails, the hook writes the failing test files to `<git dir>/coast-eng-standards-gate/failed-tests` with the pushed commit and the remote tip. The next push to the same remote tip, from a descendant of that commit, runs those test files plus the tests that the files changed since then reach, and prints `gate: tests: a retry of <sha> …`. If the remote tip moved or history was rewritten, the full related set runs. A passing run deletes the record.
 - A missing tool is a refusal with its install command.
 - Xcode uses the scheme in `.coast-eng-standards/xcode-scheme`, or the first one listed. Builds run with `CODE_SIGNING_ALLOWED=NO`.
-- **Under `full_checks.where: after-merge`** a push (and a `--seat` run) skips `build` and `tests`, printing `gate: <seat> — runs after the merge (full_checks.where)`, and runs the `own-checks` seat last: `own_checks.py --range <base> <tip>` for each pushed range (§8.8).
+- **Xcode test selection.** `scope.py --code-to` lists the changed code paths. `xcode_tests_selected` passes them to `xcode_graph.py select --scheme <scheme>`, which writes the `-only-testing:` arguments and prints `xcode_select` (`selected`, `none` or `whole`), the reason, the targets and the notes as shell assignments. The hook prints the reason on a `gate: tests —` line in `--own`, push and `--full` runs. `select` never reads a file name as a link: ownership comes from build phases and synchronized folders, dependencies from `PBXTargetDependency`, linked products, `TestTargetID`, `TEST_TARGET_NAME` and the `import` lines of each target's Swift files. `whole` is the answer for every case the project does not prove. `xcode_graph.py describe [--scheme <name>]` prints what was read.
+- **Xcode test destination.** `xcode_tests` evals `xcode_destination.py choose --platform <p> --scheme <scheme>` and prints `tests: destination — <words>`. The explicit choice is `<env_prefix>XCODE_DESTINATION`, else `git config <temp_prefix without its dash>.xcode-destination`; `resolve` validates it against `xcrun simctl list devices available -j` and `xcode_graph.ios_requirements` (deployment target, device family), and a choice that fails exits 1 with `FAIL tests xcode-destination:0:not-usable`. `xcode_destination_how` is `explicit`, `automatic`, `guess` (the list could not be read), `mac` (no compatible simulator) or `native` (macOS). Only `automatic` and `guess` take the Mac fallback after "Unable to find a device". With a simulator chosen, `xcode_test_run` wraps `xcodebuild` in `xcode_destination.py locked <UDID> --`, which holds `<tmp>/<temp_prefix>simulator-<UDID>.lock` with `own_checks.take_lock`. The build's destination stays `generic/platform=iOS Simulator`. No code path calls `simctl` with anything but `list`.
+- **Did the tests run.** `xcode_tests` passes `-resultBundlePath` and reads the count with `xcode_graph.py ran --bundle`; `swift_tests` pipes the `swift test` output to `xcode_graph.py counted`. `confirm_tests_ran` judges the count: a selected run with no test, or no readable count, prints `gate-no-tests` in `--own` (not judged) and `FAIL tests:` in a push or full run; a whole run with no test fails; a whole run with no readable count passes with `tests: NOT CONFIRMED`.
+- **Under `full_checks.where: after-merge`** a push (and a `--seat` run) skips `build` and `tests`, printing `gate: <seat> — NOT RUN in this push (full_checks.where is after-merge); pending until a full run` and two closing `gate: PENDING` lines with the `nightly.py verify` command, and runs the `own-checks` seat last: `own_checks.py --range <base> <tip>` for each pushed range (§8.8).
 
 ### 8.4 Running seats by hand
 
@@ -566,10 +572,14 @@ own_checks.py --status               the last result in this checkout
 - `--touched` appends the edited path to `<git dir>/coast-eng-standards-gate/own/<session_id>[.<agent_id>].touched`.
 - `--stop` takes the touched files that still exist and that `scope.py` calls code. On Stop it takes the session's and its agents' files; on SubagentStop, that agent's only.
 - A fingerprint of the paths and their content hashes is compared with the session's last result. A pass requires matching paths, contents and checkout inputs. It exits 0 at once on a hit. The same failing content exits 2 with the stored lines.
-- Otherwise it takes the machine lock and runs `pre-push --own` under `own_checks.seconds`. Pass: exit 0, and each file’s path and content hash join `<git dir>/coast-eng-standards-gate/own/passed.json` for the current inputs. Fail: exit 2 with the failing pieces and failure lines on stderr. Past the limit: the process group is killed, exit 0, and stdout says `NOT JUDGED`.
+- Otherwise it takes the machine lock and runs `pre-push --own` under `own_checks.seconds`. Pass: exit 0, and each file’s path and content hash join `<git dir>/coast-eng-standards-gate/own/passed.json` for the current inputs. Fail: exit 2 with the failing pieces and failure lines on stderr. Not judged: exit 0, and stdout says `NOT JUDGED` with the reason and the command that judges the files, so the session stays usable.
 - `--range` passes at once when all changed paths and contents at `<tip>` match the cache for the checkout inputs, and otherwise runs `pre-push --own` on them. A failure exits 1 with `FAIL own-checks <tip>:0:<piece>: …`.
+- `--range`, `--staged` and `--worktree` exit 0 on a pass, 1 on a failure and 2 when nothing was judged. `--staged` and `--range` print `FAIL <hook> own-checks:0:not-judged: <reason>` and the recovery command. A result that was not judged is never written to `passed.json`.
+- A run is not judged when: the time limit passed (`timeout`), another run held the lock for the whole limit (`lock-busy`), HUP, INT or TERM reached this run or the battery ended on one (`interrupted`), no pre-push hook was found (`no-hook`), the battery printed `gate-no-tests` (`no-tests`), it printed `gate-unjudged <piece> <reason>` (`unjudged`), or it exited 0 without a `gate-time` line for each of format, lint, types and tests (`incomplete`). The word in brackets is the record's `why`.
+- On a signal the run kills the battery's process group, releases the lock and records the result before it exits.
+- In `pre-push --own`, `own_skip` prints a skip the hook proved (nothing to judge), and `own_unjudged` prints the `gate-unjudged` line for a piece that had something to judge and could not. A piece with no proven test selection runs the whole suite and prints why.
 - Each run discards its temporary input list and successful output. The latest failed or incomplete run with output for each session or command keeps its log in `<git dir>/coast-eng-standards-gate/own/`. Successful retries preserve that log.
-- Every run appends `{"date", "session", "files", "result", "failed", "seconds"}` to `<git common dir>/coast-eng-standards-gate/own-checks.jsonl`. `result` is `pass`, `fail`, `cached-pass`, `cached-fail` or `not-judged`.
+- Every run appends `{"date", "session", "files", "result", "failed", "seconds"}` to `<git common dir>/coast-eng-standards-gate/own-checks.jsonl`. `result` is `pass`, `fail`, `cached-pass`, `cached-fail` or `not-judged`; a `not-judged` line also carries `why`.
 - The machine lock is the directory `<temp prefix>heavy.lock` in the system temp folder, holding the holder's pid. A lock whose pid is dead is broken. The lock wait and the run share the one time limit.
 
 **`full_check.py`**
@@ -601,7 +611,9 @@ nightly.py check  [--runner TEXT]
 nightly.py fix    [--runner TEXT]
 nightly.py deploy [--runner TEXT]
 nightly.py schedule --print launchd|cron|systemd
-nightly.py red
+nightly.py red [--pending]
+nightly.py verify [--runner TEXT]
+nightly.py pending
 ```
 
 | Command | What it does |
@@ -610,6 +622,9 @@ nightly.py red
 | `fix` | Needs a clean checkout on the default branch. Pulls, then hands the newest red record for HEAD to `fixer.command`, with the failure lines and the fixing rules as its last argument. Checks again after each attempt, up to `fixer.attempts`. Sends `notify.command` one line when it stays red. |
 | `deploy` | Stops when `deploy.nightly` is false. Needs a clean checkout on the default branch. Pulls; stops when a deployed record already covers HEAD. Runs the whole set once, optionally fixes a failure, verifies the clean default branch still points at the checked commit locally and on the remote when configured, then runs `deploy.command` through `sh -c`, with its output in `<git dir>/coast-eng-standards-gate/last-deploy.log`. When the command fails, hands `fixer.command` the command, its exit status, the last lines of that log and the deploy fixing rules, then starts the run again, up to `fixer.attempts` times. Every way it does not deploy sends `notify.command` one line. |
 | `schedule --print` | Prints a launchd agent, a crontab line or systemd units that run `nightly.py deploy` at `deploy.time`. It installs nothing. |
+| `verify` | The check before a deploy, by hand, with no scheduler and no runner. Needs a clean checkout on the default branch at the remote default branch's exact commit (`not_ready`, then `release_problem`); it never pulls. Runs `full_check.run(kind="local")`, which reuses a passing record for the same commit, then calls `release_problem` again. Prints `verify: VERIFIED <full sha>` and `deploy.command`; never runs it. Exit 0 verified, 1 a check failed or reported nothing, 2 the checkout was not ready or the commit moved. |
+| `pending` | One line when `full_checks.where` is `after-merge` and no passing record with `checkout_verified` is for the default branch's exact commit: what is on record, and the `verify` command. A red record prints nothing here; `red` reports it. |
+| `red --pending` | The red line and the pending line from one fetch of the records. The session start runs this. |
 | `red` | One line when the newest record for the remote's default branch is red; nothing when green. The `rules-at-start` hook prints it. |
 
 **`runs.py`**
@@ -666,7 +681,7 @@ Behaviour follows Anthropic's hooks reference (https://code.claude.com/docs/en/h
 | `own-checks-at-stop` | PostToolUse (edit tools), Stop, SubagentStop | ending a turn while format, lint, types or the direct tests fail on the files this session (or this agent) changed. PostToolUse only records the file. Runs `own_checks.py` (§8.8). It does not pass on `stop_hook_active`. |
 | `full-run-once` | PreToolUse (Bash) | a whole test run or whole type check that `full_check.py may-run` refuses (§8.8). Without `full_check.py` it passes. |
 | `deploy-needs-ask` | UserPromptSubmit, PreToolUse (Bash) | Recognized deployment commands need a direct request or an exact `deploy.test_commands` entry. A positive decision stores a digest of deployment settings under `<git dir>/coast-eng-standards-gate/deploy-requests/<session digest>`. The next prompt clears it. |
-| `rules-at-start` | SessionStart | nothing; first runs `self_update.py` when `auto_update` is on, then prints the platform, ratchet counts and what will be refused, and the `nightly.py red` line when the default branch is red on record |
+| `rules-at-start` | SessionStart | nothing; first runs `self_update.py` when `auto_update` is on, then prints the platform, ratchet counts and what will be refused, and the `nightly.py red --pending` lines: the default branch red on record, or full checks pending on it with the `verify` command |
 
 **`rules-at-start` and the self-update.** `rules-at-start` calls `update(root)` in `checks/self_update.py` before it reads the rules. On a clean branch the updater uses the installer’s internal `--report-changes` output to verify file contents and deletions before staging. It leaves unexpected changes for review. The update runs inside the startup hook because the hooks of one event run in parallel, so a separate hook could not finish before the rules are read. Its timeout in `claude-settings.json` is 600 seconds, because an update runs the installer. What the update does, step by step, is in [Automatic updates](../docs/options.md#automatic-updates). `checks/releases.py` is the one reader of published versions, shared with `adopt.py --release`.
 
@@ -746,9 +761,17 @@ Without `--platform`, the installer reads `.coast-eng-standards/platform`, or el
 | `CLAUDE.md` | the marked block only | Rewritten from `TEMPLATE-PROJECT-CLAUDE.md` between `<!-- coast-standards: begin -->` and `end -->`. Broken markers stop the run before anything is written. |
 | `.github/workflows/coast-eng-standards-main-check.yml`, `ci_scripts/ci_post_clone.sh` | seed; only with `--ci` | The CI template for the platform (§8.9). A changed copy is kept. |
 
-### 10.4 Idempotency
+### 10.4 Idempotency and the preview
 
 A second run changes nothing. The tests check this, along with: `--dry-run` writes nothing, text outside the `CLAUDE.md` block survives, and edited seeds are kept.
+
+After its list of files, `--dry-run` prints `where_it_stands`: `adoption_review.py --platform <p>` run as a child in the project's folder. It is not shipped into projects.
+
+- **Sources.** Each row is a check the release ships, run from the release's `checks/` folder: `check_rules.py --tree` and `--files`, `import_matrix.recognised` and `failures_for`, `project_docs.py --check` and `--deferred`, the path classes for test files, `xcode_graph.describe`. A new row reuses a check; it never re-implements a rule.
+- **An older installation.** For a project still in `.coast`, the preview sets `<env_prefix>STATE_DIR` to that folder, so its config, path classes, module kinds and baselines are the ones read.
+- **Nothing is written.** No row may write inside the project or inside `.git`. `test_adoption_review.py` compares every file, including the `.git` state folder, before and after.
+- **No silent pass.** The scanner counts only when its closing report line is present; a run that ended without one is `NOT MEASURED`. Module rules with no feature module are `NOT JUDGED`. A child that fails prints one `NOT MEASURED` line with its last line of output.
+- **No verdict.** The block ends with `This is a measurement, not a verdict.` No line of the preview or the install says a project complies; the tests refuse the words.
 
 ### 10.5 Configuration: `.coast-eng-standards/config.json`
 
@@ -964,12 +987,16 @@ Run from the standards repo root. The whole suite takes two to three minutes. `-
 | `test_lint_configs.py` | Every cited linter rule is enabled; the ESLint config loads. |
 | `test_claude_hooks.py` | Every session hook. |
 | `test_hooks_and_adopt.py` | Installer idempotency, seeds, secret scan, git hooks, exceptions, previous hooks, layout moves. |
+| `test_adoption_review.py` | The installer preview's measurement on an unsplit app, a modular app, the older and the current layout: nothing written, nothing unmeasured shown as a pass, no verdict. |
 | `test_config.py` | The layout table, every switch, `--config`, the questions, and `--yes`. |
 | `test_own_checks.py` | The finish-time check: what it takes, the fingerprint, the lock, the time limit, the push seat. |
 | `test_full_check.py` | The whole set once per set of commits, `may-run`, and the `full-run-once` refusals. |
 | `test_nightly.py` | `check`, `fix`, `deploy`, `schedule`, `red`, and the CI templates. |
 | `test_runs.py` | The records branch, the reader and the report. |
 | `test_xcode_cloud.py` | The App Store Connect reading, the hours and the pace. |
+| `test_xcode_graph.py` | Xcode test selection on written project files, the test count readers, and the hook with a recording `xcodebuild`. |
+| `test_xcode_real.py` | The result-bundle, `swift test` and simulator-list readers against the real tools on a throwaway package. Skipped where Xcode is not installed; the macOS CI job runs it. |
+| `test_xcode_destination.py` | The simulator choice: automatic, explicit, refused; the per-simulator lock; the hook's gates with a recording `xcrun`. |
 | `test_options_reference.py` | Every flag, setting, layout key and switchable name is in `docs/options.md`. |
 
 ---

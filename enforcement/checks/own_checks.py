@@ -9,6 +9,10 @@ run when the agent ends its turn, and the push seat that trusts what it already 
     own_checks.py --staged               the pre-commit hook's run on the staged code files
     own_checks.py --status               the last result in this checkout
 
+Exit codes of ``--range``, ``--worktree`` and ``--staged``: 0 the checks passed (or nothing needed
+one), 1 a check failed, 2 NOT JUDGED. A run that reached no verdict is never a pass and is never
+cached: the commit or push it guards is refused, with the reason and the command that judges it.
+
 The checks themselves are the pre-push hook's ``--own`` mode (one home for each platform's
 commands); this file decides WHAT is checked and WHEN, and keeps the results.
 
@@ -33,9 +37,17 @@ lock is taken and ``pre-push --own <listing>`` runs under ``own_checks.seconds``
   reference, https://code.claude.com/docs/en/hooks). ``stop_hook_active`` does not excuse a
   turn: a turn the hook continued is checked again, and Claude Code ends the turn by itself
   after 8 consecutive stop-hook blocks;
-* the time limit passed: the run's process group is killed, exit 0, and stdout says NOT JUDGED.
-  The lock wait and the run share the one limit, so the hook ends inside its own timeout (a hook
-  that reaches its timeout is cancelled and does not block).
+* not judged: exit 0, and stdout says NOT JUDGED with the reason and the command that judges
+  the files. The session stays usable; the commit of those files is what refuses. The causes: the
+  time limit passed (the run's process group is killed; the lock wait and the run share the one
+  limit, so the hook ends inside its own timeout), another run held the machine lock for the whole
+  limit, a signal stopped this run or the battery, no pre-push hook was found, the selected tests
+  ran nothing (``gate-no-tests``), the battery named a piece it could not judge
+  (``gate-unjudged <piece> <why>``), or it ended without a ``gate-time`` line for each of format,
+  lint, types and tests.
+
+HUP, INT and TERM end a run cleanly: the battery's process group is killed, the lock is released
+and the result is recorded as not judged.
 
 The machine lock is the directory ``<temp prefix>heavy.lock`` in the system temp folder, holding
 the holder's pid; a lock whose pid is dead is broken. It makes the type checks and test runs of
@@ -46,7 +58,8 @@ way. When every path and digest matches a pass with the same checkout inputs the
 otherwise it runs ``pre-push --own`` on them (same lock, same limit) and exits 1 on a failure.
 
 Every run appends one JSON line to ``<git common dir>/coast-eng-standards-gate/own-checks.jsonl``:
-``{"date", "session", "files", "result": pass|fail|cached-pass|cached-fail|not-judged, "failed", "seconds"}``.
+``{"date", "session", "files", "result": pass|fail|cached-pass|cached-fail|not-judged, "failed", "seconds"}``,
+and ``"why"`` on a not-judged line (timeout, lock-busy, interrupted, no-hook, no-tests, unjudged, incomplete).
 
 ``<prefix>OWN_COMMAND`` (the layout's env prefix, ``COAST_STANDARDS_`` by default) replaces the battery
 command ``sh <hooks dir>/pre-push`` (the tests use it). GOVERNING: agents never edit the files
@@ -78,6 +91,24 @@ HOOK_ID = "own-checks-at-stop"
 CLOSING = f"{HOOK_ID}: fix these, or say plainly which you could not fix and why, then finish."
 MOST_LINES = 60
 GATE_TIME = re.compile(r"^gate-time (\S+) (\d+) (ok|failed|skipped)\s*$")
+GATE_UNJUDGED = re.compile(r"^gate-unjudged (\S+) (.*\S)\s*$")
+PIECES = ("format", "lint", "types", "tests")   # a finished battery prints one gate-time line for each
+STOPPED_STATUSES = (129, 130, 143)             # a shell that ended on HUP, INT or TERM
+
+
+class Interrupted(Exception):
+    """HUP, INT or TERM reached this run: the battery is stopped, the lock released, nothing judged."""
+
+
+def stop_on_signal(number, _frame):
+    for each in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(each, signal.SIG_IGN)   # one signal is enough; the cleanup then runs to its end
+    raise Interrupted(signal.Signals(number).name)
+
+
+def catch_signals():
+    for each in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(each, stop_on_signal)
 
 
 # ---------------------------------------------------------------- where things are
@@ -270,8 +301,9 @@ def remove_lock(path, pid):
         return False
 
 
-def take_lock(path, deadline):
-    """True once this process holds the lock; False when the deadline passes first."""
+def take_lock(path, deadline, waiting=None):
+    """True once this process holds the lock; False when the deadline passes first. ``waiting`` is
+    called once, with the holder's pid, the first time a living holder makes this process wait."""
     while True:
         try:
             os.mkdir(path)
@@ -279,6 +311,9 @@ def take_lock(path, deadline):
             pid = holder(path)
             if pid is not None and not alive(pid) and remove_lock(path, pid):
                 continue
+            if pid is not None and waiting is not None:
+                waiting(pid)
+                waiting = None
             if pid is None:
                 try:
                     if time.time() - os.lstat(path).st_mtime > 30 and remove_lock(path, None):
@@ -302,9 +337,49 @@ def release_lock(path):
 
 
 class Result:
-    def __init__(self, kind, failed=(), seconds=None, lines=(), log=None):
+    def __init__(self, kind, failed=(), seconds=None, lines=(), log=None, why=""):
         self.kind, self.failed, self.seconds = kind, list(failed), dict(seconds or {})
-        self.lines, self.log = list(lines), log
+        self.lines, self.log, self.why = list(lines), log, why
+
+
+def unjudged(why, words, seconds=None):
+    """A run that reached no verdict. It is never a pass and never cached."""
+    return Result("not-judged", seconds=seconds, why=why, lines=[f"{HOOK_ID}: NOT JUDGED — {words}"])
+
+
+def command_for(checkout, flag):
+    """The command that judges the files again, as typed from the project's root."""
+    script = os.path.join(HERE, "own_checks.py")
+    relative = os.path.relpath(script, checkout.root)
+    return f"python3 {shlex.quote(script if relative.startswith('..') else relative)} {flag}"
+
+
+def recovery(checkout, result, flag):
+    """What ends a not-judged state: the exact command, then the step that fits the cause."""
+    config = checkout.layout.state_file("config.json")
+    advice = {
+        "timeout": f"The time limit is own_checks.seconds in {config} ({checkout.seconds} s). "
+                   "If the checks need longer, the owner raises it.",
+        "lock-busy": "Another check on this machine held the lock. Wait for it to end, then run the command.",
+        "interrupted": "The run was stopped before it ended. Run the command to finish it.",
+        "no-hook": "The checks are not installed in this checkout. Run enforcement/adopt.py from the "
+                   "standards repo on this project, then run the command.",
+        "no-tests": "Make the test runner include the selected test file, then run the command. When another "
+                    "suite owns that test, the owner records it: a dated `tests` entry in "
+                    f"{checkout.layout.state_file('rules-exceptions.json')}, or `tests` in own_checks.off in {config}.",
+        "unjudged": "Do what the line above names, then run the command.",
+        "incomplete": "The run ended early. Run the command and read its whole output.",
+    }.get(result.why, "")
+    lines = [f"own-checks: nothing was judged, so nothing passed. Judge these files with: {command_for(checkout, flag)}"]
+    return lines + ([f"own-checks: {advice}"] if advice else [])
+
+
+def refuse_unjudged(checkout, result, hook, flag):
+    """A required check that reached no verdict refuses what it guards. Exit 2: not judged, not failed."""
+    first = result.lines[0].split(" — ", 1)[-1] if result.lines else "the checks reached no verdict"
+    lines = [f"FAIL {hook} own-checks:0:not-judged: {first}"] + result.lines[1:] + recovery(checkout, result, flag)
+    sys.stderr.write("\n".join(lines) + "\n")
+    return 2
 
 
 def kill_group(process):
@@ -349,13 +424,19 @@ def run_checks(checkout, key, files):
     """pre-push --own on the files, under the lock and the time limit."""
     command = checkout.battery()
     if command is None:
-        return Result("not-judged", lines=[f"{HOOK_ID}: NOT JUDGED — no pre-push hook was found to run the checks"])
+        return unjudged("no-hook", "no pre-push hook was found to run the checks")
     os.makedirs(checkout.own_dir, exist_ok=True)
     deadline = time.time() + checkout.seconds
     lock = lock_path(checkout)
-    if not take_lock(lock, deadline):
-        return Result("not-judged", lines=[f"{HOOK_ID}: NOT JUDGED — another run held the machine lock ({lock}) "
-                                           f"for the whole {checkout.seconds} s"])
+    try:
+        held = take_lock(lock, deadline)
+    except Interrupted as stopped:
+        remove_lock(lock, os.getpid())
+        return unjudged("interrupted", f"the run was stopped ({stopped}) while it waited for the machine lock")
+    if not held:
+        pid = holder(lock)
+        return unjudged("lock-busy", f"another run{f' (pid {pid})' if pid else ''} held the machine lock ({lock}) "
+                                     f"for the whole {checkout.seconds} s")
     try:
         with tempfile.TemporaryDirectory(dir=checkout.own_dir) as scratch:
             listing = os.path.join(scratch, "files")
@@ -383,24 +464,36 @@ def check_listing(checkout, command, listing, log, deadline):
             status = process.wait(timeout=max(1.0, deadline - time.time()))
         except subprocess.TimeoutExpired:
             kill_group(process)
-            return Result("not-judged", lines=[
-                f"{HOOK_ID}: NOT JUDGED — the checks did not finish in {checkout.seconds} s"])
-    seconds, failed, unmatched = {}, [], False
+            return unjudged("timeout", f"the checks did not finish in {checkout.seconds} s")
+        except Interrupted as stopped:
+            kill_group(process)
+            return unjudged("interrupted", f"the run was stopped ({stopped}) before the checks ended")
+    seconds, failed, unmatched, open_pieces = {}, [], False, []
     with open(log, encoding="utf-8", errors="replace") as handle:
         for line in handle:
             if line.startswith("gate-no-tests "):
                 unmatched = True
+            named = GATE_UNJUDGED.match(line)
+            if named:
+                open_pieces.append(f"{named.group(1)}: {named.group(2)}")
             match = GATE_TIME.match(line)
             if match:
                 seconds[match.group(1)] = int(match.group(2))
                 if match.group(3) == "failed":
                     failed.append(match.group(1))
-    if status == 0 and unmatched:
-        return Result("not-judged", seconds=seconds, lines=[
-            f"{HOOK_ID}: NOT JUDGED — no selected tests ran. Check exclusions and run the suite that owns them."])
-    if status == 0:
-        return Result("pass", seconds=seconds)
-    return Result("fail", failed=failed or ["checks"], seconds=seconds, lines=failure_lines(checkout, log, failed))
+    if status < 0 or status in STOPPED_STATUSES:
+        return unjudged("interrupted", f"a signal stopped the checks before they ended (status {status})", seconds)
+    if status != 0:
+        return Result("fail", failed=failed or ["checks"], seconds=seconds, lines=failure_lines(checkout, log, failed))
+    # A zero status alone proves nothing: every piece must have reported, and none may be left open.
+    if unmatched:
+        return unjudged("no-tests", "no selected tests ran. Check exclusions and run the suite that owns them.", seconds)
+    if open_pieces:
+        return unjudged("unjudged", "; ".join(open_pieces), seconds)
+    missing = [piece for piece in PIECES if piece not in seconds]
+    if missing:
+        return unjudged("incomplete", f"the checks ended without a result for {', '.join(missing)}", seconds)
+    return Result("pass", seconds=seconds)
 
 
 def refusal(result, piece_line, closing):
@@ -413,6 +506,8 @@ def refusal(result, piece_line, closing):
 def record(checkout, session, files, result):
     entry = {"date": now(), "session": session, "files": len(files), "result": result.kind,
              "failed": result.failed, "seconds": result.seconds}
+    if result.kind == "not-judged":
+        entry["why"] = result.why
     os.makedirs(checkout.shared_dir, exist_ok=True)
     with open(os.path.join(checkout.shared_dir, "own-checks.jsonl"), "a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")
@@ -604,7 +699,9 @@ def stop_in(checkout, event):
         print(f"{HOOK_ID}: configured checks passed on {len(files)} changed file(s)")
         return 0
     if result.kind == "not-judged":
-        print("\n".join(result.lines))
+        # The session stays usable. The commit of these files is what refuses until they are judged.
+        print("\n".join(result.lines + recovery(checkout, result, "--worktree")
+                        + ["own-checks: a commit of these files is refused until they are judged."]))
         return 0
     lines = refusal(result, lambda piece, secs: f"{HOOK_ID}: {piece} failed ({secs} s)", CLOSING)
     state.update(failed=print_now, failed_tree=tree_now, failed_lines=lines, failed_pieces=result.failed)
@@ -655,8 +752,7 @@ def range_seat(base, tip):
         print(f"own-checks: configured checks passed on {len(present)} file(s)")
         return 0
     if result.kind == "not-judged":
-        print("\n".join(line.replace(HOOK_ID, "own-checks") for line in result.lines))
-        return 0
+        return refuse_unjudged(checkout, result, "pre-push", f"--range {base} {tip}")
     lines = refusal(result, lambda piece, secs: f"FAIL own-checks {tip}:0:{piece}: the {piece} piece failed on what "
                     f"this push changed ({secs} s)", "")
     sys.stderr.write("\n".join(lines) + "\n")
@@ -695,7 +791,7 @@ def worktree():
         print(f"own-checks: configured checks passed on {len(files)} changed file(s)")
         return 0
     if result.kind == "not-judged":
-        print("\n".join(result.lines), file=sys.stderr)
+        print("\n".join(result.lines + recovery(checkout, result, "--worktree")), file=sys.stderr)
         return 2
     lines = refusal(result, lambda piece, secs: f"own-checks: {piece} failed ({secs} s)", "")
     print("\n".join(lines), file=sys.stderr)
@@ -742,8 +838,7 @@ def staged():
         print(f"own-checks: configured checks passed on {len(files)} staged file(s)")
         return 0
     if result.kind == "not-judged":
-        print("\n".join(line.replace(HOOK_ID, "own-checks") for line in result.lines))
-        return 0
+        return refuse_unjudged(checkout, result, "pre-commit", "--staged")
     lines = refusal(result, lambda piece, secs: f"FAIL pre-commit own-checks:0:{piece}: the {piece} piece failed on "
                     f"the staged files ({secs} s)", "")
     sys.stderr.write("\n".join(lines) + "\n")
@@ -760,6 +855,9 @@ def status():
         print("own-checks: no finish-time check has run in this checkout")
         return 0
     print(f"own-checks: {last.get('result')} on {last.get('files')} file(s) at {last.get('date')} (session {last.get('session')})")
+    if last.get("result") == "not-judged":
+        print(f"not judged: {last.get('why') or 'no reason recorded'}. Nothing passed. Judge the changed files with: "
+              f"{command_for(Checkout(root), '--worktree')}")
     seconds = ", ".join(f"{piece} {secs} s" for piece, secs in (last.get("seconds") or {}).items()) or "none"
     print(f"failed: {', '.join(last.get('failed') or []) or 'none'}; seconds: {seconds}")
     return 0
@@ -770,6 +868,16 @@ USAGE = "usage: own_checks.py --stop | --touched | --range <base> <tip> | --stag
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    catch_signals()
+    try:
+        return entry(argv)
+    except Interrupted as stopped:
+        # Outside a run of the battery nothing is held: say so and end. --stop keeps the session usable.
+        print(f"own-checks: NOT JUDGED — stopped by {stopped} before the checks ran", file=sys.stderr)
+        return 0 if argv == ["--stop"] else 2
+
+
+def entry(argv):
     if argv == ["--stop"]:
         return stop(read_event())
     if argv == ["--touched"]:

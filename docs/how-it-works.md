@@ -1,6 +1,6 @@
 # How it works
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-23*
 
 ## When the checks run
 
@@ -10,7 +10,7 @@
 | An AI coding agent ends its turn | Format, lint, types and the direct tests of the files it changed | Seconds to minutes; stopped after `own_checks.seconds` |
 | You commit | The scanner, on the lines you added, and a commit-message check | Seconds |
 | You push to the default branch | The pre-push hook's checks, on what the push changed (see below) | Seconds for documents; the affected build and tests for code |
-| After the merge, when `full_checks.where` is `after-merge` | The whole set of checks, once per commit, on another machine | The project's full build and test suite |
+| After the merge, when `full_checks.where` is `after-merge` | The whole set of checks, once per commit, on a runner you set up or by hand with `nightly.py verify` | The project's full build and test suite |
 | Each night, when scheduled | Check the default branch, report a failure or use an explicitly configured fixer, deploy when green | Nothing when the commit already passed |
 
 The pre-push hook runs: build, tests, linter, formatter, the scanner, duplicate-code detection, and a check that your main branch is protected on GitHub. With `full_checks.where: after-merge`, the build and the tests leave the push and run after the merge instead.
@@ -35,7 +35,7 @@ How "affected modules" is worked out:
 | Android | Gradle modules | Each affected module's build and tests |
 | Web | npm workspaces | Affected workspaces; jest or vitest run only the tests that import the changed files |
 | Python | Imports | Test files whose imports reach the changed code |
-| Xcode project | None | Whole build and tests (linter and formatter still run per file) |
+| Xcode project | Project targets | The whole build. The test targets that depend on the changed targets, when the project file and a shared scheme prove them; otherwise the whole scheme, with the reason printed ([Xcode projects](options.md#xcode-projects)) |
 
 - A changed file that belongs to no module runs everything.
 - Type checkers (`tsc`, `mypy`) always check the whole program.

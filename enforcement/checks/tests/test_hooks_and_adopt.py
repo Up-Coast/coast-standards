@@ -968,6 +968,65 @@ class AdoptTests(unittest.TestCase):
         self.assertIn("swift build", calls, "incremental, errors only")
         self.assertIn("swift test --filter ^(AppTests)\\.", calls)
         self.assertFalse(any("-warnings-as-errors" in call for call in calls))
+        self.assertIn("tests: 3 test(s) ran (swift test)", out)
+
+    def test_own_mode_does_not_pass_a_swift_test_filter_that_ran_nothing(self):
+        # Criterion: verify the selected tests actually ran. A filter that matches no test exits 0.
+        overrides, _record = self._stub_tools()
+        self.project.adopt()
+        self.project.commit("adopt")
+        for ran, words in (("0", "the selected tests ran nothing"), ("", "how many of the selected tests ran could not be read")):
+            code, out = self.project.hook("pre-push", "--own", self._listing("Sources/App/One.swift"),
+                                          env=clean_env(STUB_RAN=ran, **overrides))
+            self.assertIn(f"gate-no-tests swift test: {words}", out)
+            self.assertNotRegex(out, r"(?m)^gate-time tests \d+ ok$")
+            self.assertNotIn("test(s) ran", out)
+
+    def test_own_mode_runs_the_whole_package_when_no_target_owns_a_changed_file(self):
+        # Criterion: an unknown mapping gets a wider run with a printed reason, never a skip that passes.
+        overrides, record = self._stub_tools()
+        self.project.adopt()
+        self.project.write("Loose/Stray.swift", "import Foundation\nlet stray = 1\n")
+        self.project.commit("a file no target owns")
+        code, out = self.project.hook("pre-push", "--own", self._listing("Loose/Stray.swift"), env=clean_env(**overrides))
+        self.assertEqual(code, 0, out)
+        self.assertIn("gate: tests — the whole suite: the package graph gave no test selection "
+                      "(Loose/Stray.swift belongs to no target of the package, so everything runs)", out)
+        self.assertIn("swift test", self._calls(record))
+        self.assertRegex(out, r"(?m)^gate-time tests \d+ ok$")
+        self.assertNotIn("tests SKIPPED", out)
+
+    def test_own_mode_runs_the_whole_suite_for_a_runner_it_cannot_name_test_files_to(self):
+        self._web_project()
+        self.project.write("package.json", json.dumps({"name": "site", "scripts": {"test": "mocha"}}))
+        overrides, record = self._web_stubs()
+        code, out = self.project.hook("pre-push", "--own", self._listing("src/one.ts"), env=clean_env(**overrides))
+        self.assertEqual(code, 0, out)
+        self.assertIn("gate: tests — the whole suite: the test script (mocha) is not jest or vitest", out)
+        self.assertEqual(self._calls(record)[-1], "npm test --silent")
+        self.assertRegex(out, r"(?m)^gate-time tests \d+ ok$")
+        self.assertNotIn("gate-unjudged", out)
+
+    def test_own_mode_names_tests_it_cannot_run_as_not_judged(self):
+        self._web_project()
+        self.project.write("package.json", json.dumps({"name": "site", "scripts": {}}))
+        overrides, record = self._web_stubs()
+        code, out = self.project.hook("pre-push", "--own", self._listing("src/one.ts"), env=clean_env(**overrides))
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"(?m)^gate-unjudged tests package.json has no test script, so the 1 test file\(s\) "
+                              r"for this change cannot run; add a test script$")
+        self.assertRegex(out, r"(?m)^gate-time tests 0 skipped$")
+        self.assertFalse(any("test" in call.split()[1:2] for call in self._calls(record)), "no test command ran")
+
+    def test_own_mode_skips_tests_with_a_proven_reason_when_no_test_file_belongs_to_the_change(self):
+        # The documented no-test case: no test file is named for the change, so nothing is left open.
+        self._web_project()
+        overrides, _ = self._web_stubs()
+        code, out = self.project.hook("pre-push", "--own", self._listing("src/two.ts"), env=clean_env(**overrides))
+        self.assertEqual(code, 0, out)
+        self.assertIn("gate: tests SKIPPED — no test file among the changed files", out)
+        self.assertNotIn("gate-unjudged", out)
+        self.assertNotIn("gate-no-tests", out)
 
     def test_an_after_merge_push_leaves_build_and_tests_and_runs_own_checks(self):
         base, tip = self._web_project()
@@ -976,8 +1035,12 @@ class AdoptTests(unittest.TestCase):
         code, out = self.project.hook("pre-push", "--seat", "build,tests,own-checks", stdin=self._push_refs(base, tip),
                                       env=clean_env(**overrides))
         self.assertEqual(code, 0, out)
-        self.assertIn("gate: build — runs after the merge (full_checks.where)", out)
-        self.assertIn("gate: tests — runs after the merge (full_checks.where)", out)
+        self.assertIn("gate: build — NOT RUN in this push (full_checks.where is after-merge); pending until a full run", out)
+        self.assertIn("gate: tests — NOT RUN in this push (full_checks.where is after-merge); pending until a full run", out)
+        self.assertIn("gate: PENDING — the build and the tests did not run in this push, and nothing here schedules them.", out)
+        self.assertIn("gate: PENDING — before a deploy, on a clean checkout of the default branch: "
+                      "python3 .coast-eng-standards/checks/nightly.py verify", out)
+        self.assertNotIn("runs after the merge", out, "no later run is promised")
         self.assertRegex(out, r"push-time own-checks [0-9]+ ok")
         self.assertRegex(out, r"push-time total [0-9]+ ok")
         self.assertNotIn("push-time build ", out)
@@ -1015,7 +1078,7 @@ class AdoptTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("gate: typecheck (tsc --noEmit, warnings-as-errors)", out)
         self.assertNotIn("own-checks", out)
-        self.assertNotIn("runs after the merge", out)
+        self.assertNotIn("PENDING", out)
         self.assertNotIn("gate-time", out)
         self.assertEqual(self._calls(record), ["npx --no-install tsc --noEmit"])
 
@@ -1123,6 +1186,8 @@ class AdoptTests(unittest.TestCase):
             with open(os.path.join(stub_dir, name), "w", encoding="utf-8") as handle:
                 handle.write("#!/bin/sh\necho \"" + name + " $@\" >> " + json.dumps(record) + "\n"
                              "if [ \"$1\" = package ]; then echo '" + json.dumps(STUB_GRAPH) + "'; exit 0; fi\n"
+                             # As the real `swift test` ends: the count of tests that ran (STUB_RAN, empty for no count line).
+                             "if [ \"$1\" = test ] && [ -n \"${STUB_RAN-3}\" ]; then echo \"Executed ${STUB_RAN-3} tests, with 0 failures\"; fi\n"
                              "i=0\nwhile [ $i -lt ${" + var + ":-0} ]; do\n"
                              "  echo \"Sources/App/One.swift:$((i+1)):5: " + kind + " $i\"\n  i=$((i+1))\ndone\nexit 0\n")
             os.chmod(os.path.join(stub_dir, name), 0o755)
@@ -1637,9 +1702,16 @@ class HookTests(unittest.TestCase):
         sh(project.path, "git", "add", "-A")
         project.write("empty.sh", "echo 'gate-no-tests vitest selected no tests.'\necho 'gate-time tests 1 skipped'\n")
         code, out = project.hook("pre-commit", env=clean_env(COAST_STANDARDS_OWN_COMMAND="sh empty.sh"))
-        self.assertEqual(code, 0, out)
-        self.assertIn("NOT JUDGED", out)
+        self.assertEqual(code, 1, out)
+        self.assertIn("FAIL pre-commit own-checks:0:not-judged: no selected tests ran", out)
+        self.assertIn("own_checks.py --staged", out)
+        self.assertIn("the commit was refused", out)
         self.assertNotIn("green", out)
+        self.assertNotIn("gate: pre-commit finished", out)
+        # Recovery: once the checks reach a verdict, the same commit goes through.
+        project.write("whole.sh", "for piece in format lint types tests; do echo \"gate-time $piece 0 ok\"; done\n")
+        code, out = project.hook("pre-commit", env=clean_env(COAST_STANDARDS_OWN_COMMAND="sh whole.sh"))
+        self.assertEqual(code, 0, out)
         self.assertIn("gate: pre-commit finished", out)
 
     def commit_msg(self, text, agent=False):

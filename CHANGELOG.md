@@ -4,6 +4,55 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.9.0 — 2026-12-23
+
+Refuse checks that were not judged, verify a commit locally before a deploy, select Xcode tests from the project, choose the simulator, and measure an existing project before adopting.
+
+### Added
+
+- **`nightly.py verify` checks a commit before a deploy, by hand.** It needs no scheduler and no hosted runner. It refuses a work branch, uncommitted or untracked files, and a checkout that is not the remote default branch's exact commit. It reuses a passing record for the same commit, confirms the commit did not move during the checks, and prints `VERIFIED <commit>`. It never pulls and never deploys.
+- **Pending full checks are shown with their command.** Under `full_checks.where: after-merge`, the push ends with `gate: PENDING` lines, and a session start shows one line while the default branch's commit has no passing full run on record. `nightly.py pending` prints that line.
+- **`xcode_graph.py describe [--scheme <name>]` prints what an Xcode project proves about its tests:** each target, its dependencies, the test targets the scheme runs and the ones it leaves out. It changes no file.
+- The hook prints how many tests a `swift test` or `xcodebuild test` run executed.
+- **The installer preview measures an existing project.** After its list of files, `adopt.py --dry-run` prints `Where this project stands`: what the rules refuse in the existing code, the modules the checks recognise, documentation gaps, unfinished work, test files and an owners file. It writes nothing and starts no build. A row it could not measure says `NOT MEASURED`.
+- A new page, [Adopt in an existing project](docs/existing-projects.md): the review of modules, public entry points, cycles, data boundaries, documentation, tests and ownership; the sequence before and after the install; and what each step leaves unverified.
+- **Choose the simulator an iOS project's tests run on.** Set `COAST_STANDARDS_XCODE_DESTINATION` for one command, or `git config --local coast-eng-standards.xcode-destination` for a clone. The value is `id=<UDID>` or `name=<device name>[,OS=<version>]`. Every gate that runs tests uses it. `xcode_destination.py list` prints the simulators a project can use.
+- The hook prints the test destination and how it was chosen before every Xcode test run.
+- Two projects that test on the same simulator take turns. Different simulators run together.
+
+### Changed
+
+- **The quickstart separates the install from the compliance work.** The install takes about ten minutes plus one build. Bringing existing code into compliance is separate work, sized by the preview's measurement.
+- The installer's closing lines say that installed checks are not compliance. Neither the preview nor the install says a project complies.
+- The `modules` row and the docs say that the module count is what the checks recognise, never a number to reach, and that a count of folders is not a count of modules.
+- With `--ci`, the installer no longer says the nightly deploy is scheduled. It says nothing was scheduled and names the commands that show and verify the pending checks.
+- **An explicit simulator choice is never replaced.** A choice that names no simulator, several, or one that cannot run the app fails the tests with the simulators that would work. The tests do not run on another simulator or on the Mac.
+- The automatic simulator choice keeps the deployment target and the device family when the project file states them, and breaks a tie by the simulator's id. A machine with no compatible simulator goes to the Mac without first asking for an iPhone 16 by name.
+- **Xcode test selection reads the project, not file names.** The tests of an Xcode project are the test targets that depend on the changed targets, taken from the project file, the shared scheme and its test plan. A commit, a push and a full run select the same way and print the reason. Before, the finish-time check matched `<Name>Tests.swift` by name, and a push ran every test. The set-up steps are in `docs/options.md`, "Xcode projects".
+- An Xcode project whose files do not prove which tests a change reaches runs the whole scheme and prints why.
+- A selected `swift test` or `xcodebuild test` run that reports no test is not a pass: not judged at a commit, refused in a push or a full run. A whole run that reports no test fails.
+- **A commit is refused when its finish-time check was not judged.** `own_checks.py --staged` and `--range` now exit 2 with `FAIL … own-checks:0:not-judged: <reason>` and the command that judges the files. Before, the commit went through. The causes: a time limit, a busy machine lock, an interrupted run, a missing hook, selected tests that ran nothing, and a run that ended before every piece reported.
+- **A push under `after-merge` no longer says the build and tests run after the merge.** It says they did not run and are pending. The checks cannot know whether a runner exists.
+- **The finish-time tests run the whole suite when no test selection is proven.** This covers a Swift package or Gradle project whose module graph gave no selection, a web test script that is not Jest or Vitest, and a Python change the import graph does not cover. Before, the tests were skipped and the check passed.
+
+### Fixed
+
+- The finish-time check on an Xcode project skipped the tests, as a pass, when no test file was named after a changed file.
+- A finish-time run that exits 0 without a result for format, lint, types and tests is not judged. Before, it passed.
+- An interrupted finish-time check stops its test processes, releases the machine lock and records the result as not judged.
+- A web project with test files for a change and no test script reports the tests as not judged. Before, they were skipped.
+- The installer preview no longer reports a scan that stopped early as nothing found.
+
+### Upgrading
+
+Run the installer again. Then:
+
+- **Every project.** A commit whose finish-time check was not judged is now refused. Run the command the refusal prints. Exit 2 means the files are still not judged; it is never a pass.
+- **Projects on `full_checks.where: after-merge`.** A push prints the build and the wider tests as `PENDING`. Before a deploy, run `python3 .coast-eng-standards/checks/nightly.py verify` in a clean checkout of the default branch. Deploy only the commit it prints as `VERIFIED`. Nothing is scheduled for you.
+- **Xcode projects.** Run `python3 .coast-eng-standards/checks/xcode_graph.py describe --scheme <scheme>`. Until the project file, a shared scheme and its test targets prove which tests a change reaches, every test run takes the whole scheme and prints why. The steps are in [Xcode projects](docs/options.md#xcode-projects).
+- **iOS projects.** The tests run on the simulator the hook prints. To use another on your machine, see [Choose the simulator](docs/options.md#choose-the-simulator). A choice the project cannot use now fails the tests.
+- **Existing code.** `adopt.py <project> --dry-run` measures it without changing a file. See [Adopt in an existing project](docs/existing-projects.md).
+
 ## 4.8.3 — 2026-12-23
 
 Find pending rule failures before builds and detect direct storage access in Swift screens.

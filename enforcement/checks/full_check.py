@@ -326,7 +326,8 @@ def related_command(root, layout, files):
     if platform == "python":
         return f"python3 -m pytest <the test files that import: {listing}>"
     if platform in ("ios", "macos"):
-        return f"swift test --filter <the test targets that depend on: {listing}> (xcodebuild test -only-testing:<Target>/<Class> for an Xcode project)"
+        return (f"swift test --filter <the test targets that depend on: {listing}> (for an Xcode project, xcodebuild test "
+                "-only-testing:<Target> for the test targets xcode_graph.py select names)")
     if platform == "android":
         return f"./gradlew :<module>:test for the modules that own: {listing}"
     return f"the project's related-tests command over: {listing}"

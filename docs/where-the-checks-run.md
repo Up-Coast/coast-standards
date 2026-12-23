@@ -1,6 +1,6 @@
 # Where the checks run
 
-*Last updated: 2026-12-22*
+*Last updated: 2026-12-23*
 
 This page says which checks run at each moment, on which machine, and how long they take. Pick a setup below, then set the keys it names in `.coast-eng-standards/config.json`. Every key and flag is described once, in [Options](options.md).
 
@@ -17,7 +17,7 @@ A module boundary narrows the search for affected tests. A caller can still depe
 | Moment | What runs | Which machine | How long |
 |---|---|---|---|
 | Claude Code ends its turn with session hooks loaded | Format, lint, types and the direct tests of the files the agent changed ([the finish-time check](options.md#the-finish-time-check)) | The machine the agent runs on | Seconds for format and lint. A type check loads every file the changed files import. Stopped after `own_checks.seconds` (600 by default). |
-| You commit | The scanner on the lines you added, the commit-message check, and the finish-time check on the staged code files | Yours | Seconds when the session's finish-time check already passed those files. Otherwise the same as the finish-time check. |
+| You commit | The scanner on the lines you added, the commit-message check, and the finish-time check on the staged code files | Yours | Seconds when the session's finish-time check already passed those files. Otherwise the same as the finish-time check. A check that reaches no verdict refuses the commit ([NOT JUDGED](#the-commit-was-refused-not-judged)). |
 | You push to the default branch | With `full_checks.where: push`: every check on what the push changed, build and tests included. With `after-merge`: the quick checks only (below). | The machine that pushes | `push`: the affected build and tests. With `after-merge`, the finish-time check can still run direct tests and the project type check. |
 | After the merge | When a runner is configured, it checks the merged revision ([Checks after the merge](options.md#checks-after-the-merge)) | A local checkout, a self-hosted runner, or Xcode Cloud | The configured checks, including any reused results. `runs.py report` prints the median and worst seconds per check. |
 | Each night | Pull the default branch, check it, report failures, optionally invoke a configured fixer, deploy when green ([The nightly deploy](options.md#the-nightly-deploy)) | The machine that holds the nightly schedule | Reuses a passing record for this revision. Otherwise runs the checks first. Deployment still takes time. |
@@ -32,11 +32,32 @@ Under `full_checks.where: after-merge`, the push to the default branch runs:
 - the protected-branch check
 - `own-checks`: the finish-time check on changed code unless a cached result covers the files and checkout inputs
 
-The build and the tests print `gate: build — runs after the merge (full_checks.where)` and are left to the run after the merge.
+The build and the tests print `gate: build — NOT RUN in this push (full_checks.where is after-merge); pending until a full run`. The push ends with two `gate: PENDING` lines: what did not run, and the command that runs it. Nothing in the push schedules that run.
 
 ### What actually reaches deployment
 
 `after-merge` changes the push hook. It does not install a runner or schedule a deployment. A scheduled `nightly.py deploy` checks the revision before deploying. Running a raw deploy command directly can miss that check. Confirm the deployment entry point and the revision in the run record.
+
+A pending check never authorizes a deploy. With no runner and no schedule, verify the commit by hand before you deploy it:
+
+```sh
+python3 .coast-eng-standards/checks/nightly.py verify
+```
+
+Run it in a clean checkout of the default branch. It needs no scheduler and no hosted runner, and it never pulls and never deploys.
+
+1. It refuses a work branch, uncommitted changes, untracked files, and a commit that is not the remote default branch's exact commit. The refusal names the `git pull --ff-only` command.
+2. It runs the checks the run records do not already prove for this commit. A passing record for the same commit is reused. A failed record repeats what failed. A record with no completed checks proves nothing, so everything runs.
+3. It confirms the checkout and the remote still hold the same commit.
+4. It prints `verify: VERIFIED <full commit>` and the deploy command on record.
+
+| Exit | Meaning | What to do |
+|---|---|---|
+| 0 | `VERIFIED`: every check passed on this exact commit | Deploy that commit and no other |
+| 1 | `NOT VERIFIED`: a check failed, or the checks reported no result | Fix the cause, land it on the default branch, run `verify` again |
+| 2 | Nothing could be judged: the checkout is not ready, or the commit moved during the checks | Do what the line names, run `verify` again |
+
+A session start under `after-merge` shows one line while the default branch's commit has no passing full run on record: `Full checks are PENDING on the default branch at <commit> …`, with the same command. `python3 .coast-eng-standards/checks/nightly.py pending` prints that line on request. The line states what is on record. It does not say a runner will check the commit, because the checks cannot know that one exists.
 
 The wider run can reuse an earlier result. When the same commit has passed, it can skip the checks. With a passing ancestor it selects tests for changes since that ancestor. A changed manifest or an unavailable test graph can require a full run. A passing default test command covers only the suites it includes. Check whether database, integration and browser suites have their own runner.
 
@@ -53,9 +74,10 @@ The default is local. All supported platforms can use the Git hooks on a develop
 
    ```sh
    git pull --ff-only
-   git rev-parse HEAD
-   python3 .coast-eng-standards/checks/nightly.py check --runner local
+   python3 .coast-eng-standards/checks/nightly.py verify
    ```
+
+   `verify` prints the full commit it verified. [What actually reaches deployment](#what-actually-reaches-deployment) lists its exit codes.
 
 3. Verify an expected failure prevents the candidate from releasing in a disposable rehearsal. Check that required integration tests, migrations, consumer contracts and production builds actually ran. Check the revision again before releasing. Keep credentials separate from untrusted code.
 4. Once the scheduled job or release process can enforce this, the owner can set `full_checks.where` to `after-merge` in `.coast-eng-standards/config.json`. Local commits and default-branch pushes keep their focused checks. Check the runner’s record for the exact release commit.
@@ -113,11 +135,41 @@ Watch the hours three ways:
 
 ## FAQ
 
+### The commit was refused: NOT JUDGED
+
+**Means:** the finish-time check had something to judge and reached no verdict. That is never a pass and is never cached. The commit (and under `after-merge` the push) is refused with `FAIL pre-commit own-checks:0:not-judged: <reason>`, exit 2, and the command that judges the files again.
+
+| Reason printed | Cause | What to do |
+|---|---|---|
+| `the checks did not finish in N s` | The time limit passed. The run was stopped. | Run the printed command. If the checks need longer, the owner raises `own_checks.seconds`. |
+| `another run (pid N) held the machine lock` | Another session's check ran for the whole limit. | Wait for it, then run the printed command. |
+| `the run was stopped (SIGTERM)` or `a signal stopped the checks` | The check was interrupted. Its processes were stopped and the lock released. | Run the printed command. |
+| `no pre-push hook was found` | The checks are not installed in this checkout. | Run the installer on the project. |
+| `no selected tests ran` | Tests were selected and the runner ran none of them. | See [No selected tests ran](#no-selected-tests-ran). |
+| `tests: <reason>` | A piece could not run what it selected, for example a project with test files and no test script. | Do what the reason names. |
+| `the checks ended without a result for …` | The run ended before every piece reported. | Run the printed command and read its whole output. |
+
+The printed command is one of:
+
+```sh
+python3 .coast-eng-standards/checks/own_checks.py --staged     # what the commit checks
+python3 .coast-eng-standards/checks/own_checks.py --worktree   # every changed code file, staged or not
+```
+
+Each exits 0 when the checks passed, 1 when a check failed and 2 when nothing was judged.
+
+When Claude Code ends a turn, the same result prints `NOT JUDGED` with the command and lets the turn end. An interrupted or slow session stays usable. The commit of those files is what refuses.
+
+A skip with a proven reason is a pass, not a gap: no test file belongs to the change, no test target depends on what changed, a piece is in `own_checks.off`, or a dated exception excuses the seat.
+
 ### No selected tests ran
 
-The last line of a Git hook says the hook finished. Check the individual results above it. A `NOT JUDGED` result means verification is outstanding, even when Git allows the commit. A later full run must complete the relevant checks before deployment.
+A direct check can name an integration test that the default Jest or Vitest configuration excludes. When the runner prints its standard no-tests message, the hook prints `gate-no-tests`. The finish-time check reports `NOT JUDGED`, caches nothing and refuses the commit.
 
-A direct check can name an integration test that the default Jest or Vitest configuration excludes. When the runner prints its standard no-tests message, the hook records the empty selection as skipped. The local check reports `NOT JUDGED` and does not cache a pass. The explicit `own_checks.py --worktree` command exits 2. The commit and push hooks report that gap and leave the separate suite to the project’s verification process.
+Fix it one of two ways:
+
+- Make the runner include the test: check the include and exclude patterns of the project's test command.
+- When another suite owns that test, the owner records it: a dated `tests` entry in `.coast-eng-standards/rules-exceptions.json`, or `tests` in `own_checks.off`. Run the owning suite yourself.
 
 A normal related-test search can legitimately find no tests. Look for `gate-no-tests` in the log. A whole suite or retry must run tests. Check the selection, include and exclude patterns and the command used by the project. Run database or browser tests through their configured suites. Check the individual results when some cases could be skipped. A custom reporter can hide the standard message. Use [independent verification](module-contracts.md) for required cases.
 
@@ -138,7 +190,7 @@ The total includes startup and work outside the timed commands. It excludes the 
 
 Two waits are normal:
 
-- **Finish-time checks on one machine run one at a time.** A check waits while another session's check runs. The wait counts against `own_checks.seconds`. When the whole limit passes waiting, the check prints `NOT JUDGED — another run held the machine lock` and the turn ends.
+- **Finish-time checks on one machine run one at a time.** A check waits while another session's check runs. The wait counts against `own_checks.seconds`. When the whole limit passes waiting, the check prints `NOT JUDGED — another run held the machine lock` and the turn ends. A commit of those files is refused until they are judged.
 - **Pushes from one checkout run one at a time.** A second push waits for the first, for up to 45 minutes.
 
 A second whole test run or whole type check is refused by the `full-run-once` session hook. Once the whole suite has run on a commit, it does not run whole again on that commit or any commit that contains it, pass or fail. The refusal names what to run instead: the test files that failed, and the tests related to the files changed since. Under `after-merge`, once the run records branch exists, a whole run belongs to the runner after the merge and is refused in every session.
@@ -195,7 +247,8 @@ Read the nightly log, `.git/coast-eng-standards-gate/nightly.log` in the nightly
 
 - **Through an agent** give a direct instruction such as “Please deploy to staging.” Asking whether a release is deployed gives no permission. Confirm the target. See [Deployment settings](options.md#the-nightly-deploy).
 - **For testing on your device:** list the server deploy command in `deploy.test_commands`. A session then runs it straight from its work, with no ask and no wait for the checks. See [Deploying for device testing](options.md#deploying-for-device-testing).
-- **Manual release.** Use the checked path below. Running a raw deploy command can bypass the verification step.
+- **Manual release.** Use one of the checked paths below. Running a raw deploy command can bypass the verification step.
+- **Checked by hand, with no schedule and no runner:** in a clean checkout of the default branch, run `python3 .coast-eng-standards/checks/nightly.py verify`. Deploy only the commit it prints after `VERIFIED`.
 - **Checked first:** in the nightly clone, run `python3 .coast-eng-standards/checks/nightly.py deploy`. It checks the default branch, reports a failure or invokes the configured fixer, and deploys only when green.
 
 ### Will I run out of Xcode Cloud hours or GitHub minutes?

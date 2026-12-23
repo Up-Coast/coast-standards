@@ -1,6 +1,6 @@
 # Coast Engineering Standards
 
-*Last updated: 2026-12-22*
+*Last updated: 2026-12-23*
 
 Engineering rules for software built with AI coding agents, and the checks that enforce them.
 
@@ -64,7 +64,7 @@ You need macOS or Linux, `git`, and Python 3.10 or newer. The [quickstart](docs/
 
 2. Fetch the newest release into `~/.cache/coast-standards/<version>/`. The [quickstart](docs/quickstart.md) shows how to fetch the published tag and set `$v` to the version.
 
-3. Preview what the installer would change. Nothing is written.
+3. Preview what the installer would change. Nothing is written. The preview also measures the existing code against the rules. Bringing that code into compliance is separate work from the install: see [Adopt in an existing project](docs/existing-projects.md).
 
    ```bash
    python3 ~/.cache/coast-standards/$v/enforcement/adopt.py /path/to/your/project --dry-run
@@ -195,7 +195,7 @@ The same file also sets:
 - `rules.retired_words`: extra words the scanner refuses.
 - `auto_update`: check for same-major updates when Claude Code starts (default `true`).
 - `ratchet_days`: how far out a new baseline's deadline is (default 90).
-- `full_checks.where`: run the whole set of checks inside the push (`push`, the default) or after the merge on another machine (`after-merge`).
+- `full_checks.where`: run the whole set of checks inside the push (`push`, the default) or leave the build and the tests to a full run after the merge (`after-merge`). That run needs a runner you set up, or `nightly.py verify` by hand before a deploy.
 - `own_checks`: the pieces and time limit of the check that runs when an AI agent ends its turn.
 - `deploy`, `fixer`, `notify`: the [nightly deploy](docs/options.md#the-nightly-deploy), optional fixer and notifications. Use a dedicated clean checkout. The first check after upgrading from a version before 4.4.1 runs in full.
 

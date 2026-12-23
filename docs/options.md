@@ -1,6 +1,6 @@
 # Options
 
-*Last updated: 2026-12-22*
+*Last updated: 2026-12-23*
 
 Every setting you can change, and where it lives. The installer creates all of these files in a `.coast-eng-standards/` folder in your project.
 
@@ -34,7 +34,7 @@ Run the installer as `python3 <release>/enforcement/adopt.py <project> [flags]`.
 | Flag | What it does |
 |---|---|
 | `--platform NAME` | Sets the platform: `ios`, `macos`, `android`, `react-native`, `web` or `python`. Default: the platform recorded in `.coast-eng-standards/platform`, or detected from your project files. |
-| `--dry-run` | Prints what would change. Writes nothing. |
+| `--dry-run` | Prints what would change, then measures the project as it is under `Where this project stands`. Writes nothing and starts no build. See [Adopt in an existing project](existing-projects.md). |
 | `--init` | Asks the on/off questions again (scanner rules, pre-push steps, session hooks, writing guides) and writes the answers to `.coast-eng-standards/config.json`. A first install at a terminal asks them anyway, once. |
 | `--yes` | Takes every default without asking. Everything is on. |
 | `--owner NAME` | The builder's name, used in refusal messages ("ask NAME first"). Saved as `owner.name`. |
@@ -372,30 +372,143 @@ To stay on one release, set `"auto_update": false` in `.coast-eng-standards/conf
 
 When Claude Code ends its turn, the `own-checks-at-stop` session hook checks the files that agent changed in this session. It runs the formatter, the linter, the type checker and the changed files' own tests. While any of them fails, the agent cannot end its turn, and it is shown the failures.
 
-Codex and other editors can run `python3 .coast-eng-standards/checks/own_checks.py --worktree` from the project. It checks current changes against HEAD and untracked code, including other people’s edits in the same checkout. It returns a nonzero status if checks fail or time out.
+Codex and other editors can run `python3 .coast-eng-standards/checks/own_checks.py --worktree` from the project. It checks current changes against HEAD and untracked code, including other people’s edits in the same checkout. It exits 0 when the checks passed, 1 when a check failed and 2 when nothing was judged.
 
 The cache matches each checked file by path and content in one checkout. It also watches file names, sizes, modes, modification times and package-manager metadata. Staging or committing unchanged files can reuse the check. A change elsewhere in the checkout can invalidate it. Environment or service changes may be invisible to this cache. The deployment checks still apply.
 
 The `pre-commit` hook runs the same check on the staged code files, because Claude Code loads the session hooks only when it is opened in the project's folder and git runs its hooks wherever the session was opened. Files the session's check already passed, unchanged, are not checked again. A staged file with changes that are not staged is refused. `own-checks` in `seats.off` switches off the commit run and the push step.
 
+A check that reaches no verdict is `NOT JUDGED`. It is never a pass and is never cached.
+
+| Where | A failed check | Not judged |
+|---|---|---|
+| The end of a Claude Code turn | The turn cannot end (exit 2) | The turn ends. The reason and the command that judges the files are printed. |
+| `own_checks.py --staged` (the commit) | Refused, exit 1 | Refused, exit 2, `FAIL pre-commit own-checks:0:not-judged: <reason>` |
+| `own_checks.py --range` (the push under `after-merge`) | Refused, exit 1 | Refused, exit 2 |
+| `own_checks.py --worktree` | Exit 1 | Exit 2 |
+
+The causes are a time limit, a busy machine lock, an interrupted run, a missing hook, selected tests that ran nothing, a piece that could not run what it selected, and a run that ended before every piece reported. [The commit was refused: NOT JUDGED](where-the-checks-run.md#the-commit-was-refused-not-judged) lists the fix for each. `own_checks.py --status` prints the last result and, for a result that was not judged, the reason and the command.
+
+When the checks cannot tell which tests a change reaches, the tests piece runs the whole suite and prints the reason: a Swift package or Gradle project whose module graph gave no selection, an Xcode project whose project file or scheme does not prove the mapping, a web project whose test script is not Jest or Vitest, a Python change the import graph does not cover.
+
 | Platform | Format | Lint | Types | Tests |
 |---|---|---|---|---|
 | Web, React Native | `prettier --check` on the files | `eslint --max-warnings 0` on the files | `tsc --noEmit --incremental` on the project, with its own build-info file | the test files the agent changed, and the test file named after each changed file |
 | Swift package | `swift-format lint` on the files | `swiftlint` on the files | `swift build` (incremental) | `swift test --filter` for the test targets that depend on the changed targets |
-| Xcode project | `swift-format lint` on the files | `swiftlint` on the files | `xcodebuild build` (incremental) | `xcodebuild test -only-testing:` for the changed test files and the test file named after each changed file |
+| Xcode project | `swift-format lint` on the files | `swiftlint` on the files | `xcodebuild build` (incremental) | `xcodebuild test -only-testing:` for the test targets that depend on the changed targets ([Xcode projects](#xcode-projects)) |
 | Android | `ktlint` on the files | not run | not run (the test task compiles) | `gradlew :<module>:test` for the affected modules |
 | Python | `ruff format --check` on the files | `ruff check` on the files | `mypy` on the files | the test files whose imports reach the changed files |
 
 - The check can reuse a pass for matching paths, contents and checkout inputs.
 - Checks from several sessions on one machine run one at a time.
-- A check that has not finished after `own_checks.seconds` is stopped and reported as not judged. The turn ends.
+- A check that has not finished after `own_checks.seconds` is stopped and reported as not judged. The turn ends, and a commit of those files is refused until they are judged.
 - Switch off one piece with `own_checks.off`, or the whole check with `session_hooks.off`.
 
 What it costs on an 8-core laptop with 24 GB, measured on a Next.js project of 5,800 TypeScript files: format 1 s and lint 23 s for two files. A type check loads every file the changed files import, so checking four files loaded 2,776 files (46 s, 3 GB of memory); the whole project took 83 s and 4.4 GB. The incremental type check re-reads only what changed since its last run. The test step runs a file's own tests and not every test that imports it: for a file imported across the project, "related tests" was 5,455 tests and 11 minutes.
 
 ## Test selection
 
-A local check that selects direct Jest or Vitest files and receives a standard no-tests message reports `NOT JUDGED`. It leaves the result out of the pass cache. In the full checker, an empty related search is skipped. A whole suite or retry reporting zero tests fails. See [No selected tests ran](where-the-checks-run.md#no-selected-tests-ran) for how to verify separately configured suites.
+A local check that selects direct Jest or Vitest files and receives a standard no-tests message reports `NOT JUDGED`. It leaves the result out of the pass cache and refuses the commit. In the full checker, an empty related search is skipped. A whole suite or retry reporting zero tests fails. See [No selected tests ran](where-the-checks-run.md#no-selected-tests-ran) for how to verify separately configured suites.
+
+A selected `swift test` or `xcodebuild test` run passes only when the run reports at least one test. The count comes from the `swift test` output, or from the `xcodebuild` result bundle read with `xcrun xcresulttool`. The hook prints `tests: <n> test(s) ran (<runner>)`.
+
+| The run exited 0 and | At a commit or the end of a turn | In a push or a full run |
+|---|---|---|
+| the selected tests ran nothing, or the count cannot be read | `NOT JUDGED`; the commit is refused | `FAIL tests: …`; refused |
+| the whole suite ran nothing | fails | fails |
+| the whole suite ran and the count cannot be read | passes, with `tests: NOT CONFIRMED` | passes, with `tests: NOT CONFIRMED` |
+
+### Xcode projects
+
+The build and the test selection are separate. The build is always the scheme's own build. The tests are selected from what the project declares (`xcode_graph.py`):
+
+- A file belongs to the targets whose build phases list it, or whose synchronized folders contain it.
+- A target depends on the targets in its target dependencies, the targets whose products it links, its host application, its UI-test target application, and the targets whose module its Swift files import.
+- The selection is the test targets among the changed files' targets and every target that depends on them, limited to the test targets the scheme's test action or default test plan runs.
+- When every changed file is a test file that declares its own `XCTestCase` classes, the selection is those classes (`-only-testing:<Target>/<Class>`). Otherwise it is whole test targets (`-only-testing:<Target>`).
+
+A file's name selects nothing. `WidgetTests.swift` runs for a change to `Widget.swift` only when its test target depends on the target that owns `Widget.swift`.
+
+The hook prints the selection and its reason on a `gate: tests —` line at a commit, in a push and in a full run. The whole scheme runs, with the reason, when:
+
+| The change or the project | Printed reason starts |
+|---|---|
+| A changed file that no target lists | `<path> is listed in no target of the project` |
+| A file inside a local Swift package | `<path> is inside the local Swift package <folder>` |
+| A project file, scheme, test plan, `.xcconfig`, `Info.plist`, entitlements file, `project.yml`, `Package.swift` or a dependency lockfile | `<path> is project configuration that any target can depend on` |
+| No `.xcodeproj` in the checkout, or one that cannot be read | `no .xcodeproj with a project.pbxproj was found`, `<file> could not be read` |
+| The scheme has no file in the checkout, or its test plan cannot be read | `the scheme <name> has no .xcscheme file`, `the test plan <file> could not be read` |
+| Two projects that define the same target name | `two projects define a target named <name>` |
+| A change to the checks or the linter configuration | the scope's own reason |
+
+`gate: tests SKIPPED — no test target run by <scheme> depends on what changed` means the project proves that no test covers the change. A `gate: tests — note:` line names each test target that depends on the change and is missing from the scheme.
+
+Set up an existing Xcode app:
+
+1. Write the scheme name to `.coast-eng-standards/xcode-scheme`.
+2. Share that scheme: in Xcode, Product, Scheme, Manage Schemes, tick **Shared**, and commit it. The file is `<project>.xcodeproj/xcshareddata/xcschemes/<scheme>.xcscheme`. A generated project writes it from the scheme its definition declares.
+3. Add every test target to the scheme's Test action, or to its default test plan.
+4. Give each test target what it tests: a host application for unit tests, a target application for UI tests, or a target dependency on the framework.
+5. Read what the checks see. This changes no file:
+
+   ```sh
+   python3 .coast-eng-standards/checks/xcode_graph.py describe --scheme <scheme>
+   ```
+
+The output lists each target, its kind and its dependencies, the test targets the scheme runs, the test targets it leaves out, and the code targets no test target depends on.
+
+- A project that generates its `.xcodeproj` (XcodeGen, Tuist) is read from the generated project in the checkout, committed or not. Define the scheme and its test targets in the generator's own file, and generate the project before a commit. A change to `project.yml` runs the whole scheme. A checkout with no generated project has nothing to read, so the whole scheme is asked for.
+- A change inside a local Swift package runs the whole scheme. The project file does not record which targets a package's sources reach.
+
+### Choose the simulator
+
+An iOS project's tests run on one simulator. The hook prints it before every test run, at a commit, in a push and in a full run:
+
+```text
+tests: destination — iPhone 17 (iOS 26.0, id=<UDID>), chosen by the environment variable COAST_STANDARDS_XCODE_DESTINATION
+```
+
+With no choice, the hook takes the compatible iPhone simulator with the newest runtime, then the greatest name, then the greatest id. That is the same device on every run of one machine. An iPad-only app gets an iPad.
+
+To choose the simulator yourself, set one of these. The first one set wins.
+
+| Where | Lasts | Command |
+|---|---|---|
+| The environment variable `COAST_STANDARDS_XCODE_DESTINATION` | One command, or one shell | `COAST_STANDARDS_XCODE_DESTINATION='name=iPhone 17' git commit` |
+| The clone's own git setting `coast-eng-standards.xcode-destination` | Every commit, push and finish-time check in this clone | `git config --local coast-eng-standards.xcode-destination 'name=iPhone 17'` |
+
+The git setting lives in `.git/config`, which is never committed. A simulator's id belongs to one machine, so `config.json` has no key for it. The variable's prefix and the setting's section follow the layout keys `env_prefix` and `temp_prefix`.
+
+The value names one simulator:
+
+| Value | Means |
+|---|---|
+| `id=<UDID>`, or the UDID alone | That simulator |
+| `name=iPhone 17`, or the name alone | The available simulator with exactly that name |
+| `name=iPhone 16,OS=18.2` | The one with that name on that runtime, when the name exists on several |
+| `platform=iOS Simulator,name=iPhone 16,OS=18.2` | The same; `xcodebuild`'s own form is accepted |
+
+List what can be chosen. This changes nothing:
+
+```sh
+python3 .coast-eng-standards/checks/xcode_destination.py list --scheme <scheme>
+```
+
+A choice is refused, with the simulators that would work, when:
+
+- no available simulator has that id or name;
+- the name fits more than one compatible simulator;
+- the simulator runs another system, is on a runtime older than the app's deployment target, or is a device family the app is not built for;
+- the simulator list cannot be read.
+
+A refused choice fails the tests with `FAIL tests xcode-destination:0:not-usable: …`. The tests do not run on another simulator or on the Mac.
+
+- **Deployment target and device family** are read from `IPHONEOS_DEPLOYMENT_TARGET` and `TARGETED_DEVICE_FAMILY` when the project file writes them as plain values. When a build setting file sets them, the printed line says the deployment target was not read, and `xcodebuild` judges the runtime.
+- **No compatible simulator, and no choice:** the tests run on the Mac (Designed for iPad), and the line says so.
+- **A macOS project** always tests on the Mac. A set choice is reported as not used.
+- **One test run per simulator at a time.** A test run holds a lock named after the simulator's id in the system temp folder. A second project that chose the same simulator waits and prints `tests: waiting for the simulator …`. Different simulators run together. A lock left by a run that died is broken.
+- The hook reads the simulator list. It never boots, shuts down, erases or deletes a simulator. `xcodebuild` boots the chosen simulator when it is not running.
+- The lock covers test runs these hooks start. It does not see a simulator another session is using by hand. When the automatic choice is already booted, the printed line says so. Give each session its own simulator with the variable.
 
 ## Project formatting
 
@@ -410,10 +523,18 @@ The following options can run the configured checks after a merge. Choosing `aft
 | Platform | Where | Cost |
 |---|---|---|
 | Web, React Native, Python, Android | A GitHub Actions self-hosted runner on a machine the builder owns, from `enforcement/ci/main-check.yml` | Free. GitHub does not bill self-hosted runner minutes. |
-| Any supported platform | A clean local checkout running `nightly.py check --runner local` | Uses your machine. No hosted minutes. |
+| Any supported platform | A clean local checkout running `nightly.py verify` by hand before a deploy, or `nightly.py check --runner local` from a schedule you install | Uses your machine. No hosted minutes. |
 | iOS, macOS | Xcode Cloud, with `enforcement/ci/ci_post_clone.sh` as `ci_scripts/ci_post_clone.sh` | 25 compute hours a month come with Apple Developer Program membership. 100 hours a month cost US$49.99. Hours used are in App Store Connect, Users and Access, Xcode Cloud. |
 
 Xcode Cloud runs custom scripts and installs tools with Homebrew, and a script that exits with a nonzero code fails the build. `ci_post_clone.sh` runs the formatter, the linter, the rules scanner and the duplicate-code check there. The build and the tests are the Xcode Cloud workflow's own Build and Test actions.
+
+With none of these set up, nothing checks a merged commit. The push says so in its `gate: PENDING` lines, and a session start shows `Full checks are PENDING on the default branch` until a passing run is on record for that exact commit. `nightly.py verify` is the command for that case: [What actually reaches deployment](where-the-checks-run.md#what-actually-reaches-deployment).
+
+| Command | What it does |
+|---|---|
+| `nightly.py verify [--runner TEXT]` | Verifies the clean checkout of the remote default branch's exact commit and prints `VERIFIED <commit>`. Never pulls, never deploys. Exit 0 verified, 1 a check failed, 2 nothing could be judged. |
+| `nightly.py pending` | One line when `full_checks.where` is `after-merge` and the default branch's commit has no passing full run on record. Nothing otherwise. |
+| `nightly.py red [--pending]` | One line when the default branch is red on record. With `--pending`, the pending line too. The session start uses this. |
 
 Prices from GitHub's [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and [runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing) pages and Apple's [Xcode Cloud](https://developer.apple.com/xcode-cloud/) page.
 
@@ -436,7 +557,7 @@ Prices from GitHub's [Actions billing](https://docs.github.com/en/billing/concep
 
 ## The nightly deploy
 
-`nightly.py deploy` runs once a night at `deploy.time` on the machine that holds the project:
+`nightly.py deploy` is the nightly run. Nothing starts it until you install a schedule for it on a machine that holds the project; `deploy.time` is the time that schedule uses. Each run does this:
 
 1. Use a clean checkout of the default branch. Pull it and confirm the local commit matches the fetched revision. A local commit ahead of the remote stops the run.
 2. Verify the commit. Changes to tracked files, new non-ignored files or a change of commit during the checks invalidate the run.

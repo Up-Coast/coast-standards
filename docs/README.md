@@ -1,12 +1,13 @@
 # Coast Engineering Standards documentation
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-23*
 
 Coast Engineering Standards is a set of engineering rules, and a tool that installs checks for them into your project. The checks run on every commit and push, and stop changes that break a rule. Each refusal says what was wrong and where.
 
 ## Pages
 
-- [Quickstart](quickstart.md): install it into your project in about ten minutes.
+- [Quickstart](quickstart.md): install the checks into your project. About ten minutes, plus one build.
+- [Adopt in an existing project](existing-projects.md): measure existing code, then bring it into compliance. Separate work from the install.
 - [How it works](how-it-works.md): what runs, and when.
 - [Where the checks run](where-the-checks-run.md): which machine runs each check, what it costs, and the nightly deploy.
 - [What gets checked](what-gets-checked.md): the mistakes it catches.
