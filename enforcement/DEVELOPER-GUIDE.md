@@ -383,7 +383,7 @@ A project overrides classes in `.coast-eng-standards/paths.json`. A named class 
 }
 ```
 
-The installer writes it first when it finds a theme file outside the default path. After that it is governing.
+The installer writes it first when it finds a theme file outside the default path. After that it is governing. A later run changes it only when the theme file it names no longer exists: it then records the theme's new location in `theme`, and in `ui_lib` if that still holds the folder the installer wrote, and keeps every other entry.
 
 ### 5.7 Exceptions
 
@@ -733,7 +733,7 @@ Without `--platform`, the installer reads `.coast-eng-standards/platform`, or el
 | `.claude/settings.json` | governing keys only | `hooks` and `disableAllHooks` are replaced; `permissions.deny` is merged; other keys are kept. |
 | `.coast-eng-standards/platform`, `.coast-eng-standards/standards-version` | governing | The platform, and the adopted release. |
 | `.coast-eng-standards/seeds.json`, `.coast-eng-standards/installed.json` | governing | Seed hashes, and the files the last run installed (so later runs remove stale ones). |
-| `.coast-eng-standards/paths.json` | governing; written once | Path-class overrides. |
+| `.coast-eng-standards/paths.json` | governing; written once, then only to follow a moved theme file | Path-class overrides. |
 | `.coast-eng-standards/ratchet-baseline.json` | governing | Baselines. |
 | `.coast-eng-standards/previous-hooks-path` | governing | The previous hooks path. |
 | `.coast-eng-standards/rules-exceptions.json`, `.coast-eng-standards/module-kinds.json` | governing; written by a person | Exceptions, and module kinds. |

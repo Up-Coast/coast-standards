@@ -541,10 +541,32 @@ class AdoptTests(unittest.TestCase):
         self.assertEqual(bindings["platforms"]["ios"]["classes"]["ui_lib"], ["Sources/App/DesignSystem/**"])
         code, out = self.project.hook("pre-push", "--seat", "rules-scan")
         self.assertNotIn("second-theme-file", out)
-        # bound once: a re-adopt leaves the builder's file alone
+        # a re-adopt leaves the builder's file alone while the theme file it names exists
+        self.project.write("Elsewhere.swift", "import SwiftUI\n")
         self.project.write(".coast-eng-standards/paths.json", json.dumps({"platforms": {"ios": {"classes": {"theme": ["Elsewhere.swift"]}}}}))
         self.project.adopt()
         self.assertIn("Elsewhere.swift", self.project.read(".coast-eng-standards/paths.json"))
+
+    def test_a_re_adopt_binds_a_theme_file_that_moved_and_keeps_the_builders_other_classes(self):
+        # criterion: when the bound theme file no longer exists, a re-adopt records where it is now
+        theme = "import SwiftUI\nenum Theme { static let accent = Color.accentColor }\n"
+        self.project.write("Sources/App/DesignSystem/Theme.swift", theme)
+        self.project.commit("a theme")
+        self.project.adopt()
+        bindings = json.loads(self.project.read(".coast-eng-standards/paths.json"))
+        bindings["platforms"]["ios"]["classes"]["plans"] = ["plans/**"]
+        self.project.write(".coast-eng-standards/paths.json", json.dumps(bindings))
+        os.remove(os.path.join(self.project.path, "Sources/App/DesignSystem/Theme.swift"))
+        self.project.write("Modules/Sources/DesignSystem/Theme.swift", theme)
+        self.project.commit("the theme moves into a module")
+        code, out = self.project.adopt()
+        self.assertEqual(code, 0, out)
+        classes = json.loads(self.project.read(".coast-eng-standards/paths.json"))["platforms"]["ios"]["classes"]
+        self.assertEqual(classes["theme"], ["Modules/Sources/DesignSystem/Theme.swift"])
+        self.assertEqual(classes["ui_lib"], ["Modules/Sources/DesignSystem/**"])
+        self.assertEqual(classes["plans"], ["plans/**"])
+        code, out = self.project.hook("pre-push", "--seat", "rules-scan")
+        self.assertNotIn("second-theme-file", out)
 
     def _push_refs(self, base, tip):
         return f"refs/heads/main {tip} refs/heads/main {base}\n"

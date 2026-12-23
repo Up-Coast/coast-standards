@@ -4,6 +4,14 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.8.1 — 2026-12-22
+
+Keep a project's theme path current when its theme file moves.
+
+### Fixed
+
+- **The installer follows a theme file that moved.** A project that moved its theme file, for example into a module, kept the old location in `.coast-eng-standards/paths.json`, so every scan refused the file as a second theme until a person edited the path. Run the installer again and it records the new location. It changes nothing else in the file.
+
 ## 4.8.0 — 2026-12-22
 
 Make missing effects visible to callers and reviewers.

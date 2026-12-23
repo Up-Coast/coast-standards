@@ -254,7 +254,7 @@ Use it for a test fixture that looks like a secret, a scaffold file that looks l
 
 ## Paths file
 
-`.coast-eng-standards/paths.json` tells the scanner which of your files are which. The installer writes a first version when it finds your theme file. Edit it if your project is laid out differently from your platform's default.
+`.coast-eng-standards/paths.json` tells the scanner which of your files are which. The installer writes a first version when it finds your theme file. If you move that file, run the installer again: it records the new location and leaves the rest of the file as you wrote it. Edit it if your project is laid out differently from your platform's default.
 
 ```json
 {

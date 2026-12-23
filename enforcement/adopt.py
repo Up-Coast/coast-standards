@@ -804,8 +804,11 @@ class Adoption:
         path; unbound, it fails `second-theme-file` on every push. Bind the one it has (the
         first, sorted, when there are several — the others are then real second theme files)
         as the project's own `theme` class, and its folder as `ui_lib`, in .coast-eng-standards/paths.json.
-        Written once; a builder edits it from there (it is GOVERNING: agents never do)."""
-        if self.load_json(self.state("paths.json")) is not None:
+        A builder edits it from there (it is GOVERNING: agents never do). A later run leaves it alone
+        unless the theme file it names has moved: then only `theme`, and the `ui_lib` this wrote, change."""
+        bindings = self.load_json(self.state("paths.json"))
+        bound = self.bound_theme(bindings)
+        if bindings is not None and (not bound or any("*" in path or os.path.exists(self.path(path)) for path in bound)):
             return
         done = subprocess.run([sys.executable, os.path.join(CHECKS_DIR, "check_rules.py"), "--tree", "--platform", self.platform],
                               cwd=self.project, capture_output=True, text=True, env=clean_git_env())
@@ -824,9 +827,16 @@ class Adoption:
         classes = {"theme": siblings}
         if folder:
             classes["ui_lib"] = [folder + "/**"]
-        self.put_json(self.state("paths.json"), {
-            "_comment": "This project's own path-class bindings, merged over the platform's defaults (enforcement/README.md section 4.2). Written once by adopt.py from the theme file it found; a builder edits it from here.",
-            "platforms": {self.platform: {"classes": classes}}})
+        if bound:
+            mine = bindings["platforms"][self.platform]["classes"]
+            if mine.get("ui_lib") == [os.path.dirname(bound[0]) + "/**"]:
+                del mine["ui_lib"]
+            mine.update(classes)
+        else:
+            bindings = {
+                "_comment": "This project's own path-class bindings, merged over the platform's defaults (enforcement/README.md section 4.2). Written by adopt.py from the theme file it found; a builder edits it from here, and adopt.py binds the theme again only when that file has moved.",
+                "platforms": {self.platform: {"classes": classes}}}
+        self.put_json(self.state("paths.json"), bindings)
         self.say("note", self.state("paths.json"), "bound the theme " + ", ".join(siblings)
                  + (f" (the folder {folder}/ is the UI library)" if folder else ""))
         elsewhere = [f for f in found if f not in siblings]
@@ -865,6 +875,14 @@ class Adoption:
         held = {e.get("id") for e in existing.get("baselines", []) if isinstance(e, dict)}
         # a count of zero writes nothing (the seat stays strict) unless an entry exists to lower
         return {k: v for k, v in counts.items() if v > 0 or k in held}
+
+    def bound_theme(self, bindings):
+        """The theme files a project's paths.json names for this platform; empty when it names none."""
+        try:
+            theme = bindings["platforms"][self.platform]["classes"]["theme"]
+        except (KeyError, TypeError):
+            return []
+        return [path for path in theme if isinstance(path, str)] if isinstance(theme, list) else []
 
     @staticmethod
     def theme_rank(path):
