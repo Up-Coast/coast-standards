@@ -16,9 +16,11 @@ Run from the repo root:  python3 tools/run_tests.py test_adoption_review
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import unittest
 
+CHECKS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from test_hooks_and_adopt import PLANTED_VIEW, Project  # noqa: E402
@@ -91,10 +93,29 @@ class LegacySingleModuleTests(PreviewCase):
         self.assertIn("1 line(s) in", found["rules, existing code"])
         self.assertIn("ui-string-literal 1", found["rules, existing code"])
         self.assertIn("waits until its line is next edited", found["rules, existing code"])
+        self.assertNotIn("The exception is", found["rules, existing code"])
         self.assertIn("missing module overview", found["documentation"])
         self.assertIn("0 test file(s)", found["tests"])
         self.assertIn("nothing proves any behaviour yet", found["tests"])
         self.assertIn("no owners file", found["ownership"])
+
+    def test_a_rule_judged_on_the_whole_changed_file_is_not_said_to_wait_for_its_line(self):
+        """A screen that reads storage is refused at the next commit that changes its file at all,
+        whichever line the commit edits. The preview once said every existing line waits for its own edit."""
+        screen = "import SwiftUI\nimport SwiftData\n\nstruct ShelfView: View {\n    @Query var rows: [Row]\n    var body: some View { EmptyView() }\n}\n"
+        self.project.write("Sources/App/Views/ShelfView.swift", screen)
+        self.project.commit("a screen that reads storage")
+        block, found = rows(self.preview())
+        self.assertIn("layer-import 2", found["rules, whole tree"], block)
+        self.assertIn("The exception is layer-import: a commit that changes a file is refused on every such line in that file",
+                      found["rules, existing code"], block)
+        # The preview's claim, checked against the scanner: one added blank line, and the commit's scan refuses the file.
+        self.project.write("Sources/App/Views/ShelfView.swift", screen + "\n")
+        done = subprocess.run([sys.executable, os.path.join(CHECKS_DIR, "check_rules.py"), "--files",
+                               "Sources/App/Views/ShelfView.swift", "--platform", "ios"],
+                              cwd=self.project.path, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("ShelfView.swift:2:layer-import", done.stdout)
 
     def test_a_count_of_folders_is_never_a_count_of_modules(self):
         block, found = rows(self.preview())

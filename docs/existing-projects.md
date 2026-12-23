@@ -25,7 +25,7 @@ The measurement is the block that starts with `Where this project stands`:
 |---|---|---|
 | `installation` | The installed version and layout, if any. An installation in the older `.coast` folder is read where it is. | The state folder |
 | `rules, whole tree` | Refusals from the rules that read the whole tree, by rule, and the counts a baseline would hold. Once the checks are installed, these refusals block a push to the default branch. | `check_rules.py --tree` |
-| `rules, existing code` | Lines the rules would refuse if they were written today, by rule. | `check_rules.py --files` over every code file |
+| `rules, existing code` | Lines the rules would refuse if they were written today, by rule. A commit is judged on the lines it adds, so most of these wait until their line is next edited. The row names the exception: a rule that the whole-tree row also counts is judged on every line of a file a commit changes, so that file is refused at its next commit. | `check_rules.py --files` over every code file |
 | `modules` | The modules the module check recognises, with their kinds. | `import_matrix.py` |
 | `module rules` | Entry, layering and cycle failures between those modules. | `import_matrix.py` |
 | `documentation` | Modules with no overview and functions with no description. | `project_docs.py --check` |

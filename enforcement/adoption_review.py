@@ -122,7 +122,10 @@ def scan_rows(platform, code_files):
     if unread:
         words = (f"NOT MEASURED for {unread} of {-(-len(code_files) // FILES_PER_SCAN)} group(s) of files: the scanner did not finish. "
                  f"In the rest: {words}")
-    rows.append(row("rules, existing code", words + ". A commit is judged on the lines it adds, so each of these waits until its line is next edited"))
+    # A rule the whole-tree scan also reports is judged on every line of a changed file, not on the added lines alone.
+    whole_file = sorted(set(by_rule) & set(by_tree_rule))
+    rows.append(row("rules, existing code", words + ". A commit is judged on the lines it adds, so each of these waits until its line is next edited"
+                    + (f". The exception is {some(whole_file)}: a commit that changes a file is refused on every such line in that file" if whole_file else "")))
     return rows
 
 
