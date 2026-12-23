@@ -2,7 +2,7 @@
 """What a push changed, and what the battery therefore runs (enforcement task E8).
 
     scope.py [--platform <p>] [--files-to <listing>] [--measured-to <listing>] [--paths-from <listing>]
-             [--only-testing-to <listing>] <base>:<tip> …
+             [--code-to <listing>] <base>:<tip> …
 
 The pushed ranges' changed paths are classified with the scanner's own path classes
 (``paths.json``, the project's bindings merged in). The answer is printed as shell
@@ -28,8 +28,9 @@ assignments the pre-push hook ``eval``s:
                                 --tests-to writes, for a runner that takes test files
 
 ``--paths-from`` adds the paths a listing names to the ranges' (the hook's ``--own`` mode has
-no range: the listing is the files an agent changed). ``--only-testing-to`` writes the
-``-only-testing:<Target>/<Class>`` arguments an Xcode project's tests take for those files.
+no range: the listing is the files an agent changed). ``--code-to`` writes every changed code
+path, deleted ones included, whatever its extension: what ``xcode_graph.py select`` asks an
+Xcode project about.
 
 A path in one of ``not_code_classes`` (docs, plans, the design bundle, generated files)
 or with one of ``prose_extensions`` is not code. A path in one of ``full_run_classes``
@@ -49,8 +50,9 @@ or with one of ``prose_extensions`` is not code. A path in one of ``full_run_cla
                     files in the tree, the src layout included) are the edges — the test
                     files the change reaches are the ones to run
 
-An Xcode project has none the hook reads, so its build and tests run whole when code
-changed while its lint and format seats still take the file list. ``<prefix>SCOPE=all``
+An Xcode project's graph is not read here: its build runs whole when code changed, its lint and
+format seats take the file list, and the hook asks ``xcode_graph.py`` which test targets the
+change reaches once it knows the scheme. ``<prefix>SCOPE=all``
 in the environment (the layout's prefix, ``COAST_STANDARDS_`` by default) forces everything —
 CI's word, or a person's. GOVERNING: agents never edit the files that define their own checks.
 """
@@ -288,10 +290,10 @@ def test_filter(test_targets):
 
 
 class Scope:
-    def __init__(self, kind, reason, modules=False, targets=(), test_targets=(), files=(), measured=(), tests=()):
+    def __init__(self, kind, reason, modules=False, targets=(), test_targets=(), files=(), measured=(), tests=(), code=()):
         self.kind, self.reason, self.modules = kind, reason, modules
         self.targets, self.test_targets = list(targets), list(test_targets)
-        self.files, self.measured, self.tests = list(files), list(measured), list(tests)
+        self.files, self.measured, self.tests, self.code = list(files), list(measured), list(tests), list(code)
 
     def to_sh(self):
         lines = [f"scope_kind={self.kind}", f"scope_reason={shlex.quote(self.reason)}",
@@ -323,7 +325,7 @@ def decide(paths, paths_table, extensions, graph, forced=False, lists=None, flav
         graph = graph()   # read only now: a push of documents alone never asks the package
     if graph is None:
         return Scope("files", f"{len(code)} code file(s) changed; no module graph, so the build and the tests run whole",
-                     modules=False, files=files)
+                     modules=False, files=files, code=code)
     changed_targets = set()
     for path in code:
         target = owner(graph, path)
@@ -336,39 +338,17 @@ def decide(paths, paths_table, extensions, graph, forced=False, lists=None, flav
     built = [n for n in names if by_name[n]["type"] != "test"]
     if flavour == "files":
         reason = f"{len(code)} code file(s); {len(names)} file(s) import them, {len(tests)} of them test files"
-        return Scope("files", reason, modules=True, targets=[], test_targets=[], files=files, tests=tests)
+        return Scope("files", reason, modules=True, targets=[], test_targets=[], files=files, tests=tests, code=code)
     if flavour == "gradle":
         reason = f"{len(code)} code file(s) in {', '.join(sorted(changed_targets))}; affected modules: {', '.join(names)}"
-        return Scope("files", reason, modules=True, targets=names, test_targets=names, files=files)
+        return Scope("files", reason, modules=True, targets=names, test_targets=names, files=files, code=code)
     measured = []
     for name in built:
         target = by_name[name]
         measured.extend(f"{target['path']}/{source}" if target["path"] else source for source in target["sources"])
     reason = f"{len(code)} code file(s) in {', '.join(sorted(changed_targets))}; affected: {', '.join(names)}"
-    return Scope("files", reason, modules=True, targets=built, test_targets=tests, files=files, measured=sorted(set(measured)))
-
-
-def xcode_test_ids(paths, tracked):
-    """``-only-testing:<Target>/<Class>`` for each changed Swift file that is a test file
-    (``…Tests.swift``) and for each ``<Name>Tests.swift`` the tree holds for a changed
-    ``<Name>.swift``. The target is the nearest folder named ``…Tests`` (or the file's top
-    folder); the class is the file's name. An Xcode project has no graph the hook reads, so
-    the file names are the link between a source and its tests."""
-    by_name = {}
-    for path in tracked:
-        by_name.setdefault(os.path.basename(path), []).append(path)
-    found = []
-    for path in paths:
-        name = os.path.basename(path)
-        if not name.endswith(".swift"):
-            continue
-        tests = [path] if name.endswith("Tests.swift") else by_name.get(name[:-len(".swift")] + "Tests.swift", [])
-        for test in tests:
-            folders = test.split("/")[:-1]
-            target = next((part for part in reversed(folders) if part.endswith("Tests")), folders[0] if folders else "")
-            if target:
-                found.append(f"-only-testing:{target}/{os.path.basename(test)[:-len('.swift')]}")
-    return sorted(set(found))
+    return Scope("files", reason, modules=True, targets=built, test_targets=tests, files=files,
+                 measured=sorted(set(measured)), code=code)
 
 
 JS_TEST = re.compile(r"\.(test|spec)\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$")
@@ -422,8 +402,8 @@ def main(argv=None):
     parser.add_argument("--paths-from", metavar="LISTING",
                         help="paths that count as changed besides the ranges', one per line (the hook's --own mode, "
                              "and the failed tests a --full retry runs again)")
-    parser.add_argument("--only-testing-to", metavar="LISTING",
-                        help="write the xcodebuild -only-testing arguments for the changed Swift files here, one per line")
+    parser.add_argument("--code-to", metavar="LISTING",
+                        help="write every changed code path here, deleted ones included, one per line")
     parser.add_argument("--direct-tests-to", metavar="LISTING",
                         help="write the changed JS/TS test files and the test files named after the changed files here")
     args = parser.parse_args(argv)
@@ -433,9 +413,6 @@ def main(argv=None):
     if args.direct_tests_to:
         with open(args.direct_tests_to, "w", encoding="utf-8") as handle:
             handle.write("".join(line + "\n" for line in js_direct_tests(paths, check_rules.tree_files(False))))
-    if args.only_testing_to:
-        with open(args.only_testing_to, "w", encoding="utf-8") as handle:
-            handle.write("".join(line + "\n" for line in xcode_test_ids(paths, check_rules.tree_files(False))))
     graph, flavour = None, "swiftpm"
     if args.platform in ("ios", "macos"):
         graph = swiftpm_graph
@@ -446,7 +423,8 @@ def main(argv=None):
     elif args.platform == "python":
         graph, flavour = (lambda: python_graph(lambda p: paths_table.classify(p) == "tests")), "files"
     scope = decide(paths, paths_table, paths_table.extensions, graph, forced=forced, flavour=flavour)
-    for listing, lines in ((args.files_to, scope.files), (args.measured_to, scope.measured), (args.tests_to, scope.tests)):
+    for listing, lines in ((args.files_to, scope.files), (args.measured_to, scope.measured), (args.tests_to, scope.tests),
+                           (args.code_to, scope.code)):
         if listing:
             with open(listing, "w", encoding="utf-8") as handle:
                 handle.write("".join(line + "\n" for line in lines))

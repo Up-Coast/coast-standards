@@ -121,6 +121,21 @@ If the project had warnings at install, they are in the baseline. Only new ones 
 
 A lock left by a push that died is removed automatically once it is an hour old. The message names the lock folder if you want to remove it yourself.
 
+## "FAIL tests: the selected tests ran nothing"
+
+**Means:** a selected `swift test` or `xcodebuild test` run exited 0 and reported no test, or its count could not be read. A selection that ran nothing proves nothing, so the push or full run is refused. At a commit the same case is `NOT JUDGED`.
+
+1. Read the `gate: tests —` line above it. It names the selected test targets and why.
+2. For an Xcode project, run `python3 .coast-eng-standards/checks/xcode_graph.py describe --scheme <scheme>` and check that the scheme's Test action or test plan runs those targets.
+3. Check that the selected test classes still exist and are not all skipped or disabled.
+4. Run the selection by hand with the `-only-testing:` or `--filter` arguments the log shows.
+
+## "gate: tests — the whole scheme: …"
+
+**Means:** the Xcode project does not prove which tests the change reaches, so every test of the scheme runs. Nothing is refused. The words after the colon say what is missing.
+
+1. To narrow later runs, follow [Xcode projects](options.md#xcode-projects): share the scheme, add the file to a target, give the test target a dependency.
+
 ## "No iOS simulator matched"
 
 **Means:** Xcode has no iPhone simulator on the newest installed iOS. The tests run on the Mac instead.

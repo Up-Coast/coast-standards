@@ -656,7 +656,8 @@ Checks run only when code changes, and only on the changed code and what depends
 
 **How each step is scoped**
 
-- **Tests (SwiftPM):** `swift package describe` maps each changed file to its target. The affected set is those targets and every target that depends on them. The test step runs their test targets (`swift test --filter`) and says so when none depends on the change. An Xcode-project app has no readable graph, so its build and tests run whole when code changed.
+- **Tests (SwiftPM):** `swift package describe` maps each changed file to its target. The affected set is those targets and every target that depends on them. The test step runs their test targets (`swift test --filter`) and says so when none depends on the change.
+- **Tests (Xcode project):** `xcode_graph.py` reads the project file, the shared scheme and its test plan. The test step runs the test targets that depend on the changed targets (`xcodebuild test -only-testing:`), and the whole scheme with a printed reason when the project does not prove the mapping. The build runs whole when code changed.
 - **Build:** rebuilds only the affected targets under the warnings ratchet. The baseline entry carries a per-file map, `files` (written by `adopt.py --measure-tools`), and the count over the rebuilt files may not rise against those files' baseline. `lint-findings` and `format-findings` are judged the same way. An entry without the map runs the step whole and prints the re-measure command that enables scoping.
 - **Lint and format:** run on the changed files (`swiftlint --force-exclude` keeps the config's excludes). Xcode projects are file-scoped too.
 - **jscpd, the whole-tree scan and the doc-comment count:** run whenever code changed (a clone can pair a changed file with an unchanged one), and not otherwise.

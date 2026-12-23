@@ -389,13 +389,13 @@ A check that reaches no verdict is `NOT JUDGED`. It is never a pass and is never
 
 The causes are a time limit, a busy machine lock, an interrupted run, a missing hook, selected tests that ran nothing, a piece that could not run what it selected, and a run that ended before every piece reported. [The commit was refused: NOT JUDGED](where-the-checks-run.md#the-commit-was-refused-not-judged) lists the fix for each. `own_checks.py --status` prints the last result and, for a result that was not judged, the reason and the command.
 
-When the checks cannot tell which tests a change reaches, the tests piece runs the whole suite and prints the reason: a Swift package or Gradle project whose module graph gave no selection, a web project whose test script is not Jest or Vitest, a Python change the import graph does not cover.
+When the checks cannot tell which tests a change reaches, the tests piece runs the whole suite and prints the reason: a Swift package or Gradle project whose module graph gave no selection, an Xcode project whose project file or scheme does not prove the mapping, a web project whose test script is not Jest or Vitest, a Python change the import graph does not cover.
 
 | Platform | Format | Lint | Types | Tests |
 |---|---|---|---|---|
 | Web, React Native | `prettier --check` on the files | `eslint --max-warnings 0` on the files | `tsc --noEmit --incremental` on the project, with its own build-info file | the test files the agent changed, and the test file named after each changed file |
 | Swift package | `swift-format lint` on the files | `swiftlint` on the files | `swift build` (incremental) | `swift test --filter` for the test targets that depend on the changed targets |
-| Xcode project | `swift-format lint` on the files | `swiftlint` on the files | `xcodebuild build` (incremental) | `xcodebuild test -only-testing:` for the changed test files and the test file named after each changed file |
+| Xcode project | `swift-format lint` on the files | `swiftlint` on the files | `xcodebuild build` (incremental) | `xcodebuild test -only-testing:` for the test targets that depend on the changed targets ([Xcode projects](#xcode-projects)) |
 | Android | `ktlint` on the files | not run | not run (the test task compiles) | `gradlew :<module>:test` for the affected modules |
 | Python | `ruff format --check` on the files | `ruff check` on the files | `mypy` on the files | the test files whose imports reach the changed files |
 
@@ -409,6 +409,56 @@ What it costs on an 8-core laptop with 24 GB, measured on a Next.js project of 5
 ## Test selection
 
 A local check that selects direct Jest or Vitest files and receives a standard no-tests message reports `NOT JUDGED`. It leaves the result out of the pass cache and refuses the commit. In the full checker, an empty related search is skipped. A whole suite or retry reporting zero tests fails. See [No selected tests ran](where-the-checks-run.md#no-selected-tests-ran) for how to verify separately configured suites.
+
+A selected `swift test` or `xcodebuild test` run passes only when the run reports at least one test. The count comes from the `swift test` output, or from the `xcodebuild` result bundle read with `xcrun xcresulttool`. The hook prints `tests: <n> test(s) ran (<runner>)`.
+
+| The run exited 0 and | At a commit or the end of a turn | In a push or a full run |
+|---|---|---|
+| the selected tests ran nothing, or the count cannot be read | `NOT JUDGED`; the commit is refused | `FAIL tests: …`; refused |
+| the whole suite ran nothing | fails | fails |
+| the whole suite ran and the count cannot be read | passes, with `tests: NOT CONFIRMED` | passes, with `tests: NOT CONFIRMED` |
+
+### Xcode projects
+
+The build and the test selection are separate. The build is always the scheme's own build. The tests are selected from what the project declares (`xcode_graph.py`):
+
+- A file belongs to the targets whose build phases list it, or whose synchronized folders contain it.
+- A target depends on the targets in its target dependencies, the targets whose products it links, its host application, its UI-test target application, and the targets whose module its Swift files import.
+- The selection is the test targets among the changed files' targets and every target that depends on them, limited to the test targets the scheme's test action or default test plan runs.
+- When every changed file is a test file that declares its own `XCTestCase` classes, the selection is those classes (`-only-testing:<Target>/<Class>`). Otherwise it is whole test targets (`-only-testing:<Target>`).
+
+A file's name selects nothing. `WidgetTests.swift` runs for a change to `Widget.swift` only when its test target depends on the target that owns `Widget.swift`.
+
+The hook prints the selection and its reason on a `gate: tests —` line at a commit, in a push and in a full run. The whole scheme runs, with the reason, when:
+
+| The change or the project | Printed reason starts |
+|---|---|
+| A changed file that no target lists | `<path> is listed in no target of the project` |
+| A file inside a local Swift package | `<path> is inside the local Swift package <folder>` |
+| A project file, scheme, test plan, `.xcconfig`, `Info.plist`, entitlements file, `project.yml`, `Package.swift` or a dependency lockfile | `<path> is project configuration that any target can depend on` |
+| No `.xcodeproj` in the checkout, or one that cannot be read | `no .xcodeproj with a project.pbxproj was found`, `<file> could not be read` |
+| The scheme has no file in the checkout, or its test plan cannot be read | `the scheme <name> has no .xcscheme file`, `the test plan <file> could not be read` |
+| Two projects that define the same target name | `two projects define a target named <name>` |
+| A change to the checks or the linter configuration | the scope's own reason |
+
+`gate: tests SKIPPED — no test target run by <scheme> depends on what changed` means the project proves that no test covers the change. A `gate: tests — note:` line names each test target that depends on the change and is missing from the scheme.
+
+Set up an existing Xcode app:
+
+1. Write the scheme name to `.coast-eng-standards/xcode-scheme`.
+2. Share that scheme and commit it: in Xcode, Product, Scheme, Manage Schemes, tick **Shared**. The file is `<project>.xcodeproj/xcshareddata/xcschemes/<scheme>.xcscheme`.
+3. Add every test target to the scheme's Test action, or to its default test plan.
+4. Give each test target what it tests: a host application for unit tests, a target application for UI tests, or a target dependency on the framework.
+5. Read what the checks see. This changes no file:
+
+   ```sh
+   python3 .coast-eng-standards/checks/xcode_graph.py describe --scheme <scheme>
+   ```
+
+The output lists each target, its kind and its dependencies, the test targets the scheme runs, the test targets it leaves out, and the code targets no test target depends on.
+
+- A project that generates its `.xcodeproj` (XcodeGen, Tuist) and does not commit it has no project file to read at a commit, so every test run takes the whole scheme. Commit the generated project, or accept the whole scheme.
+- A change inside a local Swift package runs the whole scheme. The project file does not record which targets a package's sources reach.
 
 ## Project formatting
 

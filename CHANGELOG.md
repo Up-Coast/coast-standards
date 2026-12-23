@@ -8,15 +8,21 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 - **`nightly.py verify` checks a commit before a deploy, by hand.** It needs no scheduler and no hosted runner. It refuses a work branch, uncommitted or untracked files, and a checkout that is not the remote default branch's exact commit. It reuses a passing record for the same commit, confirms the commit did not move during the checks, and prints `VERIFIED <commit>`. It never pulls and never deploys.
 - **Pending full checks are shown with their command.** Under `full_checks.where: after-merge`, the push ends with `gate: PENDING` lines, and a session start shows one line while the default branch's commit has no passing full run on record. `nightly.py pending` prints that line.
+- **`xcode_graph.py describe [--scheme <name>]` prints what an Xcode project proves about its tests:** each target, its dependencies, the test targets the scheme runs and the ones it leaves out. It changes no file.
+- The hook prints how many tests a `swift test` or `xcodebuild test` run executed.
 
 ### Changed
 
+- **Xcode test selection reads the project, not file names.** The tests of an Xcode project are the test targets that depend on the changed targets, taken from the project file, the shared scheme and its test plan. A commit, a push and a full run select the same way and print the reason. Before, the finish-time check matched `<Name>Tests.swift` by name, and a push ran every test. The set-up steps are in `docs/options.md`, "Xcode projects".
+- An Xcode project whose files do not prove which tests a change reaches runs the whole scheme and prints why.
+- A selected `swift test` or `xcodebuild test` run that reports no test is not a pass: not judged at a commit, refused in a push or a full run. A whole run that reports no test fails.
 - **A commit is refused when its finish-time check was not judged.** `own_checks.py --staged` and `--range` now exit 2 with `FAIL … own-checks:0:not-judged: <reason>` and the command that judges the files. Before, the commit went through. The causes: a time limit, a busy machine lock, an interrupted run, a missing hook, selected tests that ran nothing, and a run that ended before every piece reported.
 - **A push under `after-merge` no longer says the build and tests run after the merge.** It says they did not run and are pending. The checks cannot know whether a runner exists.
 - **The finish-time tests run the whole suite when no test selection is proven.** This covers a Swift package or Gradle project whose module graph gave no selection, a web test script that is not Jest or Vitest, and a Python change the import graph does not cover. Before, the tests were skipped and the check passed.
 
 ### Fixed
 
+- The finish-time check on an Xcode project skipped the tests, as a pass, when no test file was named after a changed file.
 - A finish-time run that exits 0 without a result for format, lint, types and tests is not judged. Before, it passed.
 - An interrupted finish-time check stops its test processes, releases the machine lock and records the result as not judged.
 - A web project with test files for a change and no test script reports the tests as not judged. Before, they were skipped.

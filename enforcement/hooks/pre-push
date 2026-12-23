@@ -511,6 +511,7 @@ scope_files_listing="$gate_scratch/files"
 scope_measured_listing="$gate_scratch/measured"
 scope_tests_listing="$gate_scratch/tests"
 scope_only_testing_listing="$gate_scratch/only-testing"
+scope_code_listing="$gate_scratch/code"
 scope_direct_tests_listing="$gate_scratch/direct-tests"
 own_files_listing=""; scope_paths_from=""
 if [ "$measure" = 1 ]; then
@@ -535,12 +536,13 @@ else
 fi
 # shellcheck disable=SC2086
 scope_started=$(date +%s)
-scope=$(python3 "$checks/scope.py" --platform "$platform" --files-to "$scope_files_listing" --measured-to "$scope_measured_listing" --tests-to "$scope_tests_listing" --only-testing-to "$scope_only_testing_listing" --direct-tests-to "$scope_direct_tests_listing" ${scope_paths_from:+--paths-from "$scope_paths_from"} $scope_args) \
+scope=$(python3 "$checks/scope.py" --platform "$platform" --files-to "$scope_files_listing" --measured-to "$scope_measured_listing" --tests-to "$scope_tests_listing" --code-to "$scope_code_listing" --direct-tests-to "$scope_direct_tests_listing" ${scope_paths_from:+--paths-from "$scope_paths_from"} $scope_args) \
   || { echo "FAIL pre-push $checks/scope.py:0:scope: what this push changed could not be read — see the lines above" >&2; exit 1; }
 if [ "$mode" = push ] || [ "$mode" = seat ]; then
   printf 'push-time scope %s ok\n' "$(( $(date +%s) - scope_started ))"
 fi
 eval "$scope"
+scope_kind_decided=$scope_kind   # what scope.py said, before the finish-time check narrows the lint and format seats
 if [ "$mode" = own ]; then
   # Every changed file is read by the linter and the formatter, whatever the scope says of the build.
   cp "$own_files_listing" "$scope_files_listing"
@@ -853,19 +855,92 @@ sys.exit(0 if any(n.endswith(("Tests", "UITests")) for n in names) else 1)' && e
 # no simulator at all (one adopting app on a developer's Mac: only "Any iOS Simulator Device" and
 # "My Mac, Designed for iPad" were listed, every real device unmatched), the same tests
 # run on the Mac's Designed-for-iPad destination, which needs no simulator to boot.
-xcode_tests() {  # <scheme> [<xcodebuild argument>…] (the finish-time check passes -only-testing:…)
+# A run that exits 0 proves something only when tests ran. <count, or nothing when it could not
+# be read> <how many selection arguments the run had> <runner>. A whole run that ran nothing fails.
+# A selected run that ran nothing, or whose count cannot be read, is not judged at finish time
+# (own_checks.py refuses the commit) and fails in a push or a full run.
+confirm_tests_ran() {
+  if [ -n "$1" ] && [ "$1" -gt 0 ] 2>/dev/null; then
+    printf 'tests: %s test(s) ran (%s)\n' "$1" "$3"
+    return 0
+  fi
+  if [ "$2" = 0 ]; then
+    if [ -z "$1" ]; then
+      printf 'tests: NOT CONFIRMED — %s passed, and how many tests ran could not be read\n' "$3"
+      return 0
+    fi
+    printf 'FAIL tests: no tests ran in the whole suite (%s)\n' "$3" >&2
+    return 1
+  fi
+  if [ -n "$1" ]; then ran_why="the selected tests ran nothing"; else ran_why="how many of the selected tests ran could not be read"; fi
+  if [ "$mode" = own ]; then
+    printf 'gate-no-tests %s: %s. Check that the selection names tests the runner can find.\n' "$3" "$ran_why"
+    : > "$marker.empty"
+    return 0
+  fi
+  printf 'FAIL tests: %s (%s). Check that the selection names tests the runner can find.\n' "$ran_why" "$3" >&2
+  return 1
+}
+xcode_tests() {  # <scheme> [-only-testing:<Target>[/<Class>]…]
   scheme=$1; shift
   log=$(mktemp "$gate_scratch/tests.XXXXXX") || return 1
-  xcodebuild test -quiet -scheme "$scheme" -destination "$(xcode_test_destination)" CODE_SIGNING_ALLOWED=NO "$@" > "$log" 2>&1
+  bundle="$log.xcresult"
+  xcodebuild test -quiet -scheme "$scheme" -destination "$(xcode_test_destination)" -resultBundlePath "$bundle" CODE_SIGNING_ALLOWED=NO "$@" > "$log" 2>&1
   status=$?
   if [ $status -ne 0 ] && [ "$platform" = ios ] && grep -q 'Unable to find a device matching the provided destination' "$log"; then
     printf 'tests: no iOS simulator matched, so the tests run on the Mac (Designed for iPad)\n'
-    xcodebuild test -quiet -scheme "$scheme" -destination 'platform=macOS,variant=Designed for [iPad,iPhone]' CODE_SIGNING_ALLOWED=NO "$@" > "$log" 2>&1
+    rm -rf "$bundle"
+    xcodebuild test -quiet -scheme "$scheme" -destination 'platform=macOS,variant=Designed for [iPad,iPhone]' -resultBundlePath "$bundle" CODE_SIGNING_ALLOWED=NO "$@" > "$log" 2>&1
     status=$?
   fi
   cat "$log"
   rm -f "$log"
+  if [ $status -eq 0 ]; then
+    confirm_tests_ran "$(python3 "$checks/xcode_graph.py" ran --bundle "$bundle" 2>/dev/null)" "$#" "xcodebuild test" || status=1
+  fi
+  rm -rf "$bundle"
   return $status
+}
+swift_tests() {  # [<swift test argument>…]: swift test, then the count its output carries
+  log=$(mktemp "$gate_scratch/tests.XXXXXX") || return 1
+  swift test "$@" > "$log" 2>&1
+  status=$?
+  cat "$log"
+  if [ $status -eq 0 ]; then
+    confirm_tests_ran "$(python3 "$checks/xcode_graph.py" counted < "$log" 2>/dev/null)" "$#" "swift test" || status=1
+  fi
+  rm -f "$log"
+  return $status
+}
+# <scheme>: which tests an Xcode project's change needs, from what the project file and the
+# scheme prove (xcode_graph.py select). Sets xcode_select to selected (the -only-testing
+# arguments are in the listing), none (proven: no test target of the scheme depends on the
+# change) or whole (the conservative answer), and always prints the reason. The build is not
+# part of this: it is the scheme's own build, whole.
+xcode_select_tests() {
+  xcode_select=whole; xcode_select_targets=""; xcode_select_notes=""
+  : > "$scope_only_testing_listing"
+  if [ "$scope_kind_decided" = all ] || [ "$scope_kind" != files ]; then
+    xcode_select_reason="the whole scheme: $scope_reason"
+  elif [ ! -f "$checks/xcode_graph.py" ]; then
+    xcode_select_reason="the whole scheme: xcode_graph.py is not installed beside the checks"
+  elif chosen=$(python3 "$checks/xcode_graph.py" select --scheme "$1" --paths-from "$scope_code_listing" --to "$scope_only_testing_listing" 2>&1); then
+    eval "$chosen"
+  else
+    xcode_select=whole
+    xcode_select_reason="the whole scheme: the project could not be read for a selection ($(printf '%s' "$chosen" | tail -1))"
+    : > "$scope_only_testing_listing"
+  fi
+  printf 'gate: tests — %s\n' "$xcode_select_reason"
+  [ -z "$xcode_select_notes" ] || printf 'gate: tests — note: %s\n' "$xcode_select_notes"
+}
+xcode_tests_selected() {  # <scheme>: the tests seat of an Xcode project, by the selection above
+  xcode_select_tests "$1"
+  case "$xcode_select" in
+    none) printf 'gate: tests SKIPPED — %s\n' "$xcode_select_reason" ;;
+    selected) run "tests ($xcode_select_targets)" tests_seat xcode_tests_listed "$1" "$scope_only_testing_listing" ;;
+    *) run "tests (the whole scheme)" tests_seat xcode_tests "$1" ;;
+  esac
 }
 # A RETRY RUNS ONLY WHAT FAILED (jest and vitest). A refused push records which test files
 # failed, at which commit, against which remote tip (<git dir>/coast-eng-standards-gate/failed-tests).
@@ -1109,11 +1184,11 @@ if [ "$mode" = own ]; then
           if [ "$scope_modules" != 1 ]; then
             # No proven link from the change to its tests: the whole suite is the only honest run.
             printf 'gate: tests — the whole suite: the package graph gave no test selection (%s)\n' "$scope_reason"
-            run "tests (the whole package)" tests_seat swift test
+            run "tests (the whole package)" tests_seat swift_tests
           elif [ -z "$scope_test_targets" ]; then
             own_skip tests "no test target depends on what changed ($scope_targets)"
           else
-            run "tests ($scope_test_targets)" tests_seat swift test --filter "$scope_test_filter"
+            run "tests ($scope_test_targets)" tests_seat swift_tests --filter "$scope_test_filter"
           fi
         fi
         piece_done tests
@@ -1126,11 +1201,8 @@ if [ "$mode" = own ]; then
         fi
         piece_done types
         if own_wants tests; then
-          if [ ! -s "$scope_only_testing_listing" ]; then
-            own_skip tests "no test file among the changed files, and no <Name>Tests.swift for them"
-          elif [ -n "$scheme" ] || need_xcode || refuse_seat; then
-            run "tests ($(count_lines "$scope_only_testing_listing") test class(es))" \
-              tests_seat xcode_tests_listed "$scheme" "$scope_only_testing_listing"
+          if [ -n "$scheme" ] || need_xcode || refuse_seat; then
+            xcode_tests_selected "$scheme"
           fi
         fi
         piece_done tests
@@ -1279,10 +1351,10 @@ case "$platform" in
           if [ -z "$scope_test_targets" ]; then
             printf 'gate: tests SKIPPED — no test target depends on what changed (%s)\n' "$scope_targets"
           else
-            run "tests ($scope_test_targets)" tests_seat swift test --filter "$scope_test_filter"
+            run "tests ($scope_test_targets)" tests_seat swift_tests --filter "$scope_test_filter"
           fi
         else
-          run "tests" tests_seat swift test
+          run "tests" tests_seat swift_tests
         fi
       fi
     else
@@ -1304,7 +1376,7 @@ case "$platform" in
               CODE_SIGNING_ALLOWED=NO
           fi
         fi
-        wants tests && scoped tests && run "tests" tests_seat xcode_tests "$scheme"
+        if wants tests && scoped tests; then xcode_tests_selected "$scheme"; fi
       fi
     fi
     # The linter and the formatter over the changed Swift files, or every tracked one (so an

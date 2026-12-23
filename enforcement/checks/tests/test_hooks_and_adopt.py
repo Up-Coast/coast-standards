@@ -968,6 +968,19 @@ class AdoptTests(unittest.TestCase):
         self.assertIn("swift build", calls, "incremental, errors only")
         self.assertIn("swift test --filter ^(AppTests)\\.", calls)
         self.assertFalse(any("-warnings-as-errors" in call for call in calls))
+        self.assertIn("tests: 3 test(s) ran (swift test)", out)
+
+    def test_own_mode_does_not_pass_a_swift_test_filter_that_ran_nothing(self):
+        # Criterion: verify the selected tests actually ran. A filter that matches no test exits 0.
+        overrides, _record = self._stub_tools()
+        self.project.adopt()
+        self.project.commit("adopt")
+        for ran, words in (("0", "the selected tests ran nothing"), ("", "how many of the selected tests ran could not be read")):
+            code, out = self.project.hook("pre-push", "--own", self._listing("Sources/App/One.swift"),
+                                          env=clean_env(STUB_RAN=ran, **overrides))
+            self.assertIn(f"gate-no-tests swift test: {words}", out)
+            self.assertNotRegex(out, r"(?m)^gate-time tests \d+ ok$")
+            self.assertNotIn("test(s) ran", out)
 
     def test_own_mode_runs_the_whole_package_when_no_target_owns_a_changed_file(self):
         # Criterion: an unknown mapping gets a wider run with a printed reason, never a skip that passes.
@@ -1173,6 +1186,8 @@ class AdoptTests(unittest.TestCase):
             with open(os.path.join(stub_dir, name), "w", encoding="utf-8") as handle:
                 handle.write("#!/bin/sh\necho \"" + name + " $@\" >> " + json.dumps(record) + "\n"
                              "if [ \"$1\" = package ]; then echo '" + json.dumps(STUB_GRAPH) + "'; exit 0; fi\n"
+                             # As the real `swift test` ends: the count of tests that ran (STUB_RAN, empty for no count line).
+                             "if [ \"$1\" = test ] && [ -n \"${STUB_RAN-3}\" ]; then echo \"Executed ${STUB_RAN-3} tests, with 0 failures\"; fi\n"
                              "i=0\nwhile [ $i -lt ${" + var + ":-0} ]; do\n"
                              "  echo \"Sources/App/One.swift:$((i+1)):5: " + kind + " $i\"\n  i=$((i+1))\ndone\nexit 0\n")
             os.chmod(os.path.join(stub_dir, name), 0o755)

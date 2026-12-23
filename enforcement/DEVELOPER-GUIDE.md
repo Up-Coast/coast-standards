@@ -45,6 +45,7 @@ Every rule in `rules/` names the check that enforces it. The enforcement layer r
 | Red main and the nightly deploy | `nightly.py` | Hands a red default branch to a fixer agent; checks and deploys each night (§8.8). |
 | Run records | `runs.py` | Keeps one line per whole run on a branch of its own, and prints the report (§8.8). |
 | Xcode Cloud hours | `xcode_cloud.py` | Reads the team's Xcode Cloud build time from the App Store Connect API (§8.8). |
+| Xcode test selection | `xcode_graph.py` | Reads `project.pbxproj`, the shared scheme and its test plan; names the test targets a change reaches and counts the tests a run executed (§8.3). |
 | CI templates | `ci/` | `main-check.yml`, `ci_post_clone.sh` and `nightly.launchd.plist.example` (§8.9). |
 
 It is Python 3 (standard library only) and POSIX `sh`. It also needs the platform's toolchain and `jscpd`. The checks use no network and no AI model, with these exceptions: `adopt.py --release` and the self-update download releases, `runs.py` pushes the run records branch, `xcode_cloud.py` calls the App Store Connect API, and `nightly.py fix` starts the agent in `fixer.command`.
@@ -490,6 +491,8 @@ Then the checks run in this order, and any failure stops the push:
 - **A retry runs only what failed** (jest and vitest). When the related-tests run fails, the hook writes the failing test files to `<git dir>/coast-eng-standards-gate/failed-tests` with the pushed commit and the remote tip. The next push to the same remote tip, from a descendant of that commit, runs those test files plus the tests that the files changed since then reach, and prints `gate: tests: a retry of <sha> …`. If the remote tip moved or history was rewritten, the full related set runs. A passing run deletes the record.
 - A missing tool is a refusal with its install command.
 - Xcode uses the scheme in `.coast-eng-standards/xcode-scheme`, or the first one listed. Builds run with `CODE_SIGNING_ALLOWED=NO`.
+- **Xcode test selection.** `scope.py --code-to` lists the changed code paths. `xcode_tests_selected` passes them to `xcode_graph.py select --scheme <scheme>`, which writes the `-only-testing:` arguments and prints `xcode_select` (`selected`, `none` or `whole`), the reason, the targets and the notes as shell assignments. The hook prints the reason on a `gate: tests —` line in `--own`, push and `--full` runs. `select` never reads a file name as a link: ownership comes from build phases and synchronized folders, dependencies from `PBXTargetDependency`, linked products, `TestTargetID`, `TEST_TARGET_NAME` and the `import` lines of each target's Swift files. `whole` is the answer for every case the project does not prove. `xcode_graph.py describe [--scheme <name>]` prints what was read.
+- **Did the tests run.** `xcode_tests` passes `-resultBundlePath` and reads the count with `xcode_graph.py ran --bundle`; `swift_tests` pipes the `swift test` output to `xcode_graph.py counted`. `confirm_tests_ran` judges the count: a selected run with no test, or no readable count, prints `gate-no-tests` in `--own` (not judged) and `FAIL tests:` in a push or full run; a whole run with no test fails; a whole run with no readable count passes with `tests: NOT CONFIRMED`.
 - **Under `full_checks.where: after-merge`** a push (and a `--seat` run) skips `build` and `tests`, printing `gate: <seat> — NOT RUN in this push (full_checks.where is after-merge); pending until a full run` and two closing `gate: PENDING` lines with the `nightly.py verify` command, and runs the `own-checks` seat last: `own_checks.py --range <base> <tip>` for each pushed range (§8.8).
 
 ### 8.4 Running seats by hand
@@ -979,6 +982,7 @@ Run from the standards repo root. The whole suite takes two to three minutes. `-
 | `test_nightly.py` | `check`, `fix`, `deploy`, `schedule`, `red`, and the CI templates. |
 | `test_runs.py` | The records branch, the reader and the report. |
 | `test_xcode_cloud.py` | The App Store Connect reading, the hours and the pace. |
+| `test_xcode_graph.py` | Xcode test selection on written project files, the test count readers, and the hook with a recording `xcodebuild`. |
 | `test_options_reference.py` | Every flag, setting, layout key and switchable name is in `docs/options.md`. |
 
 ---

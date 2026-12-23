@@ -35,7 +35,7 @@ How "affected modules" is worked out:
 | Android | Gradle modules | Each affected module's build and tests |
 | Web | npm workspaces | Affected workspaces; jest or vitest run only the tests that import the changed files |
 | Python | Imports | Test files whose imports reach the changed code |
-| Xcode project | None | Whole build and tests (linter and formatter still run per file) |
+| Xcode project | Project targets | The whole build. The test targets that depend on the changed targets, when the project file and a shared scheme prove them; otherwise the whole scheme, with the reason printed ([Xcode projects](options.md#xcode-projects)) |
 
 - A changed file that belongs to no module runs everything.
 - Type checkers (`tsc`, `mypy`) always check the whole program.
