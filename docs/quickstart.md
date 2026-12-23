@@ -2,7 +2,9 @@
 
 *Last updated: 2026-12-23*
 
-About ten minutes from an existing project to live checks. You need macOS or Linux, `git`, and Python 3.10 or newer.
+The install takes about ten minutes, plus one build of your project. You need macOS or Linux, `git`, and Python 3.10 or newer.
+
+The install puts the checks in place. It does not bring existing code into compliance. That is separate work, sized by what the preview in step 3 measures: see [Adopt in an existing project](existing-projects.md).
 
 **Already using version 2 or 3?** Read the [version 4 migration steps](options.md#upgrade-from-version-2-or-3) before installing. The project directory, environment prefix and scheduled commands change.
 
@@ -36,11 +38,13 @@ Stop if the download fails. If the directory already exists, inspect it. Reuse a
 
 Using Codex? Add `--codex` to both installer commands below. It installs project instructions alongside those for Claude Code. See [Codex setup](ai-agents.md#codex-setup).
 
-This lists every file the installer would add or replace. It writes nothing.
+This lists every file the installer would add or replace. It then measures the project as it is, under `Where this project stands`: what the rules refuse in the existing code, the modules the checks recognise, documentation gaps and test files. It writes nothing, installs nothing and starts no build.
 
 ```bash
 python3 ~/.cache/coast-standards/$v/enforcement/adopt.py /path/to/your/project --dry-run
 ```
+
+A row that says `NOT MEASURED` or `NOT JUDGED` is not a pass. The module count is what the checks recognise today, never a number to reach. [Adopt in an existing project](existing-projects.md) explains each row.
 
 If the installer cannot tell your platform, add `--platform` with `ios`, `macos`, `android`, `react-native`, `web` or `python`.
 
@@ -52,7 +56,7 @@ python3 ~/.cache/coast-standards/$v/enforcement/adopt.py /path/to/your/project
 
 1. Answer the on/off questions, or press Enter to keep everything on. They appear once, at a terminal. Add `--yes` to skip them.
 2. Wait a few minutes. A first install builds your project once to measure where it stands.
-3. Check the last line. It prints the version your project now carries.
+3. Check the closing lines. They print the version your project now carries, and say that installed checks are not compliance.
 
 The installer stops if it finds a secret in any tracked file.
 
@@ -81,7 +85,7 @@ python3 .coast-eng-standards/checks/check_rules.py --preflight --platform ios
 
 The scanner checks the staged changes first, then pending edits and new files, and also runs the whole-tree rules. It reports both versions of a partially staged file when their failures differ. It leaves the index untouched. Review unrelated work separately. A `--tree` pass alone omits added-line checks such as declaration documentation and user-facing strings. A clean checkout cannot replay earlier commits. Use the actual base and head for a committed change.
 
-The preflight covers rules. Formatting, lint, builds, tests and project hooks still need their own results. Do not report completion on the strength of installation or a scanner pass.
+The preflight covers rules. Formatting, lint, builds, tests and project hooks still need their own results. Do not report completion on the strength of installation or a scanner pass. [What each step leaves unverified](existing-projects.md#what-each-step-leaves-unverified) lists what is proven after the install, the preflight, a range check and a push.
 
 In the project directory, run `git status --short`. Stage only the reviewed installation files with `git add -- <paths>`. Check `git diff --cached` and commit on the agreed branch. Push only when authorized.
 
@@ -110,6 +114,7 @@ To have an agent do the install, copy `skills/adopt-coast-standards/` from any r
 
 ## Next
 
+- [Adopt in an existing project](existing-projects.md): the review of existing code that follows the install.
 - [Options](options.md): every setting, installer flag and file.
 - [How it works](how-it-works.md): what runs, and when.
 - [When a check stops you](when-a-check-stops-you.md): what to do after a refusal.

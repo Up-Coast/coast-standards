@@ -87,6 +87,7 @@ nav:
   - Getting started:
       - Overview: docs/README.md
       - Quickstart: docs/quickstart.md
+      - Adopt in an existing project: docs/existing-projects.md
       - How it works: docs/how-it-works.md
       - Where the checks run: docs/where-the-checks-run.md
       - What gets checked: docs/what-gets-checked.md

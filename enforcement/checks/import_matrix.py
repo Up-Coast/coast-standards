@@ -1172,6 +1172,15 @@ def failures_for(platform, files=None):
     return (failures if judged else []), layout, judged
 
 
+def recognised(platform, files=None):
+    """The modules this check recognises in the project as it is, as sorted (name, kind, root)
+    rows: what an adoption preview shows. A reading, never a number a project has to reach."""
+    walk = {"swift": walk_swift, "gradle": walk_gradle, "node": walk_node, "python": walk_python}[LAYOUT_OF_PLATFORM[platform]]
+    walked = walk(read_kinds_file(), listed(files))
+    modules = walked[0] if isinstance(walked, tuple) else walked
+    return sorted((module.name, module.kind, module.root) for module in modules.values())
+
+
 def modules_advisory(platform):
     """The no-modules advisory, as words, when the project holds no feature module; else None."""
     _failures, layout, judged = failures_for(platform)

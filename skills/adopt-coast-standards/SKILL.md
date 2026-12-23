@@ -14,11 +14,17 @@ This skill says where the releases are and how to run the installer. The install
 
 1. **Confirm the target and version.** Check the assigned branch, local edits, installed version and any pinned handoff before installing. For an existing project use a trusted installer with the requested `--release` for preview and installation. For a first install follow [Get the newest release](https://github.com/Up-Coast/coast-engineering-standards/blob/main/docs/quickstart.md#2-get-the-newest-release). It sets `$v`. Preserve existing cache directories.
 
-2. **Do a dry run and show the user the list of files.** Nothing is written.
+2. **Do a dry run and show the user the list of files and the measurement.** Nothing is written, installed or built.
 
    ```bash
    python3 ~/.cache/coast-standards/$v/enforcement/adopt.py <project> --dry-run
    ```
+
+   The block that starts `Where this project stands` measures the existing code: what the rules refuse in it, the modules the checks recognise, documentation gaps and test files. Relay it as printed.
+
+   - `NOT MEASURED` and `NOT JUDGED` are not passes. Say them as they are.
+   - The `modules` row is what the checks recognise today. Never turn it, or a count of folders, into a number of modules the project must have.
+   - Tell the user the install and the compliance work are separate, and that the measurement sizes the second.
 
 3. **Ask the user only what the dry run did not answer.** Phrase each question as a recommended default they can turn down.
 
@@ -45,7 +51,10 @@ This skill says where the releases are and how to run the installer. The install
    - the files added,
    - the "rules enforced by a check" number the installer printed,
    - the baselines (counts of existing problems that may only go down) and their deadline, 90 days out,
-   - the version now recorded in `.coast-eng-standards/standards-version`.
+   - the version now recorded in `.coast-eng-standards/standards-version`,
+   - what is still not verified: the existing code the baselines count, any count a tool did not finish measuring, and the review of modules, public entry points, cycles, data boundaries, documentation, tests and ownership.
+
+   Never say the project is compliant because the installer finished or a scan passed. [Adopt in an existing project](https://github.com/Up-Coast/coast-engineering-standards/blob/main/docs/existing-projects.md) has the review, the sequence after the install and what each step leaves unverified.
 
 ## Check the current source after installation or upgrade
 

@@ -40,6 +40,7 @@ Every rule in `rules/` names the check that enforces it. The enforcement layer r
 | Git hooks | `hooks/` | `pre-commit`, `commit-msg`, `pre-push`. |
 | Session hooks | `hooks/claude-hook.py` | Claude Code hooks that refuse actions an agent must not take. |
 | Installer | `adopt.py` | Installs everything into a project, and writes baselines so existing code can adopt. |
+| Adoption measurement | `adoption_review.py` | Measures a project as it is for the installer preview: runs the shipped checks from the release, writes nothing (§10.4). |
 | Finish-time check | `own_checks.py` | Checks the files an agent changed when it ends its turn (§8.8). |
 | The whole set, once | `full_check.py` | Runs every pre-push step once per set of commits and records the result (§8.8). |
 | Red main and the nightly deploy | `nightly.py` | Hands a red default branch to a fixer agent; checks and deploys each night (§8.8). |
@@ -760,9 +761,17 @@ Without `--platform`, the installer reads `.coast-eng-standards/platform`, or el
 | `CLAUDE.md` | the marked block only | Rewritten from `TEMPLATE-PROJECT-CLAUDE.md` between `<!-- coast-standards: begin -->` and `end -->`. Broken markers stop the run before anything is written. |
 | `.github/workflows/coast-eng-standards-main-check.yml`, `ci_scripts/ci_post_clone.sh` | seed; only with `--ci` | The CI template for the platform (§8.9). A changed copy is kept. |
 
-### 10.4 Idempotency
+### 10.4 Idempotency and the preview
 
 A second run changes nothing. The tests check this, along with: `--dry-run` writes nothing, text outside the `CLAUDE.md` block survives, and edited seeds are kept.
+
+After its list of files, `--dry-run` prints `where_it_stands`: `adoption_review.py --platform <p>` run as a child in the project's folder. It is not shipped into projects.
+
+- **Sources.** Each row is a check the release ships, run from the release's `checks/` folder: `check_rules.py --tree` and `--files`, `import_matrix.recognised` and `failures_for`, `project_docs.py --check` and `--deferred`, the path classes for test files, `xcode_graph.describe`. A new row reuses a check; it never re-implements a rule.
+- **An older installation.** For a project still in `.coast`, the preview sets `<env_prefix>STATE_DIR` to that folder, so its config, path classes, module kinds and baselines are the ones read.
+- **Nothing is written.** No row may write inside the project or inside `.git`. `test_adoption_review.py` compares every file, including the `.git` state folder, before and after.
+- **No silent pass.** The scanner counts only when its closing report line is present; a run that ended without one is `NOT MEASURED`. Module rules with no feature module are `NOT JUDGED`. A child that fails prints one `NOT MEASURED` line with its last line of output.
+- **No verdict.** The block ends with `This is a measurement, not a verdict.` No line of the preview or the install says a project complies; the tests refuse the words.
 
 ### 10.5 Configuration: `.coast-eng-standards/config.json`
 
@@ -978,6 +987,7 @@ Run from the standards repo root. The whole suite takes two to three minutes. `-
 | `test_lint_configs.py` | Every cited linter rule is enabled; the ESLint config loads. |
 | `test_claude_hooks.py` | Every session hook. |
 | `test_hooks_and_adopt.py` | Installer idempotency, seeds, secret scan, git hooks, exceptions, previous hooks, layout moves. |
+| `test_adoption_review.py` | The installer preview's measurement on an unsplit app, a modular app, the older and the current layout: nothing written, nothing unmeasured shown as a pass, no verdict. |
 | `test_config.py` | The layout table, every switch, `--config`, the questions, and `--yes`. |
 | `test_own_checks.py` | The finish-time check: what it takes, the fingerprint, the lock, the time limit, the push seat. |
 | `test_full_check.py` | The whole set once per set of commits, `may-run`, and the `full-run-once` refusals. |

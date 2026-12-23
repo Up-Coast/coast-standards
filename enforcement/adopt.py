@@ -1232,9 +1232,26 @@ def install_ci(project, platform, dry_run):
                 handle.write(wanted)
             os.chmod(path, mode)
         lines.append(f"ci: {'would install' if dry_run else 'installed'} {target}; next, {then}")
-    lines.append("ci: the nightly deploy is a scheduled job on a machine that stays on: "
+    lines.append("ci: nothing was scheduled. Until a runner or a schedule this project set up runs the pending checks, run "
+                 "`nightly.py pending` to see them and `nightly.py verify` before a deploy. A schedule is yours to add: "
                  "see enforcement/ci/nightly.launchd.plist.example and `nightly.py schedule --print`")
     return lines
+
+
+def where_it_stands(project, platform, old_layout=False):
+    """The read-only measurement of the project as it is (adoption_review.py), as printed lines.
+    It runs the release's own checks in the project's folder and writes nothing. An installation
+    in the old folder is read from there, so its module declarations and baselines count."""
+    clean_git_env()
+    env = dict(os.environ)
+    if old_layout:
+        env[layout_table.defaults()["env_prefix"] + "STATE_DIR"] = legacy_state.OLD
+    done = subprocess.run([sys.executable, os.path.join(HERE, "adoption_review.py"), "--platform", platform],
+                          cwd=project, capture_output=True, text=True, env=env)
+    if done.returncode:
+        return ["Where this project stands: NOT MEASURED. The measurement stopped: "
+                + ((done.stderr or done.stdout).strip().splitlines() or ["no output"])[-1]]
+    return done.stdout.splitlines()
 
 
 def main(argv=None):
@@ -1322,6 +1339,8 @@ def main(argv=None):
 
     migrated = not args.lower_baselines and legacy_state.migrate(project, args.dry_run, check_before_move)
     if migrated and args.dry_run:
+        old_platform = read_bytes(os.path.join(project, legacy_state.OLD, "platform")).decode("utf-8").strip()
+        print("\n".join(where_it_stands(project, args.platform or old_platform, old_layout=True)))
         return 0
     layout = layout_table.load(project, overrides={"checks_dir": args.checks_dir})
     platform = args.platform
@@ -1378,10 +1397,15 @@ def main(argv=None):
         for line in secrets:
             print(line)
         return 1
-    if not args.dry_run:
+    if args.dry_run:
+        print("\n".join(where_it_stands(project, platform)))
+    else:
         import shlex
         scanner = shlex.quote(os.path.join(adoption.layout["checks_dir"], "check_rules.py"))
         print(f"Before long builds, run from the project root: python3 {scanner} --preflight --platform {platform}")
+        print("The checks are installed. That is not compliance: existing code is judged as it is next changed, the "
+              "baselines above count what is already there, and the review of modules, interfaces, data boundaries, "
+              "documentation, tests and ownership is still to do.")
         print("Installation alone does not verify pending changes. Review the diff and run the real commit hook.")
     if args.report_changes:
         print(json.dumps(adoption.written, sort_keys=True))

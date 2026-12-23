@@ -34,7 +34,7 @@ Run the installer as `python3 <release>/enforcement/adopt.py <project> [flags]`.
 | Flag | What it does |
 |---|---|
 | `--platform NAME` | Sets the platform: `ios`, `macos`, `android`, `react-native`, `web` or `python`. Default: the platform recorded in `.coast-eng-standards/platform`, or detected from your project files. |
-| `--dry-run` | Prints what would change. Writes nothing. |
+| `--dry-run` | Prints what would change, then measures the project as it is under `Where this project stands`. Writes nothing and starts no build. See [Adopt in an existing project](existing-projects.md). |
 | `--init` | Asks the on/off questions again (scanner rules, pre-push steps, session hooks, writing guides) and writes the answers to `.coast-eng-standards/config.json`. A first install at a terminal asks them anyway, once. |
 | `--yes` | Takes every default without asking. Everything is on. |
 | `--owner NAME` | The builder's name, used in refusal messages ("ask NAME first"). Saved as `owner.name`. |

@@ -64,7 +64,7 @@ You need macOS or Linux, `git`, and Python 3.10 or newer. The [quickstart](docs/
 
 2. Fetch the newest release into `~/.cache/coast-standards/<version>/`. The [quickstart](docs/quickstart.md) shows how to fetch the published tag and set `$v` to the version.
 
-3. Preview what the installer would change. Nothing is written.
+3. Preview what the installer would change. Nothing is written. The preview also measures the existing code against the rules. Bringing that code into compliance is separate work from the install: see [Adopt in an existing project](docs/existing-projects.md).
 
    ```bash
    python3 ~/.cache/coast-standards/$v/enforcement/adopt.py /path/to/your/project --dry-run
