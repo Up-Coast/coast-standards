@@ -7,6 +7,7 @@ Run from the repo root:  python3 -m unittest -q enforcement.checks.tests.test_do
 """
 
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -164,6 +165,25 @@ class SwiftShapeTests(unittest.TestCase):
         self.assertEqual(entries, ["S (struct)", "S.x (var)", "S.y (var)", "S.default (var)", "Wide (struct)",
                                    "Wide.inside (var)", "Outer.Inner.added (func)"])
 
+
+
+class WholeTreeTests(unittest.TestCase):
+    """``--all`` counts the project's own files: the ones git lists."""
+
+    def test_a_git_ignored_folder_is_not_counted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for relative, text in ((".gitignore", "BuildOutput/\n"),
+                                   ("Sources/Home/Home.swift", "public struct Home {}\n"),
+                                   ("BuildOutput/checkouts/fetcher/Sources/Fetcher/Fetcher.swift", "public struct Fetcher {}\n")):
+                os.makedirs(os.path.dirname(os.path.join(folder, relative)), exist_ok=True)
+                with open(os.path.join(folder, relative), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(folder)
+            self.assertEqual(sorted(dc.tree_files()),   # no repository: nothing says what is ignored
+                             ["BuildOutput/checkouts/fetcher/Sources/Fetcher/Fetcher.swift", "Sources/Home/Home.swift"])
+            subprocess.run(["git", "init", "-q"], check=True)
+            self.assertEqual(dc.tree_files(), ["Sources/Home/Home.swift"])
 
 
 if __name__ == "__main__":

@@ -287,6 +287,20 @@ def tree_files(include_untracked):
     return [p for p in files if os.path.isfile(p) and not any(part in HEAVY_DIRECTORIES for part in p.split("/"))]
 
 
+def project_files(include_untracked=True):
+    """The project's files for a check that reads the whole tree: what ``--tree`` lists, so every
+    check agrees on which files are the project's and none reads what git ignores (build output,
+    dependency checkouts). A folder that is not a git repository has no ignore rules to ask, so
+    every file under it outside HEAVY_DIRECTORIES is listed."""
+    if git("rev-parse", "--is-inside-work-tree", check=False).strip() == "true":
+        return tree_files(include_untracked)
+    files = []
+    for folder, folders, names in os.walk("."):
+        folders[:] = [name for name in folders if name not in HEAVY_DIRECTORIES]
+        files += [os.path.normpath(os.path.join(folder, name)).replace(os.sep, "/") for name in names]
+    return sorted(files)
+
+
 # ---------------------------------------------------------------- exceptions
 
 
@@ -895,11 +909,13 @@ class Scan:
                 if matches and not self.excepted(signature, path, head, []):
                     hits.extend((path, number, signature["words"]) for number, _ in matches)
             self.report_tree_hits(signature, hits, baselines)
+        # The whole tree, listed once for every built-in that reads it (built-ins run under --tree alone).
+        tree = (files if tree_signatures else project_files(include_untracked)) if builtins else []
         module_check = None   # import_matrix's one walk, shared by import-matrix and no-modules
         for signature in builtins:
             if signature["id"] in ("import-matrix", "no-modules") and module_check is None:
                 import import_matrix  # beside this file
-                module_check = import_matrix.failures_for(self.platform)
+                module_check = import_matrix.failures_for(self.platform, tree)
             if signature["id"] == "import-matrix":
                 hits = [(path, 0, words) for path, words in module_check[0]]
                 self.report_tree_hits(signature, hits, baselines)
@@ -908,7 +924,7 @@ class Scan:
                     self.advisories.append(("import-matrix", ".", 0, "no-modules", signature["words"], signature["rule"]))
             elif signature["id"] == "unreached-view":
                 import unreached_views  # beside this file
-                findings = unreached_views.failures_for(self.platform, self.paths, tree_files(include_untracked))
+                findings = unreached_views.failures_for(self.platform, self.paths, tree)
                 hits = [(path, number, words) for path, number, words in findings
                         if not self.excepted(signature, path, head, [])]
                 self.report_tree_hits(signature, hits, baselines)

@@ -858,6 +858,82 @@ class ImportMatrixTests(unittest.TestCase):
             self.assertEqual(len(self.lines(out)), 1, out)
             self.assertIn(f"FAIL import-matrix {prefix}reporting/summary.py:0:import-matrix: reporting imports billing.invoice from inside billing", out)
 
+    # ---- What git ignores is never the project's own code
+
+    def module_lines(self, repo, platform):
+        code, out = repo.run("--tree", "--only", "import-matrix", "--platform", platform)
+        return code, [line.split("import-matrix: ")[1].split(" — ")[0] for line in self.lines(out)]
+
+    def test_swift_a_package_in_a_git_ignored_build_folder_is_not_a_project_module(self):
+        repo = self.repo()
+        repo.write(".gitignore", "BuildOutput/\n")   # a build folder under a name of the project's own
+        repo.write("Sources/Home/Home.swift", "import Utilities\npublic struct Home {}\n")
+        repo.write("Sources/Utilities/Store.swift", "import Fetcher\nimport Security\npublic struct Store {}\n")
+        repo.write("BuildOutput/checkouts/fetcher/Sources/Fetcher/Fetcher.swift", "public struct Fetcher {}\n")
+        repo.write("BuildOutput/checkouts/fetcher/Sources/Security/Seal.swift", "public struct Seal {}\n")
+        repo.commit("a shared module that imports a third-party package")
+        self.assertEqual(self.module_lines(repo, "macos"), (0, []))
+        repo.write(".gitignore", "")   # the same folder, once git lists it, is the project's own
+        self.assertEqual(self.module_lines(repo, "macos"),
+                         (1, ["Utilities (shared) imports Fetcher", "Utilities (shared) imports Security"]))
+
+    def test_android_a_gradle_module_in_a_git_ignored_folder_is_not_a_project_module(self):
+        repo = self.repo()
+        repo.write(".gitignore", "generated-out/\n")
+        repo.write("feature/home/src/main/kotlin/com/x/home/Home.kt", "package com.x.home\nclass Home\n")
+        repo.write("core/src/main/kotlin/com/x/core/Core.kt", "package com.x.core\nimport com.vendor.Thing\nclass Core\n")
+        repo.write("generated-out/vendor/src/main/kotlin/com/vendor/Thing.kt", "package com.vendor\nclass Thing\n")
+        repo.commit("a shared module that imports a dependency")
+        self.assertEqual(self.module_lines(repo, "android"), (0, []))
+
+    def test_web_built_copies_in_git_ignored_folders_are_not_modules_or_packages(self):
+        repo = self.repo()
+        repo.write(".gitignore", "lib-out/\n")
+        repo.write("package.json", {"name": "site", "workspaces": ["packages/*"]})
+        repo.write("src/modules/billing/index.ts", "export const bill = 1;\n")
+        repo.write("src/modules/billing/internal/secret.ts", "export const secret = 1;\n")
+        repo.write("packages/ui/package.json", {"name": "@demo/ui", "main": "src/index.ts"})
+        repo.write("packages/ui/src/index.ts", "export const ui = 1;\n")
+        repo.write("packages/ui/lib-out/index.js", 'import { secret } from "../../../src/modules/billing/internal/secret";\n')
+        repo.write("lib-out/package.json", {"name": "@demo/ui"})
+        repo.commit("a workspace package with built output")
+        for platform in ("web", "react-native"):
+            self.assertEqual(self.module_lines(repo, platform), (0, []), platform)
+        cwd = os.getcwd()
+        os.chdir(repo.path)
+        try:
+            self.assertEqual(sorted(im.package_roots()), ["", "packages/ui"])
+        finally:
+            os.chdir(cwd)
+
+    def test_python_a_git_ignored_package_beside_the_project_package_is_not_a_module(self):
+        repo = self.repo()
+        repo.write(".gitignore", "sandbox/\n")
+        repo.write("shop/__init__.py", "")
+        repo.write("shop/billing/__init__.py", "")
+        repo.write("shop/billing/service.py", "def bill():\n    return 1\n")
+        repo.write("shop/orders/__init__.py", "from shop.billing.service import bill\n")
+        repo.write("sandbox/__init__.py", "")   # read as a second package, it stopped shop being the project package
+        repo.commit("one project package")
+        self.assertEqual(self.module_lines(repo, "python"), (1, ["orders imports billing.service from inside billing"]))
+
+    def test_a_folder_that_is_not_a_git_repository_is_still_checked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for relative, text in (("Sources/Home/Home.swift", "public struct Home {}\n"),
+                                   ("Sources/Utilities/Store.swift", "import Home\n"),
+                                   (".build/checkouts/fetcher/Sources/Fetcher/Fetcher.swift", "import Home\n")):
+                os.makedirs(os.path.dirname(os.path.join(folder, relative)))
+                with open(os.path.join(folder, relative), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            cwd = os.getcwd()
+            os.chdir(folder)
+            try:
+                failures, _, judged = im.failures_for("ios")
+            finally:
+                os.chdir(cwd)
+        self.assertTrue(judged)
+        self.assertEqual([path for path, _ in failures], ["Sources/Utilities/Store.swift"])
+
     # ---- No modules, the kinds file, the cycle search
 
     def test_a_project_with_no_modules_is_advised_never_refused(self):

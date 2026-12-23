@@ -240,6 +240,8 @@ Only `--tree` counts ratchets. This includes added-line built-ins when the proje
 - Built-ins read the file version the diff saw, so partial staging cannot hide a hit.
 - A diff that touches only governing or git files passes.
 
+**Which files are the project's.** The whole tree is the files git lists: tracked files, plus new files that git does not ignore. The scanner, the module check, the unreached-view check and `check_doc_comments.py --all` all read that one list (`check_rules.project_files`). Build output and dependency checkouts that `.gitignore` names are never read, whatever their folder is called. Files inside a git submodule are not in the list. In a folder that is not a git repository, a check run by hand reads every file outside a fixed list of build and dependency folder names.
+
 ### 5.2 Output
 
 ```
@@ -419,7 +421,7 @@ It prints `FAIL doc-comments <path>:<line>:<name>: …` for each undocumented pu
 | TypeScript | exports, and non-private members of exported classes and interfaces | `/** */` directly above; decorators and `//` may sit between, a blank line may not |
 | Python | PEP 257 public functions, classes, methods and `__init__` (read with `ast`); `@overload` and property setters are exempt | a docstring |
 
-A Python file that does not parse reports nothing. The scanner also runs this as the `doc-comments` built-in on added lines. The pre-push hook prints the whole-tree count as advisory.
+A Python file that does not parse reports nothing. The scanner also runs this as the `doc-comments` built-in on added lines. The pre-push hook prints the whole-tree count as advisory. `--all` reads the files git lists (§5.1), outside hidden folders.
 
 ---
 
