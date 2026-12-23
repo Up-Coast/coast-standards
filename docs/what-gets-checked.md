@@ -27,6 +27,8 @@ The module check (`import-matrix`) checks imports it can resolve between the mod
 - Nothing imports the app. The app (the route tree, the app target, the entry point) is where modules are connected.
 - A shared module (design system, theme, utilities, common strings) never imports a feature module.
 
+It finds modules among the files git lists for the project: tracked files, plus new files that git does not ignore. Build output and dependency checkouts that `.gitignore` names are never read as modules.
+
 It reads relative imports, `tsconfig` `paths` aliases such as `@/`, workspace package names, Swift packages, Xcode app projects, Gradle modules and Python packages. Module kinds come from conventions (folders under `modules/` or `features/`, workspace packages, Swift targets, Gradle module paths); `.coast-eng-standards/module-kinds.json` corrects them ([Options](options.md#other-project-files)).
 
 A project with no feature module is not judged. Every push prints an advisory (`no-modules`) instead, never a refusal. The reasons behind these rules, with every source: [Research: modular architecture](research/modular-architecture.md).

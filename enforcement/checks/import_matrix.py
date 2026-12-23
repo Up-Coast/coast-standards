@@ -46,7 +46,8 @@ WHICH layout is walked is the project's platform:
   - Python: the packages under ``src/``, else at the root: ONE package is the project package,
     whose subpackages are the modules and whose root files are the app; SEVERAL packages side
     by side are each a module. Imports are read with ``ast``.
-Tests, generated trees and dependencies are never product code.
+Tests, generated trees and dependencies are never product code. The files walked are the ones the
+rules scanner lists (``check_rules.project_files``: git's list), so what git ignores is never a module.
 
 A project with no feature module (no ``module`` or ``interface`` kind) is not judged: it gets
 ``modules_advisory(platform)``, the advisory shown on every push (``no-modules``), never a refusal.
@@ -386,17 +387,32 @@ class Module:
         return self.interface is not None
 
 
-def tree_files(extensions, skip_dir):
-    """Every file under the root with one of the extensions, as repository-relative paths."""
+def listed(files):
+    """The project's files, as repository-relative paths: the caller's listing, else the rules
+    scanner's own. Both are git's list, so what git ignores (build output, dependency checkouts)
+    is never read as the project's modules, whatever its folder is called."""
+    if files is None:
+        import check_rules  # beside this file — the one listing of a project's files
+        files = check_rules.project_files()
+    return files
+
+
+def walk_order(path):
+    """Sort key: a folder's files before its subfolders, each by name — the order of a top-down walk."""
+    parts = path.split("/")
+    return [(1, part) for part in parts[:-1]] + [(0, parts[-1])]
+
+
+def source_files(files, extensions, skip_dir):
+    """The listed files with one of the extensions, outside HEAVY_DIRECTORIES and the folders
+    ``skip_dir`` refuses (it is given a folder's path parts)."""
     found = []
-    for dirpath, dirnames, filenames in os.walk("."):
-        rel_dir = os.path.relpath(dirpath, ".")
-        parts = [] if rel_dir == "." else rel_dir.split("/")
-        dirnames[:] = [d for d in sorted(dirnames) if d not in HEAVY_DIRECTORIES and not skip_dir(parts + [d])]
-        for name in sorted(filenames):
-            if name.endswith(extensions):
-                found.append("/".join(parts + [name]))
-    return found
+    for path in files:
+        parts = path.split("/")
+        if path.endswith(extensions) and not any(parts[index] in HEAVY_DIRECTORIES or skip_dir(parts[:index + 1])
+                                                 for index in range(len(parts) - 1)):
+            found.append(path)
+    return sorted(found, key=walk_order)
 
 
 def read_text(path):
@@ -458,10 +474,10 @@ TUIST_TARGET = re.compile(r"name:\s*\"([^\"]+)\".*?product:\s*\.(\w+)", re.S)
 XCODE_PROJECT_FILES = ("project.yml", "project.yaml", "Project.swift")
 
 
-def xcode_target_kinds(folder):
+def xcode_target_kinds(folder, names):
     """{target name: kind} an Xcode project declares, read from its ``project.pbxproj``, an XcodeGen
-    ``project.yml`` or a Tuist ``Project.swift``: an application or extension is ``app``, a
-    framework or library is ``module``; test bundles are left out."""
+    ``project.yml`` or a Tuist ``Project.swift`` (``names``: the ones the folder holds): an
+    application or extension is ``app``, a framework or library is ``module``; test bundles are left out."""
     def kind_of(product):
         product = product.lower()
         if "test" in product:
@@ -470,7 +486,7 @@ def xcode_target_kinds(folder):
             return "module"
         return "app"
     kinds = {}
-    for name in os.listdir(folder or "."):
+    for name in sorted(names):
         path = joined(folder, name)
         if name.endswith(".xcodeproj"):
             for target, product in PBX_TARGET.findall(read_text(joined(path, "project.pbxproj"))):
@@ -493,19 +509,21 @@ def xcode_target_kinds(folder):
     return {target: kind for target, kind in kinds.items() if kind}
 
 
-def xcode_app_folders(swift_files):
+def xcode_app_folders(files, swift_files):
     """{folder parts: kind} of an Xcode app project's own source folders: the folders beside a
-    ``*.xcodeproj``, an XcodeGen ``project.yml`` or a Tuist ``Project.swift`` that hold Swift
-    files and are not a package or a test target. A folder named like one of the project's
-    targets takes that target's kind (an app or extension is ``app``, a framework ``module``);
-    any other is ``app``."""
-    projects = {}
-    for dirpath, dirnames, filenames in os.walk("."):
-        rel = os.path.relpath(dirpath, ".")
-        if any(d.endswith(".xcodeproj") for d in dirnames) or any(f in XCODE_PROJECT_FILES for f in filenames):
-            folder = "" if rel == "." else rel
-            projects[() if rel == "." else tuple(rel.split("/"))] = xcode_target_kinds(folder)
-        dirnames[:] = [d for d in dirnames if d not in HEAVY_DIRECTORIES and not d.endswith((".xcodeproj", ".xcworkspace"))]
+    ``*.xcodeproj``, an XcodeGen ``project.yml`` or a Tuist ``Project.swift`` (found among the
+    listed ``files``) that hold Swift files and are not a package or a test target. A folder named
+    like one of the project's targets takes that target's kind (an app or extension is ``app``, a
+    framework ``module``); any other is ``app``."""
+    found = {}   # folder parts -> the project files and *.xcodeproj bundles it holds
+    for path in files:
+        parts = path.split("/")
+        bundle = next((index for index, part in enumerate(parts[:-1]) if part.endswith((".xcodeproj", ".xcworkspace"))),
+                      len(parts) - 1)
+        named = parts[bundle].endswith(".xcodeproj") if bundle < len(parts) - 1 else parts[bundle] in XCODE_PROJECT_FILES
+        if named and not any(part in HEAVY_DIRECTORIES for part in parts[:bundle]):
+            found.setdefault(tuple(parts[:bundle]), set()).add(parts[bundle])
+    projects = {folder: xcode_target_kinds("/".join(folder), names) for folder, names in found.items()}
     folders = {}
     for path in swift_files:
         parts = path.split("/")
@@ -531,9 +549,10 @@ def swift_default_kind(name, app_names):
     return "module"
 
 
-def walk_swift(table):
-    files = tree_files((".swift",), lambda parts: False)
-    project_folders = xcode_app_folders(files)
+def walk_swift(table, files=None):
+    listing = listed(files)
+    files = source_files(listing, (".swift",), lambda parts: False)
+    project_folders = xcode_app_folders(listing, files)
     app_folders = [list(f) for f in sorted(project_folders, key=len, reverse=True)]
     app_names = {folder[-1] for folder, kind in project_folders.items() if kind == "app"}
     modules = {}
@@ -578,8 +597,8 @@ def gradle_default_kind(path):
     return "module"
 
 
-def walk_gradle(table):
-    files = tree_files((".kt", ".java"), lambda parts: parts[-1] == "build")
+def walk_gradle(table, files=None):
+    files = source_files(listed(files), (".kt", ".java"), lambda parts: parts[-1] == "build")
     modules = {}
     for path in files:
         found = gradle_location(path.split("/"))
@@ -628,20 +647,20 @@ def gradle_resolve(name, by_name, by_package):
 
 # ---- Node (web and React Native)
 
-def package_roots():
-    """{folder: package.json} of the root package and every workspace package (not in node_modules)."""
+def package_roots(files=None):
+    """{folder: package.json} of the root package and every workspace package (not in node_modules),
+    down to four folders deep."""
     roots = {}
-    for dirpath, dirnames, filenames in os.walk("."):
-        rel = os.path.relpath(dirpath, ".")
-        depth = 0 if rel == "." else rel.count("/") + 1
-        dirnames[:] = [d for d in sorted(dirnames) if d not in HEAVY_DIRECTORIES and depth < 4]
-        if "package.json" in filenames:
-            try:
-                with open(os.path.join(dirpath, "package.json"), encoding="utf-8") as handle:
-                    data = json.load(handle)
-            except (OSError, ValueError):
-                data = {}
-            roots["" if rel == "." else rel] = data if isinstance(data, dict) else {}
+    for path in source_files(listed(files), ("package.json",), lambda parts: len(parts) > 4):
+        folder, _, name = path.rpartition("/")
+        if name != "package.json":
+            continue
+        try:
+            with open(path, encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            data = {}
+        roots[folder] = data if isinstance(data, dict) else {}
     return roots
 
 
@@ -846,10 +865,11 @@ def node_resolve(specifier, path, present, tsconfigs, package_names):
     return None, None
 
 
-def walk_node(table):
-    packages = package_roots()
-    files = [p for p in tree_files(NODE_EXTENSIONS, lambda parts: parts[-1] in NODE_TEST_DIRECTORIES
-                                   or (len(parts) == 1 and parts[0] in ("dist", "build", "coverage", "out")))
+def walk_node(table, files=None):
+    listing = listed(files)
+    packages = package_roots(listing)
+    files = [p for p in source_files(listing, NODE_EXTENSIONS, lambda parts: parts[-1] in NODE_TEST_DIRECTORIES
+                                     or (len(parts) == 1 and parts[0] in ("dist", "build", "coverage", "out")))
              if not p.endswith(".d.ts") and not any(m in p.rsplit("/", 1)[-1] for m in (".test.", ".spec.", ".stories."))]
     roots, boundaries = node_module_roots(table, packages, files)
     modules = {}
@@ -908,19 +928,14 @@ def node_inventory():
 
 # ---- Python
 
-def python_packages():
-    """The project's packages as (name, path prefix parts): every `<dir>/__init__.py` under
+def python_packages(files):
+    """The project's packages as (name, path prefix parts): every listed `<dir>/__init__.py` under
     `src/` (the src layout), else at the repository root (the flat layout)."""
     found = []
     for base in (["src"], []):
-        parent = "/".join(base) or "."
-        if not os.path.isdir(parent):
-            continue
-        for name in sorted(os.listdir(parent)):
-            if name in HEAVY_DIRECTORIES or name in PYTHON_TEST_DIRECTORIES:
-                continue
-            if os.path.isfile("/".join(base + [name, "__init__.py"])):
-                found.append((name, base + [name]))
+        names = {path.split("/")[len(base)] for path in files
+                 if path.split("/")[:len(base)] == base and path.count("/") == len(base) + 1 and path.endswith("/__init__.py")}
+        found = [(name, base + [name]) for name in sorted(names - HEAVY_DIRECTORIES - PYTHON_TEST_DIRECTORIES)]
         if found:
             return found
     return found
@@ -944,10 +959,11 @@ def python_location(parts, packages):
     return None
 
 
-def walk_python(table):
-    packages = python_packages()
+def walk_python(table, files=None):
+    listing = listed(files)
+    packages = python_packages(listing)
     project = packages[0][0] if len(packages) == 1 else None
-    files = tree_files((".py",), lambda parts: parts[-1].endswith(".egg-info") or (len(parts) == 1 and parts[0] in ("dist", "build")))
+    files = source_files(listing, (".py",), lambda parts: parts[-1].endswith(".egg-info") or (len(parts) == 1 and parts[0] in ("dist", "build")))
     modules = {}
     for path in files:
         found = python_location(path.split("/"), packages)
@@ -1065,14 +1081,16 @@ def cycles(edges):
     return sorted(shortest_cycle(min(group), group, edges) for group in groups)
 
 
-def failures_for(platform):
+def failures_for(platform, files=None):
     """The module failures for one platform, as (path, words) pairs, with the layout walked and
-    whether any feature module was found — what main() prints and check_rules.py folds in."""
+    whether any feature module was found — what main() prints and check_rules.py folds in.
+    ``files`` is the scanner's listing of the project's files (``listed`` asks for it when None)."""
     layout = LAYOUT_OF_PLATFORM.get(platform)
     if layout is None:
         raise SystemExit(f"import_matrix: unknown platform '{platform}' "
                          f"(expected one of {', '.join(sorted(LAYOUT_OF_PLATFORM))})")
     table = read_kinds_file()
+    files = listed(files)
     failures = []
     edges = {}
     first_edge = {}
@@ -1086,13 +1104,13 @@ def failures_for(platform):
             failures.append((path, f"{verdict[1]} [{verdict[0]}]"))
 
     if layout == "swift":
-        modules = walk_swift(table)
+        modules = walk_swift(table, files)
         for module in sorted(modules.values(), key=lambda m: m.name):
             for path in sorted(module.files):
                 for name in sorted(set(imports_in(read_text(path))) & set(modules) - {module.name}):
                     note(module, modules[name], path)
     elif layout == "gradle":
-        modules = walk_gradle(table)
+        modules = walk_gradle(table, files)
         texts = {path: read_text(path) for module in modules.values() for path in module.files}
         by_name, by_package = gradle_index(modules, texts)
         for module in sorted(modules.values(), key=lambda m: m.name):
@@ -1103,7 +1121,7 @@ def failures_for(platform):
                 for name in sorted(reached - {module.name}):
                     note(module, modules[name], path)
     elif layout == "node":
-        modules, packages, present = walk_node(table)
+        modules, packages, present = walk_node(table, files)
         tsconfigs = TsConfigs()
         package_names = workspace_names(packages)
         guarded = next_server_entries(packages, modules) if platform == "web" else set()
@@ -1125,7 +1143,7 @@ def failures_for(platform):
                                                f"through its front door ({doors}) [front-door]"))
                     note(module, imported, path)
     else:
-        modules, packages, project = walk_python(table)
+        modules, packages, project = walk_python(table, files)
         names = {package for package, _ in packages}
         for module in sorted(modules.values(), key=lambda m: m.name):
             for path in sorted(module.files):

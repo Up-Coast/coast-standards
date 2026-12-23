@@ -233,7 +233,7 @@ Run it from the repository root. The platform can also come from `COAST_STANDARD
 **What each mode judges**
 
 - Every mode except `--tree` judges the change: `block` signatures with scope `added` on the added lines, and `block` signatures with scope `tree` on the changed files. No ratchets. This keeps commit-time and edit-time scans to seconds.
-- `--tree` runs the tree-scope signatures and the ratchets over the whole tree. A push runs it once.
+- `--tree` runs the tree-scope signatures and the ratchets over the whole tree. A push runs it once. The whole tree is the files git lists: tracked files, plus new files that git does not ignore. The module check reads the same list.
 - Only added lines are judged, because an untouched legacy line is not this change's fault. On the first push after adoption, the push hook starts the diff at the adoption commit, so earlier commits count as legacy too.
 - A diff that touches only governing or git paths passes.
 

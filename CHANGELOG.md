@@ -4,6 +4,20 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.8.2 — 2026-12-22
+
+Find a project's modules only among the files git lists, so build output is never read as modules.
+
+### Fixed
+
+- **The module check reads only the files git lists.** It searched every folder on disk and skipped build and dependency folders by name, so a build folder under another name, such as a symlinked or renamed `.build`, had its package checkouts read as the project's own modules, and a shared module that imported one was refused. It now reads the same list as the rules scan: tracked files, plus new files that git does not ignore. Files inside a git submodule are not read.
+- **A git-ignored folder no longer hides a Python project's modules.** An ignored folder with an `__init__.py` beside the project package was read as a second package, so the project's subpackages were not judged as modules. A Python project with such a folder may see module refusals that were missed before.
+- **The whole-tree doc-comment count leaves out git-ignored folders.** `check_doc_comments.py --all` counted public declarations in build output and dependency checkouts whose folder had an unusual name.
+
+### Upgrading
+
+Re-run `adopt.py <project>`. No other changes are needed.
+
 ## 4.8.1 — 2026-12-22
 
 Keep a project's theme path current when its theme file moves.

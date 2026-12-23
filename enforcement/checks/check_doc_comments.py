@@ -1289,14 +1289,11 @@ def undocumented(files, platform, texts=None):
 
 
 def tree_files():
-    files = []
-    for root, dirs, names in os.walk("."):
-        dirs[:] = [d for d in dirs if d not in HEAVY_DIRECTORIES and not d.startswith(".")]
-        for name in names:
-            path = os.path.normpath(os.path.join(root, name))
-            if language_of(path) and is_product_source(path):
-                files.append(path)
-    return files
+    """The project's product source for ``--all``: from the rules scanner's listing (git's, so
+    build output and dependency checkouts that git ignores are never counted), outside hidden folders."""
+    import check_rules  # beside this file — the one listing of a project's files
+    return [path for path in check_rules.project_files()
+            if language_of(path) and is_product_source(path) and not any(part.startswith(".") for part in path.split("/")[:-1])]
 
 
 def main(argv=None):

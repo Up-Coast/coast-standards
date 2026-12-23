@@ -95,11 +95,12 @@ def is_web_route(path):
     return stem in REMIX_FILES or stem in VITE_ENTRIES
 
 
-def web_reachable_files(texts):
-    """Every file reachable from a framework route over the import graph (``texts``: path -> source)."""
+def web_reachable_files(texts, files=None):
+    """Every file reachable from a framework route over the import graph (``texts``: path -> source;
+    ``files``: the project's listed files, where the workspace packages are found)."""
     known = set(texts)
     configs = import_matrix.TsConfigs()
-    names = import_matrix.workspace_names(import_matrix.package_roots())
+    names = import_matrix.workspace_names(import_matrix.package_roots(files))
     seen = {path for path in texts if is_web_route(path)}
     queue = list(seen)
     while queue:
@@ -248,7 +249,7 @@ def failures_for(platform, paths, files, texts=None):
 
     on_routes = set()
     if platform == "web":
-        on_routes = web_reachable_files({path: "\n".join(lines) for path, lines in product.items()})
+        on_routes = web_reachable_files({path: "\n".join(lines) for path, lines in product.items()}, files)
 
     failures = []
     for path, line, name, tag in declared:
