@@ -62,6 +62,8 @@ import os
 import re
 import sys
 
+sys.dont_write_bytecode = True   # the project's tree stays clean: no __pycache__ beside the checks
+
 CHECK = "doc-comments"
 HEAVY_DIRECTORIES = {".git", ".gradle", "node_modules", ".build", "intermediates", "Pods", ".idea",
                      "DerivedData", "caches", "tmp", ".venv", "__pycache__", "build", "dist"}

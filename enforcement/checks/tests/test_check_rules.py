@@ -15,6 +15,8 @@ Run from the repo root:  python3 -m unittest discover -s enforcement/checks/test
 import io
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -115,6 +117,35 @@ class PreflightTests(unittest.TestCase):
         self.assertIn("HomeView.swift:1:ui-string-literal", out)
         self.assertIn("Dashboard.swift:2:layer-import", out)
         self.assertEqual(tree, sh(self.repo.path, "git", "write-tree"))
+
+    def test_a_check_run_by_hand_leaves_no_bytecode_beside_the_checks(self):
+        """A person runs these without the hooks' environment. A ``__pycache__`` left beside the checks
+        is an untracked file, and ``nightly.py verify`` refuses a checkout that has one."""
+        shipped = os.path.join(self.repo.path, ".coast-eng-standards", "checks")
+        shutil.copytree(CHECKS_DIR, shipped, ignore=shutil.ignore_patterns("__pycache__", "tests"))
+        self.repo.commit("the checks")
+        env = {name: value for name, value in os.environ.items() if name != "PYTHONDONTWRITEBYTECODE"}
+        for argv in (["check_rules.py", "--preflight", "--platform", "ios"],
+                     ["check_rules.py", "--files", "Sources/App/App.swift", "--platform", "ios"],
+                     ["check_doc_comments.py", "--tree", "--platform", "ios"],
+                     ["import_matrix.py", "--platform", "ios"],
+                     ["scope.py", "--help"], ["config.py", "--sh"]):
+            done = subprocess.run([sys.executable, os.path.join(shipped, argv[0]), *argv[1:]], cwd=self.repo.path,
+                                  capture_output=True, text=True, env=env)
+            self.assertNotIn("Traceback", done.stderr, argv)
+            self.assertEqual("", sh(self.repo.path, "git", "status", "--porcelain"), argv)
+
+    def test_every_check_a_person_can_run_switches_bytecode_off_before_it_imports_a_neighbour(self):
+        names = sorted(name[:-3] for name in os.listdir(CHECKS_DIR) if name.endswith(".py"))
+        neighbour = re.compile(r"^\s*(?:import|from) (?:" + "|".join(names) + r")\b", re.MULTILINE)
+        for name in names:
+            with open(os.path.join(CHECKS_DIR, name + ".py"), encoding="utf-8") as handle:
+                text = handle.read()
+            first = neighbour.search(text)
+            if '__name__ == "__main__"' not in text or not first:
+                continue
+            switch = text.find("sys.dont_write_bytecode = True")
+            self.assertTrue(0 <= switch < first.start(), f"{name}.py imports a neighbour before it switches bytecode off")
 
     def test_swift_storage_uses_the_selected_snapshot_and_finds_extensions(self):
         path = "Modules/Sources/AddFood/AddFoodSearchView+Actions.swift"

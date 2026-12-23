@@ -52,6 +52,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+sys.dont_write_bytecode = True   # the project's tree stays clean: no __pycache__ beside the checks
 import runs  # noqa: E402 — pace() and the allowance, beside this file
 
 API = "https://api.appstoreconnect.apple.com"

@@ -110,6 +110,7 @@ from dataclasses import dataclass, field
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+sys.dont_write_bytecode = True   # the project's tree stays clean: no __pycache__ beside the checks
 from check_rules import flatten_signatures  # noqa: E402 — the one reader of the signature file (E5.2)
 import config as _config  # noqa: E402 — the one loader of a project's config (E5.3)
 

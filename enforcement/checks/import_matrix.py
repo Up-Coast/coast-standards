@@ -64,6 +64,7 @@ import os
 import re
 import sys
 
+sys.dont_write_bytecode = True   # the project's tree stays clean: no __pycache__ beside the checks
 import layout as _layout  # noqa: E402 — the state dir's name comes from the layout table
 
 KINDS_FILE = _layout.load().state_file("module-kinds.json")
