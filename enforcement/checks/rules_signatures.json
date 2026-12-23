@@ -1932,16 +1932,24 @@
       "words": "a data or network framework imported into view code — screens display; data goes through the repository layer",
       "platforms": {
         "ios": {
+          "scope": "tree",
+          "swift_ui_storage": true,
+          "applies_to": ["*"],
+          "words": "a screen or its extension accesses storage or imports a data or network framework. Move reads and writes behind a data service and pass results to the screen",
           "files": [
             "**/*.swift"
           ],
-          "pattern": "^\\s*import\\s+(CoreData|SwiftData|GRDB|SQLite|SQLite3|RealmSwift|Realm|FMDB|Supabase|FirebaseFirestore|FirebaseDatabase|CloudKit|Alamofire)\\b"
+          "pattern": "\\bimport(?:\\s+(?:struct|class|enum|func|var|let|protocol|typealias))?\\s+(CoreData|SwiftData|GRDB|SQLite|SQLite3|RealmSwift|Realm|FMDB|Supabase|FirebaseFirestore|FirebaseDatabase|CloudKit|Alamofire)\\b"
         },
         "macos": {
+          "scope": "tree",
+          "swift_ui_storage": true,
+          "applies_to": ["*"],
+          "words": "a screen or its extension accesses storage or imports a data or network framework. Move reads and writes behind a data service and pass results to the screen",
           "files": [
             "**/*.swift"
           ],
-          "pattern": "^\\s*import\\s+(CoreData|SwiftData|GRDB|SQLite|SQLite3|RealmSwift|Realm|FMDB|Supabase|FirebaseFirestore|FirebaseDatabase|CloudKit|Alamofire)\\b"
+          "pattern": "\\bimport(?:\\s+(?:struct|class|enum|func|var|let|protocol|typealias))?\\s+(CoreData|SwiftData|GRDB|SQLite|SQLite3|RealmSwift|Realm|FMDB|Supabase|FirebaseFirestore|FirebaseDatabase|CloudKit|Alamofire)\\b"
         },
         "android": {
           "files": [

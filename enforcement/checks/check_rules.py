@@ -13,6 +13,7 @@ Usage::
 
     check_rules.py <base> <head> --platform <p>      # lines added between two commits (a pre-push hook)
     check_rules.py <base> WORKTREE --platform <p>    # tracked changes since base + every untracked file
+    check_rules.py --preflight --platform <p>        # staged rules, pending edits and whole tree together
     check_rules.py --staged --platform <p>           # the index (a pre-commit hook)
     check_rules.py --files a b c --platform <p>      # whole files (an editor hook; every line is new)
     check_rules.py --tree --platform <p>             # no diff: only the tree-scope and ratchet signatures, over the whole tree
@@ -797,6 +798,35 @@ def signature_hits(signature, lines, text=None):
     return hits[:1] if signature.get("once") else hits
 
 
+# SwiftUI screens can reach storage without importing the framework themselves.
+SWIFT_SCREEN = re.compile(
+    r"\b(?:struct|extension|class)\s+\w+(?:\s*<[^{};]*>)?\s*:[^{};]*\bView\b"
+    r"|\bextension\s+\w*(?:View|Screen|Sheet|Panel|Row|Card)\b"
+    r"|\b(?:some|any)\s+(?:SwiftUI\s*\.\s*)?View\b|@ViewBuilder\b")
+SWIFT_STORE = re.compile(
+    r"@(?:(?:SwiftData|CoreData)\s*\.\s*)?(?:Query|FetchRequest|SectionedFetchRequest)\b"
+    r"|@Environment\s*\(\s*\\\s*\.\s*(?:managedObjectContext|modelContext|dataContext)\b"
+    r"|\b(?:NSManagedObjectContext|ModelContext|NSFetchRequest|FetchDescriptor)\b"
+    r"|\b(?:context|modelContext|dataContext|managedObjectContext|viewContext|dbContext)\s*[?!]?\s*\.\s*"
+    r"(?:fetch|fetchCount|insert|delete|save|rollback|execute|registeredModel|model)\s*\(")
+
+
+def swift_storage_hits(signature, path, text, path_class):
+    """Check screen code and split extensions, including files outside the UI globs."""
+    import literals
+
+    if not text:
+        return []
+    code = literals.swift_code(text)
+    if (path_class not in ("ui", "ui_lib") and not SWIFT_SCREEN.search(code)
+            and not re.search(r"(?:View|Screen|Sheet|Panel|Row|Card)\+[^/]+\.swift$", path)):
+        return []
+    imports = re.compile(signature["pattern"], re.MULTILINE)
+    numbers = {code.count("\n", 0, m.start()) + 1
+               for pattern in (imports, SWIFT_STORE) for m in pattern.finditer(code)}
+    return [(number, "") for number in sorted(numbers)]
+
+
 # ---------------------------------------------------------------- the run
 
 
@@ -872,7 +902,7 @@ class Scan:
             else:
                 self.fail(check, path, number, key, words, rule)
 
-    def scan_tree(self, include_untracked, head, only=None):
+    def scan_tree(self, include_untracked, head, only=None, snapshots=None):
         """The tree-scope signatures and the ratchets. With ``only`` (the changed files of every mode
         but ``--tree``) the tree-scope block signatures run over those files alone and the ratchets
         are not judged at all — a count over the whole tree is ``--tree``'s business, run once per
@@ -897,7 +927,10 @@ class Scan:
             for path in files:
                 if not files_match(signature, path, self.paths.extensions) or not class_applies(signature, self.paths.classify(path)):
                     continue
-                if signature.get("kind") == "builtin":
+                if signature.get("swift_ui_storage"):
+                    change = (snapshots or {}).get(path) or Change(path, [])
+                    matches = swift_storage_hits(signature, path, change.text(), self.paths.classify(path))
+                elif signature.get("kind") == "builtin":
                     # An added-line check configured as a ratchet must see every line.
                     # The secret-file check only needs the path, including for binary files.
                     text = "" if signature["id"] == "secret-file" else Change(path, []).text()
@@ -1017,7 +1050,8 @@ def main(argv=None):
     parser.add_argument("--platform", default=LAYOUT.env_value("PLATFORM"))
     parser.add_argument("--staged", action="store_true")
     parser.add_argument("--files", nargs="+")
-    parser.add_argument("--tree", action="store_true")
+    parser.add_argument("--tree", action="store_true", help="tree checks only, excludes added-line rules")
+    parser.add_argument("--preflight", action="store_true", help="check the index, pending edits and tree before builds")
     parser.add_argument("--paths-override", help=f"a project's own path-class bindings (default: {PATHS_OVERRIDE_FILE} when present)")
     parser.add_argument("--only", metavar="ID[,ID]", help="run only these signature ids (adopt.py's first-push secret scan uses it; not a bypass — git never passes it)")
     parser.add_argument("--ratchet", metavar="ID", help="judge a tool's count as a ratchet: build-warnings, format-findings, lint-findings or tests-missing (with --count or --log)")
@@ -1037,11 +1071,11 @@ def main(argv=None):
         _, paths = load_tables(args.platform, args.paths_override)
         print(",".join(non_code_globs(paths)))
         return 0
-    modes = [bool(args.staged), bool(args.files), bool(args.tree), bool(args.base), bool(args.ratchet), bool(args.has_baseline), bool(args.measure)]
+    modes = [bool(args.staged), bool(args.preflight), bool(args.files), bool(args.tree), bool(args.base), bool(args.ratchet), bool(args.has_baseline), bool(args.measure)]
     counted = args.count is not None or args.log is not None
     if sum(modes) != 1 or (args.base and not args.head) or (args.ratchet and not counted) or (args.measure and not args.log):
         parser.print_usage()
-        print("check_rules.py: give exactly one of <base> <head|WORKTREE>, --staged, --files …, --tree, --ratchet ID --count N|--log FILE, "
+        print("check_rules.py: give exactly one of <base> <head|WORKTREE>, --staged, --preflight, --files …, --tree, --ratchet ID --count N|--log FILE, "
               "--measure ID --log FILE, --has-baseline ID")
         return 2
     if args.has_baseline:
@@ -1080,7 +1114,18 @@ def main(argv=None):
 
     head = None
     include_untracked = True
-    if args.staged:
+    if args.preflight:
+        staged = changed_files("staged", None, None)
+        index = Scan(args.platform, signatures, paths, today)
+        index.scan_added(staged, None)
+        snapshots = {change.path: change for change in staged}
+        index.scan_tree(False, None, only=snapshots, snapshots=snapshots)
+        # A partially staged file can fail in either snapshot. Never stage for the user.
+        if git("rev-parse", "--verify", "--quiet", "HEAD", check=False).strip():
+            changed = changed_files("diff", "HEAD", WORKTREE)
+        else:
+            changed = changed_files("files", None, tree_files(True))
+    elif args.staged:
         changed = changed_files("staged", None, None)
     elif args.files:
         changed = changed_files("files", None, args.files)
@@ -1092,7 +1137,7 @@ def main(argv=None):
         changed = changed_files("diff", args.base, head)
 
     governed = changed and all(paths.classify(change.path) in ("governing", "git") for change in changed)
-    if governed:
+    if governed and not args.preflight:
         print("PASS rules (governance-only diff)")
         print(json.dumps({"result": "pass", "governance_only": True}))
         return 0
@@ -1101,7 +1146,19 @@ def main(argv=None):
     # The whole tree and the ratchets are --tree's alone: the pre-push hook runs the diff scan
     # once per pushed base and --tree once, and a diff mode that judged the tree too ran the
     # half-minute pass twice on a large repository.
-    scan.scan_tree(include_untracked, head, only=None if args.tree else [change.path for change in changed])
+    snapshots = {change.path: change for change in changed}
+    scan.scan_tree(include_untracked, head, only=None if args.tree or args.preflight else snapshots,
+                   snapshots=None if args.preflight else snapshots)
+    if args.preflight:
+        existing = {(f["id"], f["path"], f["line"], f["words"]) for f in scan.failures}
+        for f in index.failures:
+            if (f["id"], f["path"], f["line"], f["words"]) not in existing:
+                scan.failures.append(dict(f, words="staged snapshot: " + f["words"]))
+        scan.advisories = list(dict.fromkeys(index.advisories + scan.advisories))
+        print(f"Preflight checked {len(staged)} staged and {len(changed)} pending files plus tree rules. "
+              "The actual commit hook and tests still apply.")
+    elif args.tree:
+        print("Tree scope only. Added-line and staged rules require --preflight before builds.")
 
     for check, path, line, signature_id, words, rule in scan.advisories:
         print(f"ADVISORY {check} {path}:{line}:{signature_id}: {words} [{rule}]")

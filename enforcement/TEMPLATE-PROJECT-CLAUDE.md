@@ -55,6 +55,7 @@ The files below define the checks. They are GOVERNING: you may not edit them.
 
 Read `full_checks.where` in `{{CONFIG_FILE}}` before choosing commands. Keep each test tied to an observable result. Reuse coverage that already proves the criterion.
 
+- **Before a long build or test run during adoption or a refactor**, run `python3 "{{CHECKS_DIR}}/check_rules.py" --preflight --platform {{PLATFORM}}` from the project root. Resolve the staged, pending and tree findings together. Recheck after the final edits. A tree-only pass cannot verify a commit. Keep the real hooks enabled.
 - **While working**, run the tests that prove the change. Before commit and at the end of a turn the hooks check format, lint, types and direct tests for changed code.
 - **On a default-branch push**, the pre-push hook checks the diff and, for code changes, runs the whole-tree scanner, duplication check, lint and formatting. It checks branch protection and runs the project's own hooks. A work-branch push alone provides no evidence of a passing gate.
 - **With `push`**, the default-branch gate also runs the build and tests selected by the change. A change to the checks or a manifest can select the whole project.

@@ -93,6 +93,68 @@ def proof(deviations):
         {"verdict": "approved", "context": {"approved_native_deviations": deviations}}]}
 
 
+class PreflightTests(unittest.TestCase):
+    def setUp(self):
+        self.repo = Repo()
+        self.addCleanup(self.repo.cleanup)
+
+    def test_reports_index_pending_and_untouched_tree_failures_together(self):
+        self.repo.write("Modules/Sources/Today/Dashboard.swift",
+                        "struct Dashboard: SwiftUI.View {\n @Query var rows: [Row]\n}\n")
+        self.repo.commit("old screen")
+        self.repo.write("Sources/App/Draft.swift", "public struct Draft {}\n")
+        sh(self.repo.path, "git", "add", "Sources/App/Draft.swift")
+        self.repo.write("Sources/App/Draft.swift", "/// A draft.\npublic struct Draft {}\n")
+        self.repo.write("Sources/App/HomeView.swift",
+                        'struct HomeView: View { var body: some View { Text("Save now") } }\n')
+        tree = sh(self.repo.path, "git", "write-tree")
+        code, out = self.repo.run("--preflight", "--platform", "ios", "--only",
+                                  "doc-comments,ui-string-literal,layer-import")
+        self.assertEqual(1, code, out)
+        self.assertIn("Draft.swift:1:doc-comments: staged snapshot", out)
+        self.assertIn("HomeView.swift:1:ui-string-literal", out)
+        self.assertIn("Dashboard.swift:2:layer-import", out)
+        self.assertEqual(tree, sh(self.repo.path, "git", "write-tree"))
+
+    def test_swift_storage_uses_the_selected_snapshot_and_finds_extensions(self):
+        path = "Modules/Sources/AddFood/AddFoodSearchView+Actions.swift"
+        self.repo.write(path, "extension AddFoodSearchView {\n context.insert(row)\n"
+                        " try context.save()\n context.delete(row)\n}\n")
+        head = self.repo.commit("writes")
+        self.repo.write(path, "extension AddFoodSearchView { func act() { reader.save(row) } }\n")
+        code, out = self.repo.run("HEAD~1", head, "--platform", "ios", "--only", "layer-import")
+        self.assertEqual(1, code, out)
+        self.assertEqual(out.count("FAIL rules "), 3)
+        self.repo.write(path, "extension AddFoodSearchView { @FetchRequest var rows: Rows }\n")
+        sh(self.repo.path, "git", "add", path)
+        self.repo.write(path, "extension AddFoodSearchView { var rows: Rows { reader.rows } }\n")
+        for mode in ("--staged", "--preflight"):
+            code, out = self.repo.run(mode, "--platform", "macos", "--only", "layer-import")
+            self.assertEqual(1, code, out)
+            self.assertIn(path + ":1:layer-import", out)
+
+    def test_contexts_and_qualified_queries_without_imports(self):
+        self.repo.write("Sources/App/AnyName.swift",
+                        "struct Home: View {\n @SwiftData.Query var items: [Item]\n"
+                        " @Environment(\\.modelContext) var store\n"
+                        " @SectionedFetchRequest var rows: Rows\n}\n")
+        code, out = self.repo.run("--tree", "--platform", "ios", "--only", "layer-import")
+        self.assertEqual(1, code, out)
+        self.assertEqual(out.count("FAIL rules "), 3)
+
+    def test_storage_layer_and_injected_services_pass(self):
+        self.repo.write("Modules/Sources/Data/Reader.swift",
+                        "import SwiftData\nstruct Reader { func save() { try context.save() } }\n")
+        self.repo.write("Sources/App/NotesView.swift",
+                        'struct NotesView: View { /* nested /* */ @Query */\n'
+                        ' let sample = #"context.insert(item)"# // @FetchRequest\n'
+                        ' func act() { reader.save(item) }\n}\n')
+        self.repo.write("Tests/FakeView.swift", "import SwiftData\n")
+        for platform in ("ios", "macos"):
+            code, out = self.repo.run("--preflight", "--platform", platform, "--only", "layer-import")
+            self.assertEqual(0, code, out)
+
+
 class GlobAndClassTests(unittest.TestCase):
     def test_glob_semantics_match_coast(self):
         self.assertTrue(cr.glob_matches("docs/**", "docs"))

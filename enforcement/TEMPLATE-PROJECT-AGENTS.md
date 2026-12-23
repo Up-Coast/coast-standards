@@ -16,6 +16,7 @@ Check the actual effects of functions you rely on. Follow MOD-14 for deferred wo
 - Respect the builder's original instructions, corrections and exclusions. Resolve routine details yourself. Review the full diff and its effects against those instructions, including anything the builder said to leave alone.
 - Read `full_checks.where` in `{{CONFIG_FILE}}`. Confirm `git config --get core.hooksPath` points to `{{HOOKS_DIR}}`. Report missing tools, rules or hooks. A new clone needs its own hook setup.
 - Test the observable result at the smallest useful boundary. Reuse existing coverage. Check a relevant failure path. Report evidence for each acceptance criterion.
+- Before a long build or test run during adoption or a refactor, run `python3 "{{CHECKS_DIR}}/check_rules.py" --preflight --platform {{PLATFORM}}` from the project root. Resolve staged, pending and tree findings together. Recheck after final edits. A tree-only pass cannot verify a commit.
 - From the repository root, before handing off uncommitted changes, run the following on the checkout. Include failures and unverified results in the handoff. These commands include changes made by others in the same checkout.
 
 ```sh
