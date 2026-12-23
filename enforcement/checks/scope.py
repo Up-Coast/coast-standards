@@ -69,6 +69,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True   # the project's tree stays clean: no __pycache__ beside the checks
 import check_rules  # noqa: E402 — the path classes, the git helper and the tables, beside this file
 import import_matrix  # noqa: E402 — the import readers, beside this file (one reader per language)
 

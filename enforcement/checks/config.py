@@ -35,7 +35,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 
+sys.dont_write_bytecode = True   # the project's tree stays clean: no __pycache__ beside the checks
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULTS_FILE = os.path.join(HERE, "config.default.json")
 FILE_NAME = "config.json"
@@ -258,7 +260,6 @@ def dump(table):
 
 
 if __name__ == "__main__":
-    import sys
     try:
         if "--sh" in sys.argv:
             print(to_sh(load()), end="")

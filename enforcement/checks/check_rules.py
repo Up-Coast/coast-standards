@@ -82,6 +82,7 @@ import unicodedata
 HERE = os.path.dirname(os.path.abspath(__file__))
 SIGNATURES_FILE = os.path.join(HERE, "rules_signatures.json")
 PATHS_FILE = os.path.join(HERE, "paths.json")
+sys.dont_write_bytecode = True   # the project's tree stays clean: no __pycache__ beside the checks
 import layout as _layout  # noqa: E402 — the one table of the paths the layer names (E5.1), beside this file
 import config as _config  # noqa: E402 — the one loader of the project's config (E5.3), beside this file
 LAYOUT = _layout.load()   # the project's layout, read from the working directory (the repository root)
