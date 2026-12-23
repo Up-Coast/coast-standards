@@ -1,8 +1,14 @@
 # What gets checked
 
-*Last updated: 2026-12-22*
+*Last updated: 2026-12-23*
 
 A summary of what the checks look for. The exact rules for your platform are in your project's `docs/domain-rules.md`. Each rule there names the check that enforces it.
+
+## Swift screens and storage
+
+For iOS and macOS, `layer-import` checks SwiftUI screens and recognizable view extensions for direct database queries, context access, reads and writes even without a framework import. Changed files are checked in full, and the tree scan covers untouched screens too. Move storage behind the data module and keep live updates, ordering and error handling intact. Removing an import alone leaves the dependency in place.
+
+This source scan recognizes common SwiftUI declarations, view filenames, context names and SwiftData and Core Data APIs. It cannot resolve arbitrary aliases or trace every call. During review, follow each screen's read and write paths through to storage, including helpers in other files. Check the [preflight](quickstart.md#5-review-the-changes) before expensive verification.
 
 ## Text and translation
 

@@ -1378,6 +1378,11 @@ def main(argv=None):
         for line in secrets:
             print(line)
         return 1
+    if not args.dry_run:
+        import shlex
+        scanner = shlex.quote(os.path.join(adoption.layout["checks_dir"], "check_rules.py"))
+        print(f"Before long builds, run from the project root: python3 {scanner} --preflight --platform {platform}")
+        print("Installation alone does not verify pending changes. Review the diff and run the real commit hook.")
     if args.report_changes:
         print(json.dumps(adoption.written, sort_keys=True))
     return 0

@@ -1,6 +1,6 @@
 # Quickstart
 
-*Last updated: 2026-12-22*
+*Last updated: 2026-12-23*
 
 About ten minutes from an existing project to live checks. You need macOS or Linux, `git`, and Python 3.10 or newer.
 
@@ -72,6 +72,16 @@ What it adds:
 | `AGENTS.md` | Instructions for Codex when you use `--codex` |
 
 ## 5. Review the changes
+
+**Run the rules preflight before a long build or test run**, including when upgrading or moving code. Run it from the project root after each substantial batch of edits and once more with your intended changes staged. The installer prints the command for your platform and checks directory. For a default iOS project use
+
+```sh
+python3 .coast-eng-standards/checks/check_rules.py --preflight --platform ios
+```
+
+The scanner checks the staged changes first, then pending edits and new files, and also runs the whole-tree rules. It reports both versions of a partially staged file when their failures differ. It leaves the index untouched. Review unrelated work separately. A `--tree` pass alone omits added-line checks such as declaration documentation and user-facing strings. A clean checkout cannot replay earlier commits. Use the actual base and head for a committed change.
+
+The preflight covers rules. Formatting, lint, builds, tests and project hooks still need their own results. Do not report completion on the strength of installation or a scanner pass.
 
 In the project directory, run `git status --short`. Stage only the reviewed installation files with `git add -- <paths>`. Check `git diff --cached` and commit on the agreed branch. Push only when authorized.
 

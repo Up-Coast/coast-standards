@@ -69,11 +69,15 @@ SWIFT_SKIP_SUFFIXES = (
 )
 
 
-def swift_literals(src):
+def swift_literals(src, masked=None):
     """[(line, body, text_before)] for every top-level string literal in Swift source, comments skipped."""
     out = []
     i, n = 0, len(src)
     line = 1
+
+    def hide(start, end):
+        if masked is not None:
+            masked[start:end] = ("\n" if c == "\n" else " " for c in src[start:end])
 
     def scan_string(j):
         """src[j] opens a string (after any raw # prefix); returns the index past its close."""
@@ -120,6 +124,7 @@ def swift_literals(src):
             continue
         if c == "/" and src.startswith("//", i):
             end = src.find("\n", i)
+            hide(i, n if end < 0 else end)
             i = n if end < 0 else end
             continue
         if c == "/" and src.startswith("/*", i):
@@ -135,6 +140,7 @@ def swift_literals(src):
                     if src[j] == "\n":
                         line += 1
                     j += 1
+            hide(i, j)
             i = j
             continue
         if c == '"' or (c == "#" and re.match(r'#+"', src[i:i + 8])):
@@ -143,12 +149,22 @@ def swift_literals(src):
             raw = src[start:end]
             body = raw.strip("#")
             body = body[3:-3] if body.startswith('"""') else body[1:-1]
-            out.append((line, body, src[:start]))
+            if masked is None:
+                out.append((line, body, src[:start]))
+            else:
+                hide(start, end)
             line += raw.count("\n")
             i = end
             continue
         i += 1
     return out
+
+
+def swift_code(src):
+    """Blank Swift strings and comments while preserving source locations."""
+    masked = list(src)
+    swift_literals(src, masked)
+    return "".join(masked)
 
 
 def swift_text_outside_interpolation(body):

@@ -4,6 +4,19 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.8.3 — 2026-12-23
+
+Find pending rule failures before builds and detect direct storage access in Swift screens.
+
+### Fixed
+
+- The new `check_rules.py --preflight` checks the index, pending edits and tree rules together before expensive builds. A tree-only scan now states its limited scope.
+- Swift screens and their extensions are checked for direct database access even when no import was added. Existing screen violations can now block the tree check on iOS and macOS.
+
+### Upgrading
+
+Run the installer again and follow its printed preflight command before building. Review any existing Swift screen findings and move storage operations behind the data module. The normal commit hook and tests still apply.
+
 ## 4.8.2 — 2026-12-22
 
 Find a project's modules only among the files git lists, so build output is never read as modules.
