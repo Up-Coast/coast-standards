@@ -85,7 +85,8 @@ class RealXcodeTests(unittest.TestCase):
     def scheme(self):
         status, out = self.run_tool("xcodebuild", "-list", "-json")
         self.assertEqual(status, 0, out)
-        table = json.loads(out[out.index("{"):])
+        # xcodebuild writes notes after the table; read the first JSON value and leave the rest.
+        table, _end = json.JSONDecoder().raw_decode(out[out.index("{"):])
         schemes = (table.get("workspace") or table.get("project") or {}).get("schemes") or []
         self.assertTrue(schemes, out)
         return "Throwaway" if "Throwaway" in schemes else schemes[0]
@@ -121,7 +122,7 @@ class RealXcodeTests(unittest.TestCase):
         def simulators():
             status, out = self.run_tool("xcrun", "simctl", "list", "devices", "-j", cwd=self.root)
             self.assertEqual(status, 0, out)
-            table = json.loads(out[out.index("{"):])
+            table, _end = json.JSONDecoder().raw_decode(out[out.index("{"):])
             return {device["udid"]: device.get("state") for devices in table["devices"].values() for device in devices}
 
         before = simulators()
