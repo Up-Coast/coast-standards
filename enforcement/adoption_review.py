@@ -92,16 +92,22 @@ def scan_rows(platform, code_files):
 
     rows = []
     status, out = run_check("check_rules.py", "--tree", "--platform", platform)
-    tree = [line for line in out.splitlines() if line.startswith("FAIL ")]
     counted = {}
     for line in out.splitlines():
         parts = line.split()
         if len(parts) > 4 and parts[1] == "ratchet" and parts[3].isdigit() and int(parts[3]) > 0:
             counted[parts[2].rstrip(":")] = int(parts[3])
-    if scanner_report(out) is None:
+    report = scanner_report(out)
+    if report is None:
         return [row("rules, whole tree", f"NOT MEASURED: the scanner did not finish ({last_line(out, status)})"),
                 row("rules, existing code", "NOT MEASURED: the scanner did not finish")]
-    rows.append(row("rules, whole tree", f"{len(tree)} refusal(s)" + (f": {some(sorted({line.split()[2] for line in tree}))}" if tree else "")
+    tree = report.get("failures", [])
+    by_tree_rule = collections.Counter(failure.get("id", "?") for failure in tree)
+    words = f"{len(tree)} refusal(s)"
+    if tree:
+        words += (f" in {len({failure.get('path') for failure in tree})} file(s): {some(f'{name} {count}' for name, count in by_tree_rule.most_common())}. "
+                  "With the checks installed, a push to the default branch is refused until these are fixed or a person excuses them")
+    rows.append(row("rules, whole tree", words
                     + (f"; counted against a baseline: {some(f'{name} {count}' for name, count in sorted(counted.items()))}" if counted else "")))
     by_rule, unread = collections.Counter(), 0
     for start in range(0, len(code_files), FILES_PER_SCAN):

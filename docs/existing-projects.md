@@ -24,7 +24,7 @@ The measurement is the block that starts with `Where this project stands`:
 | Row | What it counts | Where it comes from |
 |---|---|---|
 | `installation` | The installed version and layout, if any. An installation in the older `.coast` folder is read where it is. | The state folder |
-| `rules, whole tree` | Refusals from the rules that read the whole tree, and the counts a baseline would hold. | `check_rules.py --tree` |
+| `rules, whole tree` | Refusals from the rules that read the whole tree, by rule, and the counts a baseline would hold. Once the checks are installed, these refusals block a push to the default branch. | `check_rules.py --tree` |
 | `rules, existing code` | Lines the rules would refuse if they were written today, by rule. | `check_rules.py --files` over every code file |
 | `modules` | The modules the module check recognises, with their kinds. | `import_matrix.py` |
 | `module rules` | Entry, layering and cycle failures between those modules. | `import_matrix.py` |

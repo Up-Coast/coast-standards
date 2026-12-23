@@ -189,6 +189,9 @@ class CompliantAppTests(PreviewCase):
         self.project.commit("a feature that skips the interface")
         block, found = rows(self.preview())
         self.assertTrue(found["module rules"].startswith("1 failure(s)"), block)
+        # The whole-tree scan refuses the same import. The row counts it by rule and says what it will block.
+        self.assertTrue(found["rules, whole tree"].startswith("1 refusal(s) in 1 file(s): import-matrix 1."), block)
+        self.assertIn("a push to the default branch is refused until these are fixed or a person excuses them", found["rules, whole tree"])
 
 
 class LayoutTests(PreviewCase):
