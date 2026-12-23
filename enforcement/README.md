@@ -1,6 +1,6 @@
 # Rules enforcement: design and build plan
 
-*Last updated: 2026-12-22*
+*Last updated: 2026-12-23*
 
 ## Summary
 
@@ -399,7 +399,7 @@ Two pushes running in the same working tree interfere: their builds cross, and t
 
 ### 4.10 Where the checks run
 
-The checks follow how a team works: an engineer's own work is checked when they finish it, the merge to the default branch keeps only quick checks, the whole set runs after the merge on another machine, and deploys happen when someone asks or on a schedule. The setups for builders are in [docs/where-the-checks-run.md](../docs/where-the-checks-run.md).
+The checks follow how a team works: an engineer's own work is checked when they finish it, the merge to the default branch keeps only quick checks, the whole set runs after the merge where the project set up a runner, or by hand with `nightly.py verify` before a deploy, and deploys happen when someone asks or on a schedule the project installed. The setups for builders are in [docs/where-the-checks-run.md](../docs/where-the-checks-run.md).
 
 | Moment | Check | Where it lives |
 |---|---|---|
@@ -407,6 +407,7 @@ The checks follow how a team works: an engineer's own work is checked when they 
 | Push to the default branch, `full_checks.where: push` | Every seat, on what the push changed | `pre-push` |
 | Push to the default branch, `after-merge` | The quick seats, and `own-checks` on content no finish-time check passed | `pre-push`, `own_checks.py --range` |
 | After the merge | Every seat, once per set of commits | `nightly.py check` in `ci/main-check.yml`, or Xcode Cloud with `ci/ci_post_clone.sh` |
+| Before a deploy, by hand | Every seat the records do not already prove for the exact remote commit | `nightly.py verify` |
 | Red default branch | The fixer agent, then one line to the builder | `nightly.py fix` |
 | Nightly | Check, fix, deploy; a deploy that fails goes to the fixer agent and is run again | `nightly.py deploy` on a schedule from `nightly.py schedule --print` |
 

@@ -309,6 +309,200 @@ class CheckAndFixTest(unittest.TestCase):
         self.assertNotIn("Fix it before other work", out)
 
 
+class VerifyTest(unittest.TestCase):
+    """``nightly.py verify``: the check before a deploy, by hand, with no scheduler and no runner.
+    The deploy command in these projects is the fixture's fake; verify never runs it."""
+
+    def make(self, **config):
+        repo = TeamRepo(config=config)
+        self.addCleanup(repo.cleanup)
+        return repo
+
+    def test_a_green_commit_is_verified_recorded_and_never_deployed(self):
+        repo = self.make()
+        status, out, err = repo.run("nightly", "verify")
+        self.assertEqual(status, 0, out + err)
+        self.assertIn(f"verify: VERIFIED {repo.head()} on main.", out)
+        self.assertIn("Deploy this commit and no other. The deploy command on record: echo deployed", out)
+        self.assertEqual(repo.lines("deploy"), [], "verify never deploys")
+        record = repo.branch_records()[-1]
+        self.assertEqual((record["kind"], record["sha"], record["failed"], record["checkout_verified"]),
+                         ("local", repo.head(), [], True))
+
+    def test_valid_evidence_for_the_same_commit_is_reused(self):
+        repo = self.make()
+        self.assertEqual(repo.run("nightly", "verify")[0], 0)
+        status, out, _ = repo.run("nightly", "verify")
+        self.assertEqual(status, 0)
+        self.assertIn("already passed", out)
+        self.assertIn(f"verify: VERIFIED {repo.head()}", out)
+        self.assertEqual(len(repo.battery_calls()), 1, "the same inputs are not checked twice")
+
+    def test_a_stale_record_does_not_verify_a_newer_commit(self):
+        repo = self.make()
+        self.assertEqual(repo.run("nightly", "verify")[0], 0)
+        old = repo.head()
+        repo.write("src/b.ts", "export const b = 2\n")
+        new = repo.commit("more work", push=True)
+        status, out, _ = repo.run("nightly", "verify")
+        self.assertEqual(status, 0)
+        self.assertEqual(repo.battery_calls()[-1]["args"], ["--full", "--since", old], "what changed since is checked")
+        self.assertIn(f"verify: VERIFIED {new}", out)
+
+    def test_a_failed_test_is_not_verified_and_a_fix_recovers_by_rerunning_what_failed(self):
+        repo = self.make()
+        repo.set_state("red")
+        status, out, err = repo.run("nightly", "verify")
+        self.assertEqual(status, 1, out + err)
+        self.assertIn("verify: NOT VERIFIED.", err)
+        self.assertIn("Do not deploy.", err)
+        self.assertIn("Then run again: python3 .coast-eng-standards/checks/nightly.py verify", err)
+        self.assertNotIn("VERIFIED " + repo.head(), out)
+        fixed = repo.set_state("green")
+        status, out, err = repo.run("nightly", "verify")
+        self.assertEqual(status, 0, out + err)
+        self.assertEqual(repo.battery_calls()[-1]["retry"], ["tests/a.test.ts"], "the failed test file runs again")
+        self.assertIn(f"verify: VERIFIED {fixed}", out)
+        self.assertEqual(repo.lines("deploy"), [])
+
+    def test_an_incomplete_result_is_not_verified_and_the_whole_set_runs_next_time(self):
+        repo = self.make()
+        Path(repo.scripts["battery"]).write_text('print("nothing ran")', encoding="utf-8")
+        status, _, err = repo.run("nightly", "verify")
+        self.assertEqual(status, 1)
+        self.assertIn("NOT VERIFIED", err)
+        self.assertEqual(repo.branch_records()[-1]["failed"], ["battery"])
+        Path(repo.scripts["battery"]).write_text('import json, os, sys\n'
+                                                 'open(os.environ["STUB_LOG"], "a").write(json.dumps({"args": sys.argv[1:], "retry": None}) + "\\n")\n'
+                                                 'print("gate-time build 1 ok")\nprint("gate-time tests 1 ok")\n', encoding="utf-8")
+        status, out, err = repo.run("nightly", "verify")
+        self.assertEqual(status, 0, out + err)
+        self.assertEqual(repo.battery_calls()[-1]["args"], ["--full"], "an incomplete record proves nothing")
+
+    def test_a_missing_runner_is_not_verified(self):
+        repo = self.make()
+        usual = repo.env
+        repo.env = lambda **extra: dict(usual(**extra), COAST_STANDARDS_FULL_COMMAND="/nonexistent/battery-runner")
+        status, out, err = repo.run("nightly", "verify")
+        self.assertEqual(status, 1, out + err)
+        self.assertIn("the command could not start", out)
+        self.assertIn("NOT VERIFIED", err)
+        self.assertNotIn("verify: VERIFIED", out)
+        repo.env = usual
+        status, out, err = repo.run("nightly", "verify")
+        self.assertEqual(status, 0, out + err)
+        self.assertIn(f"verify: VERIFIED {repo.head()}", out)
+
+    def test_uncommitted_or_untracked_work_cannot_be_verified(self):
+        for change in (("src/a.ts", "dirty"), ("src/new.ts", "untracked")):
+            with self.subTest(change=change):
+                repo = self.make()
+                repo.write(*change)
+                status, _, err = repo.run("nightly", "verify")
+                self.assertEqual(status, 2)
+                self.assertIn("FAIL verify HEAD:0:not-ready: tracked files have changes or untracked files are present", err)
+                self.assertEqual(repo.battery_calls(), [])
+
+    def test_a_work_branch_cannot_be_verified(self):
+        repo = self.make()
+        repo.git("switch", "-qc", "work")
+        status, _, err = repo.run("nightly", "verify")
+        self.assertEqual(status, 2)
+        self.assertIn("the checkout is on work, not main", err)
+        self.assertEqual(repo.battery_calls(), [])
+
+    def test_a_commit_the_remote_does_not_have_cannot_be_verified(self):
+        repo = self.make()
+        repo.write("src/b.ts", "local only")
+        repo.commit("not pushed")
+        status, _, err = repo.run("nightly", "verify")
+        self.assertEqual(status, 2)
+        self.assertIn("FAIL verify", err)
+        self.assertIn("git pull --ff-only origin main", err)
+        self.assertEqual(repo.battery_calls(), [])
+
+    def test_a_checkout_behind_the_remote_is_told_to_pull_and_is_never_pulled_for_it(self):
+        repo = self.make()
+        behind = repo.head()
+        tip = repo.git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "newer")
+        repo.git("push", "-q", "origin", tip + ":refs/heads/main")
+        status, _, err = repo.run("nightly", "verify")
+        self.assertEqual(status, 2)
+        self.assertIn("git pull --ff-only origin main", err)
+        self.assertEqual(repo.head(), behind, "verify does not move the checkout")
+        self.assertEqual(repo.battery_calls(), [])
+
+    def test_a_candidate_that_moves_during_the_checks_is_not_verified(self):
+        repo = self.make()
+        with open(repo.scripts["battery"], "a", encoding="utf-8") as handle:
+            handle.write("""
+import subprocess
+tip = subprocess.check_output(["git", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "new"], text=True).strip()
+subprocess.run(["git", "push", "-q", "origin", tip + ":refs/heads/main"], check=True)
+""")
+        status, out, err = repo.run("nightly", "verify")
+        self.assertEqual(status, 2, out + err)
+        self.assertIn(":0:moved: cannot confirm the verified commit at the remote default branch", err)
+        self.assertNotIn("verify: VERIFIED", out)
+
+    def test_a_tree_changed_during_the_checks_is_not_verified(self):
+        repo = self.make()
+        with open(repo.scripts["battery"], "a", encoding="utf-8") as handle:
+            handle.write('open("src/a.ts", "w").write("dirty")\n')
+        status, out, err = repo.run("nightly", "verify")
+        self.assertEqual(status, 2, out + err)
+        self.assertNotIn("verify: VERIFIED", out)
+        self.assertEqual(repo.branch_records(), [])
+
+    def test_a_project_with_no_remote_verifies_its_local_default_branch(self):
+        repo = TeamRepo(remote=False)
+        self.addCleanup(repo.cleanup)
+        status, out, err = repo.run("nightly", "verify")
+        self.assertEqual(status, 0, out + err)
+        self.assertIn("this repository has no remote; the local main is the candidate", out)
+        self.assertIn(f"verify: VERIFIED {repo.head()}", out)
+
+
+class PendingTest(unittest.TestCase):
+    """The pending line: a fact and the command, shown only where the whole set is left to a later run."""
+
+    def make(self, **config):
+        repo = TeamRepo(config=config)
+        self.addCleanup(repo.cleanup)
+        return repo
+
+    def test_checks_inside_the_push_have_nothing_pending(self):
+        repo = self.make()
+        self.assertEqual(repo.run("nightly", "pending")[1], "")
+        self.assertEqual(repo.run("nightly", "red", "--pending")[1], "")
+
+    def test_after_merge_with_no_record_names_the_pending_commit_and_the_command(self):
+        repo = self.make(full_checks={"where": "after-merge"})
+        out = repo.run("nightly", "pending")[1]
+        self.assertEqual(len(out.strip().splitlines()), 1)
+        self.assertIn(f"Full checks are PENDING on the default branch at {repo.head()[:8]}: no full run is on record", out)
+        self.assertIn("Nothing on record says a runner will check it.", out)
+        self.assertIn("python3 .coast-eng-standards/checks/nightly.py verify", out)
+        self.assertEqual(repo.run("nightly", "red")[1], "", "red alone stays one line when red, nothing otherwise")
+
+    def test_a_verified_commit_is_not_pending_and_a_newer_one_is(self):
+        repo = self.make(full_checks={"where": "after-merge"})
+        self.assertEqual(repo.run("nightly", "verify")[0], 0)
+        self.assertEqual(repo.run("nightly", "pending")[1], "")
+        repo.write("src/b.ts", "export const b = 2\n")
+        repo.commit("more work", push=True)
+        out = repo.run("nightly", "red", "--pending")[1]
+        self.assertIn("1 commit(s) since the last full run that passed", out)
+
+    def test_a_red_commit_shows_the_red_line_and_not_the_pending_line(self):
+        repo = self.make(full_checks={"where": "after-merge"})
+        repo.set_state("red")
+        repo.run("nightly", "check")
+        out = repo.run("nightly", "red", "--pending")[1]
+        self.assertIn("The default branch is RED on record", out)
+        self.assertNotIn("PENDING", out)
+
+
 class ScheduleTest(unittest.TestCase):
     def test_each_printed_schedule_carries_the_deploy_time(self):
         repo = TeamRepo(config={"deploy": {"time": "04:05"}}, remote=False)

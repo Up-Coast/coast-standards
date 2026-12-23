@@ -551,6 +551,12 @@ class RulesAtStart(HookCase):
         self.assertEqual(module.red_main_line(self.repo.path, checks),
                          ["The default branch is RED on record: abc failed: tests"])
         with open(nightly, "w", encoding="utf-8") as handle:
+            handle.write("import sys\nassert sys.argv[1:] == ['red', '--pending'], sys.argv\n"
+                         "print('Full checks are PENDING on the default branch at abc: run nightly.py verify')\n")
+        self.assertEqual(module.red_main_line(self.repo.path, checks),
+                         ["Full checks are PENDING on the default branch at abc: run nightly.py verify"],
+                         "pending verification and its command are shown at session start")
+        with open(nightly, "w", encoding="utf-8") as handle:
             handle.write("pass\n")
         self.assertEqual(module.red_main_line(self.repo.path, checks), [])
         os.remove(nightly)

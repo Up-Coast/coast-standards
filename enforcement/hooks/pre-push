@@ -279,7 +279,9 @@ wants() {
   gate_seat=$1
   if [ "$after_merge" = 1 ]; then
     case "$1" in
-      build|tests) printf 'gate: %s — runs after the merge (full_checks.where)\n' "$1"; return 1 ;;
+      build|tests)
+        printf 'gate: %s — NOT RUN in this push (full_checks.where is after-merge); pending until a full run\n' "$1"
+        left_pending=1; return 1 ;;
     esac
   fi
   seat_allowed "$1" "${config_seats_off:-}" "$1" || return 1
@@ -1072,8 +1074,14 @@ own_wants() {  # <piece>
   if [ "$1" = types ]; then excuse_seat=build; else excuse_seat=$1; fi
   seat_allowed "$1" "${config_own_checks_off:-}" "$excuse_seat"
 }
-own_skip() {  # <piece> <why>
+own_skip() {  # <piece> <why>: a piece that has nothing to judge, for a reason the hook proved
   printf 'gate: %s SKIPPED — %s\n' "$1" "$2"
+}
+# <piece> <why>: a piece that had something to judge and could not. own_checks.py reads the
+# gate-unjudged line: the result is NOT JUDGED, never a pass, and the commit or push is refused.
+own_unjudged() {
+  printf 'gate: %s NOT JUDGED — %s\n' "$1" "$2"
+  printf 'gate-unjudged %s %s\n' "$1" "$2"
 }
 piece_done() {  # <piece>: a piece that ran nothing is recorded as skipped; its gate-time line is printed
   [ "$timed_seat" = "$1" ] || note_seat_time "$1" 0 skipped
@@ -1099,7 +1107,9 @@ if [ "$mode" = own ]; then
         piece_done types
         if own_wants tests; then
           if [ "$scope_modules" != 1 ]; then
-            own_skip tests "the package's graph was not read ($scope_reason), so no related test is known; the whole suite runs with the battery"
+            # No proven link from the change to its tests: the whole suite is the only honest run.
+            printf 'gate: tests — the whole suite: the package graph gave no test selection (%s)\n' "$scope_reason"
+            run "tests (the whole package)" tests_seat swift test
           elif [ -z "$scope_test_targets" ]; then
             own_skip tests "no test target depends on what changed ($scope_targets)"
           else
@@ -1140,7 +1150,8 @@ if [ "$mode" = own ]; then
           # shellcheck disable=SC2046
           run "tests (affected modules: $scope_test_targets)" guarded_tests ./gradlew --quiet $(gradle_tasks test $scope_test_targets)
         else
-          own_skip tests "the module graph was not read ($scope_reason), so no affected module is known; the tests run with the battery"
+          printf 'gate: tests — the whole suite: the module graph gave no test selection (%s)\n' "$scope_reason"
+          run "tests (every module)" guarded_tests ./gradlew --quiet test
         fi
       fi
       piece_done tests
@@ -1177,8 +1188,12 @@ if [ "$mode" = own ]; then
         elif [ "$runner" = vitest ]; then
           run "tests (vitest, $direct_count test file(s))" \
             guarded_tests remember_failures vitest with_listing "$scope_direct_tests_listing" npx --no-install vitest run --passWithNoTests
+        elif [ -z "$runner" ]; then
+          own_unjudged tests "package.json has no test script, so the $direct_count test file(s) for this change cannot run; add a test script"
         else
-          own_skip tests "the test script is not jest or vitest, so the hook cannot name test files to it; the whole suite runs after the merge"
+          # The hook cannot name test files to this runner, so the tests of this change run with the rest.
+          printf 'gate: tests — the whole suite: the test script (%s) is not jest or vitest, so no test file can be named to it\n' "$runner"
+          run "tests (npm test, the whole suite)" guarded_tests npm test --silent
         fi
       fi
       piece_done tests
@@ -1197,7 +1212,14 @@ if [ "$mode" = own ]; then
       fi
       piece_done types
       if own_wants tests; then
-        if [ "$scope_tests" = 0 ]; then
+        if [ "$scope_modules" != 1 ]; then
+          printf 'gate: tests — the whole suite: the import graph gave no test selection (%s)\n' "$scope_reason"
+          if python3 -c 'import pytest' 2>/dev/null; then
+            run "tests (pytest, the whole suite)" guarded_tests env PYTHONWARNINGS=error python3 -m pytest -q
+          else
+            run "tests (unittest, the whole suite)" guarded_tests env PYTHONWARNINGS=error python3 -m unittest discover -q
+          fi
+        elif [ "$scope_tests" = 0 ]; then
           own_skip tests "no test file imports what changed ($scope_reason)"
         else
           python_listed_tests "$scope_tests test file(s) reached by the change" "$scope_tests_listing"
@@ -1626,5 +1648,10 @@ fi
 if [ "$mode" = full ] && [ "$seats" = all ] && [ -f "$checks/project_docs.py" ]; then
   python3 "$checks/project_docs.py" --platform "$platform" --write ||
     printf 'gate: WARNING — project reference was not refreshed. Run project_docs.py --write to diagnose.\n' >&2
+fi
+if [ "${left_pending:-0}" = 1 ]; then
+  # A fact and a command. Nothing here knows whether a runner exists, so nothing here promises one.
+  printf 'gate: PENDING — the build and the tests did not run in this push, and nothing here schedules them.\n'
+  printf 'gate: PENDING — before a deploy, on a clean checkout of the default branch: python3 %s/nightly.py verify\n' "$checks"
 fi
 printf 'gate: selected checks finished\n'

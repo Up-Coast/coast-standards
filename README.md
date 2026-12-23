@@ -1,6 +1,6 @@
 # Coast Engineering Standards
 
-*Last updated: 2026-12-22*
+*Last updated: 2026-12-23*
 
 Engineering rules for software built with AI coding agents, and the checks that enforce them.
 
@@ -195,7 +195,7 @@ The same file also sets:
 - `rules.retired_words`: extra words the scanner refuses.
 - `auto_update`: check for same-major updates when Claude Code starts (default `true`).
 - `ratchet_days`: how far out a new baseline's deadline is (default 90).
-- `full_checks.where`: run the whole set of checks inside the push (`push`, the default) or after the merge on another machine (`after-merge`).
+- `full_checks.where`: run the whole set of checks inside the push (`push`, the default) or leave the build and the tests to a full run after the merge (`after-merge`). That run needs a runner you set up, or `nightly.py verify` by hand before a deploy.
 - `own_checks`: the pieces and time limit of the check that runs when an AI agent ends its turn.
 - `deploy`, `fixer`, `notify`: the [nightly deploy](docs/options.md#the-nightly-deploy), optional fixer and notifications. Use a dedicated clean checkout. The first check after upgrading from a version before 4.4.1 runs in full.
 

@@ -8,8 +8,21 @@
                                         that fails goes to the agent and is run again
     nightly.py schedule --print launchd|cron|systemd
                                         what runs ``nightly.py deploy`` at deploy.time; it only prints
-    nightly.py red                      one line when the newest record for the remote's default branch
-                                        is red, nothing when green (the line a session starts with)
+    nightly.py red [--pending]          one line when the newest record for the remote's default branch
+                                        is red, nothing when green (the line a session starts with);
+                                        with --pending also one line when full checks are pending on it
+    nightly.py verify [--runner TEXT]   the check before a deploy, started by hand on this machine: no
+                                        scheduler, no hosted runner. The clean checkout must be the remote
+                                        default branch's exact commit; the checks the records do not
+                                        already prove for it run (full_check run); the commit is confirmed
+                                        unchanged; then VERIFIED <sha> is printed. It never pulls and never
+                                        deploys. Exit 0 verified, 1 a check failed, 2 nothing could be judged.
+    nightly.py pending                  the pending line alone: nothing when the default branch's commit has
+                                        a passing full run on record
+
+The pending line appears when ``full_checks.where`` is ``after-merge`` and no passing run on record is
+for the default branch's exact commit. It states what is on record and the command; nothing in this file
+promises that a runner or a schedule will check the commit.
 
 The settings come from the project's config: ``deploy.command``, ``deploy.nightly``, ``deploy.time``,
 ``fixer.command`` (the agent; its last argument is the prompt), ``fixer.attempts``,
@@ -184,6 +197,78 @@ def fix_loop(root, table, red, runner):
     return last, pending, attempts
 
 
+def verify_command(root):
+    """The command that verifies the default branch's commit on this machine, as typed from the project's root."""
+    return f"python3 {shlex.quote(layout_table.load(root).value('checks_dir') + '/nightly.py')} verify"
+
+
+def default_tip(root, remote):
+    """The remote default branch's commit as this checkout last saw it, else HEAD."""
+    tip = None
+    if remote:
+        tip = runs.git_out(root, "rev-parse", "--verify", "-q", f"refs/remotes/{remote}/{runs.default_branch(root, remote)}")
+    return tip or runs.head_sha(root)
+
+
+def pending_line(root, all_records, tip, table):
+    """One line when the whole set of checks is left to a later run and no passing run on record is
+    for ``tip`` itself; else None. A red record is the red line's to report."""
+    if ((table.get("full_checks") or {}).get("where") or "push") != "after-merge" or not tip:
+        return None
+    record = full_check.verified_prior(root, all_records, tip)
+    if record is not None and not runs.passed(record):
+        return None
+    if record is not None and record.get("sha") == tip:
+        return None
+    if record is None:
+        standing = "no full run is on record for it or for any commit before it"
+    else:
+        count = runs.git_out(root, "rev-list", "--count", f"{record['sha']}..{tip}") or "?"
+        standing = f"{count} commit(s) since the last full run that passed ({full_check.describe(record)})"
+    return (f"Full checks are PENDING on the default branch at {full_check.short(tip)}: {standing}. Nothing on record "
+            f"says a runner will check it. Before a deploy, run on a clean checkout of it: {verify_command(root)}")
+
+
+def verify(root, runner):
+    """The check before a deploy, by hand. Only VERIFIED (exit 0) authorizes a deploy of the printed commit."""
+    table = runs.load_config(root)
+    remote = runs.remote_name(root)
+    branch = runs.default_branch(root, remote)
+    again = f"Then run again: {verify_command(root)}"
+    reason = not_ready(root, remote)
+    if reason:
+        print(f"FAIL verify HEAD:0:not-ready: {reason}. Check out {branch} with nothing uncommitted and nothing "
+              f"untracked. {again}", file=sys.stderr)
+        return 2
+    head = runs.head_sha(root)
+    reason = release_problem(root, remote, head)
+    if reason:
+        print(f"FAIL verify {full_check.short(head)}:0:not-the-remote-commit: {reason}. This checkout must be the "
+              f"exact commit at {remote}/{branch}: run `git pull --ff-only {remote} {branch}`, or push what the "
+              f"remote does not have. {again}", file=sys.stderr)
+        return 2
+    if not remote:
+        print(f"verify: this repository has no remote; the local {branch} is the candidate")
+    status, checked = full_check.run(root, kind="local", runner=runner or "local")
+    if status != 0 and checked is None:
+        print(f"verify: NOT VERIFIED. The checks could not run on {full_check.short(head)}; the line above says why. "
+              f"Do not deploy. {again}", file=sys.stderr)
+        return 2
+    if status != 0:
+        print(f"verify: NOT VERIFIED. {full_check.describe(checked)}. Do not deploy. Fix the cause and land it on "
+              f"{branch}. The next run repeats what failed and checks what changed. {again}", file=sys.stderr)
+        return 1
+    reason = release_problem(root, remote, head)
+    if reason:
+        print(f"FAIL verify {full_check.short(head)}:0:moved: {reason}. The candidate changed while it was checked, "
+              f"so nothing is verified. Do not deploy. {again}", file=sys.stderr)
+        return 2
+    command = ((table.get("deploy") or {}).get("command") or "").strip()
+    print(f"verify: VERIFIED {head} on {branch}. Every check passed on this exact commit and it did not move. "
+          "Deploy this commit and no other." + (f" The deploy command on record: {command}" if command else ""))
+    return 0
+
+
 def record_pending(root, pending, **fields):
     if pending is not None:
         _, note = runs.record(root, dict(pending, **fields))
@@ -295,14 +380,18 @@ def deploy(root, runner, deploy_fixes=0):
     return 0
 
 
-def red(root):
+def standing(root):
+    """``(red line, pending line)`` for the remote's default branch; each None when it has nothing to say."""
+    table = runs.load_config(root)
+    tip = default_tip(root, runs.remote_name(root))
+    all_records = runs.records(root, fetch=True, table=table)
+    return red(root, all_records, tip), pending_line(root, all_records, tip, table)
+
+
+def red(root, all_records=None, tip=None):
     """The session-start line: one line when the newest record for the remote's default branch is red."""
-    remote = runs.remote_name(root)
-    tip = None
-    if remote:
-        tip = runs.git_out(root, "rev-parse", "--verify", "-q", f"refs/remotes/{remote}/{runs.default_branch(root, remote)}")
-    tip = tip or runs.head_sha(root)
-    record = runs.covering(root, runs.records(root, fetch=True), tip)
+    tip = tip or default_tip(root, runs.remote_name(root))
+    record = runs.covering(root, runs.records(root, fetch=True) if all_records is None else all_records, tip)
     if record is None or runs.passed(record):
         return None
     tests = record.get("failed_tests") or []
@@ -414,11 +503,12 @@ SCHEDULERS = {"launchd": launchd, "cron": cron, "systemd": systemd}
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="nightly.py", description="A red default branch, and the nightly deploy.")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("check", "fix", "deploy"):
+    for name in ("check", "fix", "deploy", "verify"):
         sub.add_parser(name).add_argument("--runner")
     schedule = sub.add_parser("schedule")
     schedule.add_argument("--print", dest="form", required=True, choices=sorted(SCHEDULERS))
-    sub.add_parser("red")
+    sub.add_parser("red").add_argument("--pending", action="store_true")
+    sub.add_parser("pending")
     args = parser.parse_args(argv)
     root = runs.project_root()
     if not root:
@@ -430,12 +520,15 @@ def main(argv=None):
         return fix(root, args.runner)
     if args.command == "deploy":
         return deploy(root, args.runner)
+    if args.command == "verify":
+        return verify(root, args.runner)
     if args.command == "schedule":
         print(SCHEDULERS[args.form](schedule_values(root, runs.load_config(root))), end="")
         return 0
-    line = red(root)
-    if line:
-        print(line)
+    red_line, pending = standing(root)
+    for line in ([red_line] if args.command == "red" else []) + ([pending] if args.command == "pending" or args.pending else []):
+        if line:
+            print(line)
     return 0
 
 

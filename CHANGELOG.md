@@ -4,6 +4,23 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+### Added
+
+- **`nightly.py verify` checks a commit before a deploy, by hand.** It needs no scheduler and no hosted runner. It refuses a work branch, uncommitted or untracked files, and a checkout that is not the remote default branch's exact commit. It reuses a passing record for the same commit, confirms the commit did not move during the checks, and prints `VERIFIED <commit>`. It never pulls and never deploys.
+- **Pending full checks are shown with their command.** Under `full_checks.where: after-merge`, the push ends with `gate: PENDING` lines, and a session start shows one line while the default branch's commit has no passing full run on record. `nightly.py pending` prints that line.
+
+### Changed
+
+- **A commit is refused when its finish-time check was not judged.** `own_checks.py --staged` and `--range` now exit 2 with `FAIL … own-checks:0:not-judged: <reason>` and the command that judges the files. Before, the commit went through. The causes: a time limit, a busy machine lock, an interrupted run, a missing hook, selected tests that ran nothing, and a run that ended before every piece reported.
+- **A push under `after-merge` no longer says the build and tests run after the merge.** It says they did not run and are pending. The checks cannot know whether a runner exists.
+- **The finish-time tests run the whole suite when no test selection is proven.** This covers a Swift package or Gradle project whose module graph gave no selection, a web test script that is not Jest or Vitest, and a Python change the import graph does not cover. Before, the tests were skipped and the check passed.
+
+### Fixed
+
+- A finish-time run that exits 0 without a result for format, lint, types and tests is not judged. Before, it passed.
+- An interrupted finish-time check stops its test processes, releases the machine lock and records the result as not judged.
+- A web project with test files for a change and no test script reports the tests as not judged. Before, they were skipped.
+
 ## 4.8.3 — 2026-12-23
 
 Find pending rule failures before builds and detect direct storage access in Swift screens.

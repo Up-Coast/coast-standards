@@ -1,6 +1,6 @@
 # Options
 
-*Last updated: 2026-12-22*
+*Last updated: 2026-12-23*
 
 Every setting you can change, and where it lives. The installer creates all of these files in a `.coast-eng-standards/` folder in your project.
 
@@ -372,11 +372,24 @@ To stay on one release, set `"auto_update": false` in `.coast-eng-standards/conf
 
 When Claude Code ends its turn, the `own-checks-at-stop` session hook checks the files that agent changed in this session. It runs the formatter, the linter, the type checker and the changed files' own tests. While any of them fails, the agent cannot end its turn, and it is shown the failures.
 
-Codex and other editors can run `python3 .coast-eng-standards/checks/own_checks.py --worktree` from the project. It checks current changes against HEAD and untracked code, including other people’s edits in the same checkout. It returns a nonzero status if checks fail or time out.
+Codex and other editors can run `python3 .coast-eng-standards/checks/own_checks.py --worktree` from the project. It checks current changes against HEAD and untracked code, including other people’s edits in the same checkout. It exits 0 when the checks passed, 1 when a check failed and 2 when nothing was judged.
 
 The cache matches each checked file by path and content in one checkout. It also watches file names, sizes, modes, modification times and package-manager metadata. Staging or committing unchanged files can reuse the check. A change elsewhere in the checkout can invalidate it. Environment or service changes may be invisible to this cache. The deployment checks still apply.
 
 The `pre-commit` hook runs the same check on the staged code files, because Claude Code loads the session hooks only when it is opened in the project's folder and git runs its hooks wherever the session was opened. Files the session's check already passed, unchanged, are not checked again. A staged file with changes that are not staged is refused. `own-checks` in `seats.off` switches off the commit run and the push step.
+
+A check that reaches no verdict is `NOT JUDGED`. It is never a pass and is never cached.
+
+| Where | A failed check | Not judged |
+|---|---|---|
+| The end of a Claude Code turn | The turn cannot end (exit 2) | The turn ends. The reason and the command that judges the files are printed. |
+| `own_checks.py --staged` (the commit) | Refused, exit 1 | Refused, exit 2, `FAIL pre-commit own-checks:0:not-judged: <reason>` |
+| `own_checks.py --range` (the push under `after-merge`) | Refused, exit 1 | Refused, exit 2 |
+| `own_checks.py --worktree` | Exit 1 | Exit 2 |
+
+The causes are a time limit, a busy machine lock, an interrupted run, a missing hook, selected tests that ran nothing, a piece that could not run what it selected, and a run that ended before every piece reported. [The commit was refused: NOT JUDGED](where-the-checks-run.md#the-commit-was-refused-not-judged) lists the fix for each. `own_checks.py --status` prints the last result and, for a result that was not judged, the reason and the command.
+
+When the checks cannot tell which tests a change reaches, the tests piece runs the whole suite and prints the reason: a Swift package or Gradle project whose module graph gave no selection, a web project whose test script is not Jest or Vitest, a Python change the import graph does not cover.
 
 | Platform | Format | Lint | Types | Tests |
 |---|---|---|---|---|
@@ -388,14 +401,14 @@ The `pre-commit` hook runs the same check on the staged code files, because Clau
 
 - The check can reuse a pass for matching paths, contents and checkout inputs.
 - Checks from several sessions on one machine run one at a time.
-- A check that has not finished after `own_checks.seconds` is stopped and reported as not judged. The turn ends.
+- A check that has not finished after `own_checks.seconds` is stopped and reported as not judged. The turn ends, and a commit of those files is refused until they are judged.
 - Switch off one piece with `own_checks.off`, or the whole check with `session_hooks.off`.
 
 What it costs on an 8-core laptop with 24 GB, measured on a Next.js project of 5,800 TypeScript files: format 1 s and lint 23 s for two files. A type check loads every file the changed files import, so checking four files loaded 2,776 files (46 s, 3 GB of memory); the whole project took 83 s and 4.4 GB. The incremental type check re-reads only what changed since its last run. The test step runs a file's own tests and not every test that imports it: for a file imported across the project, "related tests" was 5,455 tests and 11 minutes.
 
 ## Test selection
 
-A local check that selects direct Jest or Vitest files and receives a standard no-tests message reports `NOT JUDGED`. It leaves the result out of the pass cache. In the full checker, an empty related search is skipped. A whole suite or retry reporting zero tests fails. See [No selected tests ran](where-the-checks-run.md#no-selected-tests-ran) for how to verify separately configured suites.
+A local check that selects direct Jest or Vitest files and receives a standard no-tests message reports `NOT JUDGED`. It leaves the result out of the pass cache and refuses the commit. In the full checker, an empty related search is skipped. A whole suite or retry reporting zero tests fails. See [No selected tests ran](where-the-checks-run.md#no-selected-tests-ran) for how to verify separately configured suites.
 
 ## Project formatting
 
@@ -410,10 +423,18 @@ The following options can run the configured checks after a merge. Choosing `aft
 | Platform | Where | Cost |
 |---|---|---|
 | Web, React Native, Python, Android | A GitHub Actions self-hosted runner on a machine the builder owns, from `enforcement/ci/main-check.yml` | Free. GitHub does not bill self-hosted runner minutes. |
-| Any supported platform | A clean local checkout running `nightly.py check --runner local` | Uses your machine. No hosted minutes. |
+| Any supported platform | A clean local checkout running `nightly.py verify` by hand before a deploy, or `nightly.py check --runner local` from a schedule you install | Uses your machine. No hosted minutes. |
 | iOS, macOS | Xcode Cloud, with `enforcement/ci/ci_post_clone.sh` as `ci_scripts/ci_post_clone.sh` | 25 compute hours a month come with Apple Developer Program membership. 100 hours a month cost US$49.99. Hours used are in App Store Connect, Users and Access, Xcode Cloud. |
 
 Xcode Cloud runs custom scripts and installs tools with Homebrew, and a script that exits with a nonzero code fails the build. `ci_post_clone.sh` runs the formatter, the linter, the rules scanner and the duplicate-code check there. The build and the tests are the Xcode Cloud workflow's own Build and Test actions.
+
+With none of these set up, nothing checks a merged commit. The push says so in its `gate: PENDING` lines, and a session start shows `Full checks are PENDING on the default branch` until a passing run is on record for that exact commit. `nightly.py verify` is the command for that case: [What actually reaches deployment](where-the-checks-run.md#what-actually-reaches-deployment).
+
+| Command | What it does |
+|---|---|
+| `nightly.py verify [--runner TEXT]` | Verifies the clean checkout of the remote default branch's exact commit and prints `VERIFIED <commit>`. Never pulls, never deploys. Exit 0 verified, 1 a check failed, 2 nothing could be judged. |
+| `nightly.py pending` | One line when `full_checks.where` is `after-merge` and the default branch's commit has no passing full run on record. Nothing otherwise. |
+| `nightly.py red [--pending]` | One line when the default branch is red on record. With `--pending`, the pending line too. The session start uses this. |
 
 Prices from GitHub's [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and [runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing) pages and Apple's [Xcode Cloud](https://developer.apple.com/xcode-cloud/) page.
 
@@ -436,7 +457,7 @@ Prices from GitHub's [Actions billing](https://docs.github.com/en/billing/concep
 
 ## The nightly deploy
 
-`nightly.py deploy` runs once a night at `deploy.time` on the machine that holds the project:
+`nightly.py deploy` is the nightly run. Nothing starts it until you install a schedule for it on a machine that holds the project; `deploy.time` is the time that schedule uses. Each run does this:
 
 1. Use a clean checkout of the default branch. Pull it and confirm the local commit matches the fetched revision. A local commit ahead of the remote stops the run.
 2. Verify the commit. Changes to tracked files, new non-ignored files or a change of commit during the checks invalidate the run.

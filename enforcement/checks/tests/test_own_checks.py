@@ -31,7 +31,26 @@ printf 'start %s %s\\n' "$(date +%s)" "$(tr '\\n' ' ' < "$2")" >> "$STUB_CALLS"
 echo $$ > "$STUB_CALLS.pid"
 if [ -n "${STUB_SLEEP:-}" ]; then sleep "$STUB_SLEEP"; fi
 printf 'end %s\\n' "$(date +%s)" >> "$STUB_CALLS"
+if [ -n "${STUB_STATUS:-}" ]; then exit "$STUB_STATUS"; fi
 echo "gate-time format 0 ok"
+if [ -n "${STUB_PARTIAL:-}" ]; then
+  echo "gate-time lint 0 ok"
+  exit 0
+fi
+if [ -n "${STUB_UNJUDGED:-}" ]; then
+  echo "gate-time lint 0 ok"
+  echo "gate-time types 3 ok"
+  echo "gate-unjudged tests $STUB_UNJUDGED"
+  echo "gate-time tests 0 skipped"
+  exit 0
+fi
+if [ -n "${STUB_LEGIT_SKIP:-}" ]; then
+  echo "gate-time lint 0 ok"
+  echo "gate-time types 3 ok"
+  echo "gate: tests SKIPPED — no test target depends on what changed (Other)"
+  echo "gate-time tests 0 skipped"
+  exit 0
+fi
 if [ -n "${STUB_NO_TESTS:-}" ]; then
   echo "gate-no-tests vitest selected no tests."
   echo "gate-time tests 1 skipped"
@@ -507,6 +526,183 @@ class Staged(OwnChecksCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("FAIL pre-commit src/b.ts:0:own-checks: this file has changes that are not staged", result.stderr)
         self.assertEqual(p.call_count(), 0)
+
+
+class NotJudged(OwnChecksCase):
+    """A required check that reached no verdict refuses the commit or push, is never cached as a
+    pass, names the command that judges it, and leaves the editor session usable."""
+
+    def stage(self, text="export const a = 5;\n"):
+        p = self.project
+        p.write("src/a.ts", text)
+        git(p.path, "add", "src/a.ts")
+        return p
+
+    def assert_refused_unjudged(self, result, words, why):
+        p = self.project
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("FAIL pre-commit own-checks:0:not-judged: " + words, result.stderr)
+        self.assertIn("nothing was judged, so nothing passed. Judge these files with: python3 ", result.stderr)
+        self.assertIn("own_checks.py --staged", result.stderr)
+        self.assertEqual((p.log()[-1]["result"], p.log()[-1]["why"]), ("not-judged", why))
+        self.assertFalse(os.path.exists(os.path.join(p.git_dir, "coast-eng-standards-gate", "own", "passed.json")),
+                         "a run that was not judged is never cached as a pass")
+
+    def assert_recovers(self):
+        p = self.project
+        before = p.call_count()
+        retry = p.own("--staged")
+        self.assertEqual(retry.returncode, 0, retry.stdout + retry.stderr)
+        self.assertEqual(p.call_count(), before + 1, "the retry ran the checks; nothing was cached before it")
+        self.assertIn("configured checks passed on 1 staged file(s)", retry.stdout)
+        self.assertIn("already proven", p.own("--staged").stdout)
+
+    def test_a_timeout_refuses_the_commit_and_a_retry_recovers(self):
+        p = self.stage()
+        p.write(".coast-eng-standards/config.json", json.dumps({"own_checks": {"seconds": 2}}))
+        result = p.own("--staged", STUB_SLEEP="60")
+        self.assert_refused_unjudged(result, "the checks did not finish in 2 s", "timeout")
+        self.assertIn("own_checks.seconds in .coast-eng-standards/config.json (2 s)", result.stderr)
+        self.assert_recovers()
+
+    def test_a_busy_lock_refuses_the_commit_and_names_the_holder(self):
+        p = self.stage()
+        p.write(".coast-eng-standards/config.json", json.dumps({"own_checks": {"seconds": 1}}))
+        lock = os.path.join(p.tmp, "coast-eng-standards-heavy.lock")
+        os.makedirs(lock)
+        with open(os.path.join(lock, "pid"), "w", encoding="utf-8") as handle:
+            handle.write(str(os.getpid()))
+        result = p.own("--staged")
+        self.assert_refused_unjudged(result, f"another run (pid {os.getpid()}) held the machine lock", "lock-busy")
+        self.assertEqual(p.call_count(), 0)
+        self.assertTrue(os.path.isdir(lock), "another run's lock is left alone")
+        os.remove(os.path.join(lock, "pid"))
+        os.rmdir(lock)
+        self.assert_recovers()
+
+    def test_two_commits_at_once_take_turns_and_both_are_judged(self):
+        p = self.stage()
+        results = []
+        threads = [threading.Thread(target=lambda: results.append(p.own("--staged", STUB_SLEEP="1"))) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual([each.returncode for each in results], [0, 0], [each.stderr for each in results])
+        with open(p.calls, encoding="utf-8") as handle:
+            kinds = [line.split()[0] for line in handle if line.strip()]
+        self.assertEqual(kinds[:2], ["start", "end"], "never two runs at once")
+
+    def test_a_missing_hook_refuses_the_commit_with_the_install_step(self):
+        p = self.stage()
+        env = p.env()
+        del env["COAST_STANDARDS_OWN_COMMAND"]
+        with tempfile.TemporaryDirectory() as alone:
+            # A copy of the checks with no hooks folder beside it: no battery can be found.
+            import shutil
+            copied = os.path.join(alone, "checks")
+            shutil.copytree(CHECKS_DIR, copied, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+            result = subprocess.run([sys.executable, os.path.join(copied, "own_checks.py"), "--staged"], cwd=p.path,
+                                    capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("FAIL pre-commit own-checks:0:not-judged: no pre-push hook was found", result.stderr)
+        self.assertIn("Run enforcement/adopt.py from the standards repo", result.stderr)
+        self.assertEqual(p.log()[-1]["why"], "no-hook")
+
+    def test_selected_tests_that_ran_nothing_refuse_the_commit(self):
+        p = self.stage()
+        result = p.own("--staged", STUB_NO_TESTS="1")
+        self.assert_refused_unjudged(result, "no selected tests ran", "no-tests")
+        self.assertIn("a dated `tests` entry in .coast-eng-standards/rules-exceptions.json", result.stderr)
+        self.assert_recovers()
+
+    def test_a_piece_the_battery_could_not_judge_refuses_the_commit(self):
+        p = self.stage()
+        result = p.own("--staged", STUB_UNJUDGED="no test target is proven for Sources/App/Thing.swift")
+        self.assert_refused_unjudged(result, "tests: no test target is proven for Sources/App/Thing.swift", "unjudged")
+        self.assert_recovers()
+
+    def test_a_zero_exit_without_every_piece_is_incomplete_not_a_pass(self):
+        p = self.stage()
+        result = p.own("--staged", STUB_PARTIAL="1")
+        self.assert_refused_unjudged(result, "the checks ended without a result for types, tests", "incomplete")
+        self.assert_recovers()
+
+    def test_a_battery_stopped_by_a_signal_is_not_judged_and_not_a_failure(self):
+        p = self.stage()
+        result = p.own("--staged", STUB_STATUS="130")
+        self.assert_refused_unjudged(result, "a signal stopped the checks before they ended (status 130)", "interrupted")
+        self.assert_recovers()
+
+    def test_a_documented_skip_with_a_reason_is_a_pass(self):
+        p = self.stage()
+        result = p.own("--staged", STUB_LEGIT_SKIP="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(p.log()[-1]["result"], "pass")
+
+    def test_a_failed_test_refuses_as_a_failure_and_the_fix_recovers(self):
+        p = self.stage()
+        p.failing()
+        result = p.own("--staged")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL pre-commit own-checks:0:lint: the lint piece failed", result.stderr)
+        self.assertEqual(p.log()[-1]["result"], "fail")
+        p.failing(False)
+        self.assert_recovers()
+
+    def test_an_interrupted_run_stops_the_battery_releases_the_lock_and_is_not_judged(self):
+        p = self.stage()
+        process = subprocess.Popen([sys.executable, OWN_CHECKS, "--staged"], cwd=p.path, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=True, env=p.env(STUB_SLEEP="60"))
+        deadline = time.time() + 20
+        while not os.path.exists(p.calls + ".pid") and time.time() < deadline:
+            time.sleep(0.1)
+        with open(p.calls + ".pid", encoding="utf-8") as handle:
+            battery = int(handle.read())
+        process.terminate()
+        _out, err = process.communicate(timeout=20)
+        self.assertEqual(process.returncode, 2, err)
+        self.assertIn("FAIL pre-commit own-checks:0:not-judged: the run was stopped (SIGTERM)", err)
+        self.assertFalse(os.path.exists(os.path.join(p.tmp, "coast-eng-standards-heavy.lock")), "the lock is released")
+        time.sleep(0.5)
+        with self.assertRaises(ProcessLookupError, msg="the battery's process is gone"):
+            os.kill(battery, 0)
+        self.assertEqual(p.log()[-1]["why"], "interrupted")
+        self.assert_recovers()
+
+    def test_an_unjudged_stop_keeps_the_session_usable_and_the_commit_still_refuses(self):
+        p = self.project
+        p.write(".coast-eng-standards/config.json", json.dumps({"own_checks": {"seconds": 2}}))
+        p.write("src/a.ts", "export const a = 6;\n")
+        p.touch("src/a.ts")
+        result = p.stop(STUB_SLEEP="60")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("own-checks-at-stop: NOT JUDGED — the checks did not finish in 2 s", result.stdout)
+        self.assertIn("own_checks.py --worktree", result.stdout)
+        self.assertIn("a commit of these files is refused until they are judged", result.stdout)
+        git(p.path, "add", "src/a.ts")
+        self.assertEqual(p.own("--staged", STUB_SLEEP="60").returncode, 2, "the stop's result was not cached as a pass")
+        self.assertEqual(p.stop().returncode, 0)
+        self.assertIn("already proven", p.own("--staged").stdout)
+
+    def test_an_unjudged_range_refuses_the_push_with_its_command(self):
+        p = self.project
+        base = git(p.path, "rev-parse", "HEAD")
+        p.write("src/a.ts", "export const a = 7;\n")
+        git(p.path, "commit", "-q", "-am", "change")
+        tip = git(p.path, "rev-parse", "HEAD")
+        result = p.own("--range", base, tip, STUB_NO_TESTS="1")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("FAIL pre-push own-checks:0:not-judged: no selected tests ran", result.stderr)
+        self.assertIn(f"own_checks.py --range {base} {tip}", result.stderr)
+        self.assertEqual(p.own("--range", base, tip).returncode, 0)
+
+    def test_status_says_a_not_judged_result_passed_nothing(self):
+        p = self.stage()
+        p.own("--staged", STUB_NO_TESTS="1")
+        out = p.own("--status").stdout
+        self.assertIn("own-checks: not-judged on 1 file(s)", out)
+        self.assertIn("not judged: no-tests. Nothing passed.", out)
 
 
 class Status(OwnChecksCase):

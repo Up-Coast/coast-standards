@@ -1,6 +1,6 @@
 # Coast Engineering Standards Enforcement — Developer Guide
 
-*Last updated: 2026-12-22*
+*Last updated: 2026-12-23*
 
 The technical reference for developers who adopt or maintain the enforcement layer: the scanner, the hooks and the installer. The current release number is in the root `CHECKS-VERSION`. The design and build plan are in [README.md](README.md).
 
@@ -490,7 +490,7 @@ Then the checks run in this order, and any failure stops the push:
 - **A retry runs only what failed** (jest and vitest). When the related-tests run fails, the hook writes the failing test files to `<git dir>/coast-eng-standards-gate/failed-tests` with the pushed commit and the remote tip. The next push to the same remote tip, from a descendant of that commit, runs those test files plus the tests that the files changed since then reach, and prints `gate: tests: a retry of <sha> …`. If the remote tip moved or history was rewritten, the full related set runs. A passing run deletes the record.
 - A missing tool is a refusal with its install command.
 - Xcode uses the scheme in `.coast-eng-standards/xcode-scheme`, or the first one listed. Builds run with `CODE_SIGNING_ALLOWED=NO`.
-- **Under `full_checks.where: after-merge`** a push (and a `--seat` run) skips `build` and `tests`, printing `gate: <seat> — runs after the merge (full_checks.where)`, and runs the `own-checks` seat last: `own_checks.py --range <base> <tip>` for each pushed range (§8.8).
+- **Under `full_checks.where: after-merge`** a push (and a `--seat` run) skips `build` and `tests`, printing `gate: <seat> — NOT RUN in this push (full_checks.where is after-merge); pending until a full run` and two closing `gate: PENDING` lines with the `nightly.py verify` command, and runs the `own-checks` seat last: `own_checks.py --range <base> <tip>` for each pushed range (§8.8).
 
 ### 8.4 Running seats by hand
 
@@ -566,10 +566,14 @@ own_checks.py --status               the last result in this checkout
 - `--touched` appends the edited path to `<git dir>/coast-eng-standards-gate/own/<session_id>[.<agent_id>].touched`.
 - `--stop` takes the touched files that still exist and that `scope.py` calls code. On Stop it takes the session's and its agents' files; on SubagentStop, that agent's only.
 - A fingerprint of the paths and their content hashes is compared with the session's last result. A pass requires matching paths, contents and checkout inputs. It exits 0 at once on a hit. The same failing content exits 2 with the stored lines.
-- Otherwise it takes the machine lock and runs `pre-push --own` under `own_checks.seconds`. Pass: exit 0, and each file’s path and content hash join `<git dir>/coast-eng-standards-gate/own/passed.json` for the current inputs. Fail: exit 2 with the failing pieces and failure lines on stderr. Past the limit: the process group is killed, exit 0, and stdout says `NOT JUDGED`.
+- Otherwise it takes the machine lock and runs `pre-push --own` under `own_checks.seconds`. Pass: exit 0, and each file’s path and content hash join `<git dir>/coast-eng-standards-gate/own/passed.json` for the current inputs. Fail: exit 2 with the failing pieces and failure lines on stderr. Not judged: exit 0, and stdout says `NOT JUDGED` with the reason and the command that judges the files, so the session stays usable.
 - `--range` passes at once when all changed paths and contents at `<tip>` match the cache for the checkout inputs, and otherwise runs `pre-push --own` on them. A failure exits 1 with `FAIL own-checks <tip>:0:<piece>: …`.
+- `--range`, `--staged` and `--worktree` exit 0 on a pass, 1 on a failure and 2 when nothing was judged. `--staged` and `--range` print `FAIL <hook> own-checks:0:not-judged: <reason>` and the recovery command. A result that was not judged is never written to `passed.json`.
+- A run is not judged when: the time limit passed (`timeout`), another run held the lock for the whole limit (`lock-busy`), HUP, INT or TERM reached this run or the battery ended on one (`interrupted`), no pre-push hook was found (`no-hook`), the battery printed `gate-no-tests` (`no-tests`), it printed `gate-unjudged <piece> <reason>` (`unjudged`), or it exited 0 without a `gate-time` line for each of format, lint, types and tests (`incomplete`). The word in brackets is the record's `why`.
+- On a signal the run kills the battery's process group, releases the lock and records the result before it exits.
+- In `pre-push --own`, `own_skip` prints a skip the hook proved (nothing to judge), and `own_unjudged` prints the `gate-unjudged` line for a piece that had something to judge and could not. A piece with no proven test selection runs the whole suite and prints why.
 - Each run discards its temporary input list and successful output. The latest failed or incomplete run with output for each session or command keeps its log in `<git dir>/coast-eng-standards-gate/own/`. Successful retries preserve that log.
-- Every run appends `{"date", "session", "files", "result", "failed", "seconds"}` to `<git common dir>/coast-eng-standards-gate/own-checks.jsonl`. `result` is `pass`, `fail`, `cached-pass`, `cached-fail` or `not-judged`.
+- Every run appends `{"date", "session", "files", "result", "failed", "seconds"}` to `<git common dir>/coast-eng-standards-gate/own-checks.jsonl`. `result` is `pass`, `fail`, `cached-pass`, `cached-fail` or `not-judged`; a `not-judged` line also carries `why`.
 - The machine lock is the directory `<temp prefix>heavy.lock` in the system temp folder, holding the holder's pid. A lock whose pid is dead is broken. The lock wait and the run share the one time limit.
 
 **`full_check.py`**
@@ -601,7 +605,9 @@ nightly.py check  [--runner TEXT]
 nightly.py fix    [--runner TEXT]
 nightly.py deploy [--runner TEXT]
 nightly.py schedule --print launchd|cron|systemd
-nightly.py red
+nightly.py red [--pending]
+nightly.py verify [--runner TEXT]
+nightly.py pending
 ```
 
 | Command | What it does |
@@ -610,6 +616,9 @@ nightly.py red
 | `fix` | Needs a clean checkout on the default branch. Pulls, then hands the newest red record for HEAD to `fixer.command`, with the failure lines and the fixing rules as its last argument. Checks again after each attempt, up to `fixer.attempts`. Sends `notify.command` one line when it stays red. |
 | `deploy` | Stops when `deploy.nightly` is false. Needs a clean checkout on the default branch. Pulls; stops when a deployed record already covers HEAD. Runs the whole set once, optionally fixes a failure, verifies the clean default branch still points at the checked commit locally and on the remote when configured, then runs `deploy.command` through `sh -c`, with its output in `<git dir>/coast-eng-standards-gate/last-deploy.log`. When the command fails, hands `fixer.command` the command, its exit status, the last lines of that log and the deploy fixing rules, then starts the run again, up to `fixer.attempts` times. Every way it does not deploy sends `notify.command` one line. |
 | `schedule --print` | Prints a launchd agent, a crontab line or systemd units that run `nightly.py deploy` at `deploy.time`. It installs nothing. |
+| `verify` | The check before a deploy, by hand, with no scheduler and no runner. Needs a clean checkout on the default branch at the remote default branch's exact commit (`not_ready`, then `release_problem`); it never pulls. Runs `full_check.run(kind="local")`, which reuses a passing record for the same commit, then calls `release_problem` again. Prints `verify: VERIFIED <full sha>` and `deploy.command`; never runs it. Exit 0 verified, 1 a check failed or reported nothing, 2 the checkout was not ready or the commit moved. |
+| `pending` | One line when `full_checks.where` is `after-merge` and no passing record with `checkout_verified` is for the default branch's exact commit: what is on record, and the `verify` command. A red record prints nothing here; `red` reports it. |
+| `red --pending` | The red line and the pending line from one fetch of the records. The session start runs this. |
 | `red` | One line when the newest record for the remote's default branch is red; nothing when green. The `rules-at-start` hook prints it. |
 
 **`runs.py`**
@@ -666,7 +675,7 @@ Behaviour follows Anthropic's hooks reference (https://code.claude.com/docs/en/h
 | `own-checks-at-stop` | PostToolUse (edit tools), Stop, SubagentStop | ending a turn while format, lint, types or the direct tests fail on the files this session (or this agent) changed. PostToolUse only records the file. Runs `own_checks.py` (§8.8). It does not pass on `stop_hook_active`. |
 | `full-run-once` | PreToolUse (Bash) | a whole test run or whole type check that `full_check.py may-run` refuses (§8.8). Without `full_check.py` it passes. |
 | `deploy-needs-ask` | UserPromptSubmit, PreToolUse (Bash) | Recognized deployment commands need a direct request or an exact `deploy.test_commands` entry. A positive decision stores a digest of deployment settings under `<git dir>/coast-eng-standards-gate/deploy-requests/<session digest>`. The next prompt clears it. |
-| `rules-at-start` | SessionStart | nothing; first runs `self_update.py` when `auto_update` is on, then prints the platform, ratchet counts and what will be refused, and the `nightly.py red` line when the default branch is red on record |
+| `rules-at-start` | SessionStart | nothing; first runs `self_update.py` when `auto_update` is on, then prints the platform, ratchet counts and what will be refused, and the `nightly.py red --pending` lines: the default branch red on record, or full checks pending on it with the `verify` command |
 
 **`rules-at-start` and the self-update.** `rules-at-start` calls `update(root)` in `checks/self_update.py` before it reads the rules. On a clean branch the updater uses the installer’s internal `--report-changes` output to verify file contents and deletions before staging. It leaves unexpected changes for review. The update runs inside the startup hook because the hooks of one event run in parallel, so a separate hook could not finish before the rules are read. Its timeout in `claude-settings.json` is 600 seconds, because an update runs the installer. What the update does, step by step, is in [Automatic updates](../docs/options.md#automatic-updates). `checks/releases.py` is the one reader of published versions, shared with `adopt.py --release`.
 

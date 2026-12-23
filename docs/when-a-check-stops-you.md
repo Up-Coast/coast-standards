@@ -1,6 +1,6 @@
 # When a check stops you
 
-*Last updated: 2026-12-22*
+*Last updated: 2026-12-23*
 
 ## Reading a refusal
 
@@ -68,7 +68,17 @@ Build warnings, linter findings, formatter findings and duplicate code do not re
 2. End the turn again. Unchanged files get the same answer without running again.
 3. If something cannot be fixed, say plainly which and why. Claude Code ends the turn by itself after eight refusals in a row with no tool call between them.
 
-`own-checks-at-stop: NOT JUDGED` is not a refusal. The check did not finish within `own_checks.seconds`, or waited that long for another session's check. The turn ends. See [Where the checks run](where-the-checks-run.md#the-push-or-the-finish-time-check-takes-too-long).
+`own-checks-at-stop: NOT JUDGED` does not hold the turn, and it is not a pass. The check reached no verdict: it did not finish within `own_checks.seconds`, waited that long for another session's check, was interrupted, or ran none of the tests it selected. The turn ends and the line names the command that judges the files.
+
+## "FAIL pre-commit own-checks:0:not-judged: …"
+
+**Means:** the finish-time check on the staged files reached no verdict, so the commit is refused (exit 2). Nothing was cached as a pass.
+
+1. Read the reason on the line.
+2. Run the command the refusal prints, for example `python3 .coast-eng-standards/checks/own_checks.py --staged`.
+3. Commit again once it passes.
+
+[The commit was refused: NOT JUDGED](where-the-checks-run.md#the-commit-was-refused-not-judged) lists each reason and its fix. The push under `after-merge` prints the same refusal as `FAIL pre-push own-checks:0:not-judged: …`.
 
 ## "FAIL own-checks …: the … piece failed on what this push changed"
 
