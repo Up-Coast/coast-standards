@@ -1,6 +1,6 @@
 # Where the checks run
 
-*Last updated: 2026-12-23*
+*Last updated: 2026-12-24*
 
 This page says which checks run at each moment, on which machine, and how long they take. Pick a setup below, then set the keys it names in `.coast-eng-standards/config.json`. Every key and flag is described once, in [Options](options.md).
 
@@ -16,7 +16,7 @@ A module boundary narrows the search for affected tests. A caller can still depe
 
 | Moment | What runs | Which machine | How long |
 |---|---|---|---|
-| Claude Code ends its turn with session hooks loaded | Format, lint, types and the direct tests of the files the agent changed ([the finish-time check](options.md#the-finish-time-check)) | The machine the agent runs on | Seconds for format and lint. A type check loads every file the changed files import. Stopped after `own_checks.seconds` (600 by default). |
+| Claude Code ends its turn with session hooks loaded | Format, lint, types and the direct tests of the files the agent changed ([the finish-time check](options.md#the-finish-time-check)) | The machine the agent runs on | Seconds for format and lint. A type check loads every file the changed files import. The tests are stopped after `own_checks.seconds` (600 by default); the build is not counted. |
 | You commit | The scanner on the lines you added, the commit-message check, and the finish-time check on the staged code files | Yours | Seconds when the session's finish-time check already passed those files. Otherwise the same as the finish-time check. A check that reaches no verdict refuses the commit ([NOT JUDGED](#the-commit-was-refused-not-judged)). |
 | You push to the default branch | With `full_checks.where: push`: every check on what the push changed, build and tests included. With `after-merge`: the quick checks only (below). | The machine that pushes | `push`: the affected build and tests. With `after-merge`, the finish-time check can still run direct tests and the project type check. |
 | After the merge | When a runner is configured, it checks the merged revision ([Checks after the merge](options.md#checks-after-the-merge)) | A local checkout, a self-hosted runner, or Xcode Cloud | The configured checks, including any reused results. `runs.py report` prints the median and worst seconds per check. |
@@ -141,7 +141,8 @@ Watch the hours three ways:
 
 | Reason printed | Cause | What to do |
 |---|---|---|
-| `the checks did not finish in N s` | The time limit passed. The run was stopped. | Run the printed command. If the checks need longer, the owner raises `own_checks.seconds`. |
+| `the tests did not finish in N s` | The tests passed the time limit. The run was stopped. | Run the printed command. If the tests need longer, the owner raises `own_checks.seconds`. |
+| `the checks did not finish in N s, the longest a turn's end may take` | The build and the tests together took longer than a turn's end may. | Run the printed command. It limits only the tests, and it reuses what is already built. |
 | `another run (pid N) held the machine lock` | Another session's check ran for the whole limit. | Wait for it, then run the printed command. |
 | `the run was stopped (SIGTERM)` or `a signal stopped the checks` | The check was interrupted. Its processes were stopped and the lock released. | Run the printed command. |
 | `no pre-push hook was found` | The checks are not installed in this checkout. | Run the installer on the project. |
@@ -190,7 +191,7 @@ The total includes startup and work outside the timed commands. It excludes the 
 
 Two waits are normal:
 
-- **Finish-time checks on one machine run one at a time.** A check waits while another session's check runs. The wait counts against `own_checks.seconds`. When the whole limit passes waiting, the check prints `NOT JUDGED — another run held the machine lock` and the turn ends. A commit of those files is refused until they are judged.
+- **Finish-time checks on one machine run one at a time.** A check waits while another session's check runs. The wait has a clock of its own, as long as `own_checks.seconds`, and takes nothing from the tests' time. When it runs out, the check prints `NOT JUDGED — another run held the machine lock` and the turn ends. A commit of those files is refused until they are judged.
 - **Pushes from one checkout run one at a time.** A second push waits for the first, for up to 45 minutes.
 
 A second whole test run or whole type check is refused by the `full-run-once` session hook. Once the whole suite has run on a commit, it does not run whole again on that commit or any commit that contains it, pass or fail. The refusal names what to run instead: the test files that failed, and the tests related to the files changed since. Under `after-merge`, once the run records branch exists, a whole run belongs to the runner after the merge and is refused in every session.

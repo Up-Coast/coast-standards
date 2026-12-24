@@ -164,8 +164,11 @@ note("xcodebuild " + " ".join(args))
 if args[:1] == ["-list"]:
     print('{"project": {"targets": ["App", "AppTests"]}}')
     sys.exit(0)
-if "test" in args:
-    destination = args[args.index("-destination") + 1]
+destination = args[args.index("-destination") + 1] if "-destination" in args else ""
+if "build-for-testing" in args and os.environ.get("STUB_NO_DEVICE") and "Simulator" in destination:
+    print("xcodebuild: error: Unable to find a device matching the provided destination specifier")
+    sys.exit(70)
+if "test" in args or "test-without-building" in args:
     note(f"start {time.time()} {destination}")
     time.sleep(float(os.environ.get("STUB_SLEEP") or 0))
     note(f"end {time.time()} {destination}")
@@ -255,7 +258,7 @@ class XcodeProjectCase(unittest.TestCase):
         if not os.path.exists(self.record):
             return []
         with open(self.record, encoding="utf-8") as handle:
-            return [line for line in handle.read().splitlines() if line.startswith("xcodebuild test ")]
+            return [line for line in handle.read().splitlines() if line.startswith(("xcodebuild test ", "xcodebuild test-without-building "))]
 
     def own(self, *paths, **overrides):
         listing = os.path.join(self.project.path, ".git", "own-listing")

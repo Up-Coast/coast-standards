@@ -1,13 +1,13 @@
 # How it works
 
-*Last updated: 2026-12-23*
+*Last updated: 2026-12-24*
 
 ## When the checks run
 
 | When | What runs | How long |
 |---|---|---|
 | An AI coding agent saves a file | The scanner, on that file | Under a second |
-| An AI coding agent ends its turn | Format, lint, types and the direct tests of the files it changed | Seconds to minutes; stopped after `own_checks.seconds` |
+| An AI coding agent ends its turn | Format, lint, types and the direct tests of the files it changed | Seconds to minutes; the tests are stopped after `own_checks.seconds` |
 | You commit | The scanner, on the lines you added, and a commit-message check | Seconds |
 | You push to the default branch | The pre-push hook's checks, on what the push changed (see below) | Seconds for documents; the affected build and tests for code |
 | After the merge, when `full_checks.where` is `after-merge` | The whole set of checks, once per commit, on a runner you set up or by hand with `nightly.py verify` | The project's full build and test suite |

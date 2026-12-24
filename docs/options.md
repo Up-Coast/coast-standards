@@ -1,6 +1,6 @@
 # Options
 
-*Last updated: 2026-12-23*
+*Last updated: 2026-12-24*
 
 Every setting you can change, and where it lives. The installer creates all of these files in a `.coast-eng-standards/` folder in your project.
 
@@ -117,7 +117,7 @@ An example with some changes:
 | `ratchet_days` | whole number, 1 or more | `90` | Days from today to the deadline the installer writes on a new baseline. |
 | `full_checks.where` | `"push"` or `"after-merge"` | `"push"` | Where the whole set of checks runs. `push`: inside the push to the default branch, on the machine that pushes. `after-merge`: somewhere else, after the merge (see [Checks after the merge](#checks-after-the-merge)); the push then runs only the quick checks. |
 | `own_checks.off` | list of names | `[]` | Pieces of the finish-time check that do not run: `format`, `lint`, `types`, `tests`. See [The finish-time check](#the-finish-time-check). |
-| `own_checks.seconds` | whole number, 1 or more | `600` | The time limit on one finish-time check. A run that passes it is stopped and reported as not judged. |
+| `own_checks.seconds` | whole number, 1 or more | `600` | The time limit on the tests of one finish-time check. Format, lint and the build are not counted. Tests that pass the limit are stopped and reported as not judged. |
 | `deploy.command` | text | `""` | The command that deploys the project, for example `npm run deploy`. Blank means the nightly run checks but does not deploy. A session may run this command only when the builder's latest message asks for a deploy. |
 | `deploy.nightly` | `true` or `false` | `true` | Whether the nightly run deploys after its checks pass. `false` switches the nightly deploy off. |
 | `deploy.time` | 24-hour time | `"02:30"` | When the nightly run starts, in the time zone of the machine that runs it. |
@@ -395,13 +395,15 @@ When the checks cannot tell which tests a change reaches, the tests piece runs t
 |---|---|---|---|---|
 | Web, React Native | `prettier --check` on the files | `eslint --max-warnings 0` on the files | `tsc --noEmit --incremental` on the project, with its own build-info file | the test files the agent changed, and the test file named after each changed file |
 | Swift package | `swift-format lint` on the files | `swiftlint` on the files | `swift build` (incremental) | `swift test --filter` for the test targets that depend on the changed targets |
-| Xcode project | `swift-format lint` on the files | `swiftlint` on the files | `xcodebuild build` (incremental) | `xcodebuild test -only-testing:` for the test targets that depend on the changed targets ([Xcode projects](#xcode-projects)) |
+| Xcode project | `swift-format lint` on the files | `swiftlint` on the files | `xcodebuild build` (incremental, for this Mac's processor only) | `xcodebuild build-for-testing`, then `xcodebuild test-without-building`, with `-only-testing:` for the test targets that depend on the changed targets ([Xcode projects](#xcode-projects)) |
 | Android | `ktlint` on the files | not run | not run (the test task compiles) | `gradlew :<module>:test` for the affected modules |
 | Python | `ruff format --check` on the files | `ruff check` on the files | `mypy` on the files | the test files whose imports reach the changed files |
 
 - The check can reuse a pass for matching paths, contents and checkout inputs.
 - Checks from several sessions on one machine run one at a time.
-- A check that has not finished after `own_checks.seconds` is stopped and reported as not judged. The turn ends, and a commit of those files is refused until they are judged.
+- Tests that have not finished after `own_checks.seconds` are stopped, and the check is reported as not judged. The turn ends, and a commit of those files is refused until they are judged.
+- The build is not counted against the limit. For an Xcode project the tests are built first and the clock starts when they run. For the other platforms it starts with the test command, which may compile first.
+- At the end of a turn the whole check, its build included, is stopped after 14 minutes, because Claude Code stops a hook after 15. A commit has no such limit.
 - Switch off one piece with `own_checks.off`, or the whole check with `session_hooks.off`.
 
 What it costs on an 8-core laptop with 24 GB, measured on a Next.js project of 5,800 TypeScript files: format 1 s and lint 23 s for two files. A type check loads every file the changed files import, so checking four files loaded 2,776 files (46 s, 3 GB of memory); the whole project took 83 s and 4.4 GB. The incremental type check re-reads only what changed since its last run. The test step runs a file's own tests and not every test that imports it: for a file imported across the project, "related tests" was 5,455 tests and 11 minutes.

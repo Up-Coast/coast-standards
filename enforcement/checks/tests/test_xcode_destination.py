@@ -359,14 +359,32 @@ class DestinationHookTests(XcodeProjectCase):
     def test_after_an_explicit_choice_a_missing_device_is_not_replaced_by_the_mac(self):
         code, out = self.own("App/Home.swift", STUB_NO_DEVICE="1", **{VARIABLE: "name=iPhone 17"})
         self.assertEqual(code, 1, out)
-        self.assertEqual(len(self.calls()), 1)
-        self.assertNotIn("platform=macOS", self.calls()[0])
+        (build,) = self.tool_calls("xcodebuild build-for-testing ")
+        self.assertNotIn("platform=macOS", build)
+        self.assertEqual(self.calls(), [], "the build found no device, so no test ran")
         self.assertNotIn("the tests run on the Mac", out)
         # The automatic choice keeps its fallback, and says so.
         code, out = self.own("App/Home.swift", STUB_NO_DEVICE="1")
         self.assertEqual(code, 0, out)
         self.assertIn("tests: no iOS simulator matched, so the tests run on the Mac (Designed for iPad)", out)
-        self.assertIn("-destination platform=macOS,variant=Designed for [iPad,iPhone]", self.calls()[1])
+        self.assertIn("-destination platform=macOS,variant=Designed for [iPad,iPhone]", self.calls()[0])
+
+    def test_the_finish_time_check_builds_for_one_processor_and_before_its_tests(self):
+        # Criterion: one processor for both builds, so neither discards the other's work, and the tests start after both.
+        code, out = self.own("App/Home.swift")
+        self.assertEqual(code, 0, out)
+        actions = [line.split()[1] for line in self.tool_calls("xcodebuild ") if not line.startswith("xcodebuild -list")]
+        self.assertEqual(actions, ["build", "build-for-testing", "test-without-building"])
+        (build,) = self.tool_calls("xcodebuild build ")
+        self.assertTrue(build.endswith(f" ARCHS={os.uname().machine}"), build)
+        self.assertEqual(out.count("gate-tests-start\n"), 1, out)
+        self.assertLess(out.index("gate-time types"), out.index("gate-tests-start"))
+        # The full run still builds for every processor, and tests in one command.
+        os.remove(self.record)
+        self.project.commit("a change")
+        self.project.hook("pre-push", "--full", env=self.env())
+        self.assertNotIn("ARCHS=", "\n".join(self.tool_calls("xcodebuild ")))
+        self.assertTrue(self.calls()[0].startswith("xcodebuild test "), self.calls())
 
     def test_the_hook_only_ever_lists_the_simulators(self):
         self.own("App/Home.swift", **{VARIABLE: "name=iPhone 17"})

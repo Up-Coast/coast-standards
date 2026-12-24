@@ -601,6 +601,10 @@ running_deferred=1 run $(quote_args "$name" "$@")
       fi ;;
   esac
   printf 'gate: %s\n' "$name"
+  case "$name $*" in
+    tests*xcode_tests*) ;;   # xcode_test_run says when, after its build
+    tests*) own_tests_start ;;
+  esac
   if [ "$keep_going" = 1 ]; then
     run_seat=$gate_seat; run_label=$name; run_started=$(date +%s)
     if "$@"; then
@@ -881,17 +885,31 @@ confirm_tests_ran() {
   printf 'FAIL tests: %s (%s). Check that the selection names tests the runner can find.\n' "$ran_why" "$3" >&2
   return 1
 }
+# The finish-time check's time limit counts the tests and nothing before them. own_checks.py starts
+# its clock at this line, so it is printed when the tests start and never earlier.
+own_tests_start() {
+  [ "$mode" = own ] && printf 'gate-tests-start\n'
+  return 0
+}
 # <destination> <simulator to hold, or empty> <scheme> <bundle> <log> [<xcodebuild argument>…]: one
 # xcodebuild test run. With a simulator named, the run holds that simulator's machine-wide lock
-# (xcode_destination.py locked), so two projects that chose the same device take turns.
+# (xcode_destination.py locked), so two projects that chose the same device take turns. The
+# finish-time check builds first and tests after, so that its time limit leaves the build out.
 xcode_test_run() {
   run_destination=$1; run_lock=$2; run_scheme=$3; run_bundle=$4; run_log=$5; shift 5
+  run_action=test
+  if [ "$mode" = own ]; then
+    xcodebuild build-for-testing -quiet -scheme "$run_scheme" -destination "$run_destination" \
+      CODE_SIGNING_ALLOWED=NO "$@" > "$run_log" 2>&1 || return $?
+    run_action=test-without-building
+    own_tests_start
+  fi
   if [ -n "$run_lock" ]; then
-    python3 "$checks/xcode_destination.py" locked "$run_lock" -- xcodebuild test -quiet -scheme "$run_scheme" \
-      -destination "$run_destination" -resultBundlePath "$run_bundle" CODE_SIGNING_ALLOWED=NO "$@" > "$run_log" 2>&1
+    python3 "$checks/xcode_destination.py" locked "$run_lock" -- xcodebuild "$run_action" -quiet -scheme "$run_scheme" \
+      -destination "$run_destination" -resultBundlePath "$run_bundle" CODE_SIGNING_ALLOWED=NO "$@" >> "$run_log" 2>&1
   else
-    xcodebuild test -quiet -scheme "$run_scheme" -destination "$run_destination" -resultBundlePath "$run_bundle" \
-      CODE_SIGNING_ALLOWED=NO "$@" > "$run_log" 2>&1
+    xcodebuild "$run_action" -quiet -scheme "$run_scheme" -destination "$run_destination" -resultBundlePath "$run_bundle" \
+      CODE_SIGNING_ALLOWED=NO "$@" >> "$run_log" 2>&1
   fi
 }
 xcode_tests() {  # <scheme> [-only-testing:<Target>[/<Class>]…]
@@ -910,6 +928,7 @@ xcode_tests() {  # <scheme> [-only-testing:<Target>[/<Class>]…]
       && grep -q 'Unable to find a device matching the provided destination' "$log"; then
     printf 'tests: no iOS simulator matched, so the tests run on the Mac (Designed for iPad)\n'
     rm -rf "$bundle"
+    : > "$log"
     xcode_test_run 'platform=macOS,variant=Designed for [iPad,iPhone]' "" "$scheme" "$bundle" "$log" "$@"
     status=$?
   fi
@@ -1073,6 +1092,15 @@ xcode_scheme() {  # the state dir's xcode-scheme file, else the first scheme xco
 xcode_build_destination() {
   if [ "$platform" = "macos" ]; then echo "platform=macOS"; else echo "generic/platform=iOS Simulator"; fi
 }
+# The finish-time check builds for this Mac's own processor only. A generic simulator destination names no
+# processor, so Xcode builds for every one it supports (Apple's build settings reference, ONLY_ACTIVE_ARCH).
+# The test build is for one processor: with different sets, each build discarded the other's work in the
+# shared build folder and recompiled code that had not changed. The push and the full run build for all.
+own_xcode_build() {
+  set -- xcodebuild build -quiet -scheme "$scheme" -destination "$(xcode_build_destination)" CODE_SIGNING_ALLOWED=NO
+  [ "$platform" = macos ] || set -- "$@" ARCHS="$(uname -m)"
+  "$@"
+}
 
 # ------------------------------------------------------------------ the commands the seats run
 # One home for each command line: the push's seats and the finish-time check's pieces (--own) both
@@ -1188,8 +1216,7 @@ if [ "$mode" = own ]; then
       else
         if own_wants types; then
           if need_xcode || refuse_seat; then
-            run "types (xcodebuild build, errors only)" xcodebuild build -quiet -scheme "$scheme" \
-              -destination "$(xcode_build_destination)" CODE_SIGNING_ALLOWED=NO
+            run "types (xcodebuild build, errors only)" own_xcode_build
           fi
         fi
         piece_done types

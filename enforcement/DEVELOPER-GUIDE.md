@@ -1,6 +1,6 @@
 # Coast Engineering Standards Enforcement — Developer Guide
 
-*Last updated: 2026-12-23*
+*Last updated: 2026-12-24*
 
 The technical reference for developers who adopt or maintain the enforcement layer: the scanner, the hooks and the installer. The current release number is in the root `CHECKS-VERSION`. The design and build plan are in [README.md](README.md).
 
@@ -572,15 +572,15 @@ own_checks.py --status               the last result in this checkout
 - `--touched` appends the edited path to `<git dir>/coast-eng-standards-gate/own/<session_id>[.<agent_id>].touched`.
 - `--stop` takes the touched files that still exist and that `scope.py` calls code. On Stop it takes the session's and its agents' files; on SubagentStop, that agent's only.
 - A fingerprint of the paths and their content hashes is compared with the session's last result. A pass requires matching paths, contents and checkout inputs. It exits 0 at once on a hit. The same failing content exits 2 with the stored lines.
-- Otherwise it takes the machine lock and runs `pre-push --own` under `own_checks.seconds`. Pass: exit 0, and each file’s path and content hash join `<git dir>/coast-eng-standards-gate/own/passed.json` for the current inputs. Fail: exit 2 with the failing pieces and failure lines on stderr. Not judged: exit 0, and stdout says `NOT JUDGED` with the reason and the command that judges the files, so the session stays usable.
+- Otherwise it takes the machine lock and runs `pre-push --own`. `own_checks.seconds` limits its tests, counted from the `gate-tests-start` line the hook prints when they start. Pass: exit 0, and each file’s path and content hash join `<git dir>/coast-eng-standards-gate/own/passed.json` for the current inputs. Fail: exit 2 with the failing pieces and failure lines on stderr. Not judged: exit 0, and stdout says `NOT JUDGED` with the reason and the command that judges the files, so the session stays usable.
 - `--range` passes at once when all changed paths and contents at `<tip>` match the cache for the checkout inputs, and otherwise runs `pre-push --own` on them. A failure exits 1 with `FAIL own-checks <tip>:0:<piece>: …`.
 - `--range`, `--staged` and `--worktree` exit 0 on a pass, 1 on a failure and 2 when nothing was judged. `--staged` and `--range` print `FAIL <hook> own-checks:0:not-judged: <reason>` and the recovery command. A result that was not judged is never written to `passed.json`.
-- A run is not judged when: the time limit passed (`timeout`), another run held the lock for the whole limit (`lock-busy`), HUP, INT or TERM reached this run or the battery ended on one (`interrupted`), no pre-push hook was found (`no-hook`), the battery printed `gate-no-tests` (`no-tests`), it printed `gate-unjudged <piece> <reason>` (`unjudged`), or it exited 0 without a `gate-time` line for each of format, lint, types and tests (`incomplete`). The word in brackets is the record's `why`.
+- A run is not judged when: the tests passed the time limit (`timeout`), the whole run passed `STOP_SECONDS` at a turn's end (`turn-limit`), another run held the lock for the whole limit (`lock-busy`), HUP, INT or TERM reached this run or the battery ended on one (`interrupted`), no pre-push hook was found (`no-hook`), the battery printed `gate-no-tests` (`no-tests`), it printed `gate-unjudged <piece> <reason>` (`unjudged`), or it exited 0 without a `gate-time` line for each of format, lint, types and tests (`incomplete`). The word in brackets is the record's `why`.
 - On a signal the run kills the battery's process group, releases the lock and records the result before it exits.
 - In `pre-push --own`, `own_skip` prints a skip the hook proved (nothing to judge), and `own_unjudged` prints the `gate-unjudged` line for a piece that had something to judge and could not. A piece with no proven test selection runs the whole suite and prints why.
 - Each run discards its temporary input list and successful output. The latest failed or incomplete run with output for each session or command keeps its log in `<git dir>/coast-eng-standards-gate/own/`. Successful retries preserve that log.
 - Every run appends `{"date", "session", "files", "result", "failed", "seconds"}` to `<git common dir>/coast-eng-standards-gate/own-checks.jsonl`. `result` is `pass`, `fail`, `cached-pass`, `cached-fail` or `not-judged`; a `not-judged` line also carries `why`.
-- The machine lock is the directory `<temp prefix>heavy.lock` in the system temp folder, holding the holder's pid. A lock whose pid is dead is broken. The lock wait and the run share the one time limit.
+- The machine lock is the directory `<temp prefix>heavy.lock` in the system temp folder, holding the holder's pid. A lock whose pid is dead is broken. The wait lasts at most `own_checks.seconds` and is not taken from the tests' time.
 
 **`full_check.py`**
 
