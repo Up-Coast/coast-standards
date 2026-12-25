@@ -4,6 +4,18 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.11.1 — 2026-12-25
+
+Resolve Swift extension types across targets before treating a storage module as UI.
+
+### Fixed
+
+- **Swift extensions now resolve types across project targets.** A storage target can add a database conformance to a plain value such as `GapCard` declared in another target. The check still blocks database access in UI targets and uses name hints for unresolved extensions.
+
+### Upgrading
+
+Run `adopt.py <project>` again. No configuration changes are required.
+
 ## 4.11.0 — 2026-12-25
 
 Check Swift storage boundaries by target and take responsibility for existing test failures.

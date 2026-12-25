@@ -12,7 +12,9 @@ Keep the storage implementation in its own target. A screen can consume a design
 
 Use the [storage target list](options.md#swift-storage-ownership) to restrict non-UI targets too. Without a list, separate headless targets can each open a database. A pass does not establish that the project has a single storage owner.
 
-Discovery uses source declarations and project conventions. Outside recognized modules the check retains file and folder hints. Isolated extensions may need type-name clues. Custom target layouts, implicit access and aliases require review. Confirm actual target membership, live updates and error paths. Run the [preflight](quickstart.md#5-review-the-changes) before expensive verification.
+You can declare a value in one target and add its database conformance in another. For example, `Domain` can declare a plain `GapCard` value while `Records` adds `extension GapCard: FetchableRecord`. The check looks across project targets for the type declaration, including unchanged files. If two targets declare the same name, qualify the type with its module, such as `Domain.GapCard`.
+
+An extension of a known SwiftUI view still counts as UI. For unresolved types the check uses the suffixes `View`, `Screen`, `Sheet`, `Panel` and `Card` as clues. Outside recognized modules the check retains file and folder hints. Custom target layouts, implicit access and aliases require review. Confirm actual target membership, live updates and error paths. Run the [preflight](quickstart.md#5-review-the-changes) before expensive verification.
 
 ## Text and translation
 

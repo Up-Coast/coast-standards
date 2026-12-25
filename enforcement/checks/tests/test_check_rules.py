@@ -196,6 +196,51 @@ class PreflightTests(unittest.TestCase):
         code, out = self.repo.run("--tree", "--platform", "macos", "--only", "layer-import")
         self.assertEqual(code, 0, out)
 
+    def test_record_conformance_resolves_a_value_in_an_unchanged_target(self):
+        domain = "Sources/Domain/GapCard.swift"
+        record = "Sources/Records/Conformance.swift"
+        self.repo.write(domain, "public struct GapCard: Codable, Sendable { public var id: String }\n")
+        base = self.repo.commit("domain value")
+        self.repo.write(record, "import Domain\ninternal import GRDB\nextension GapCard: FetchableRecord {}\n")
+        sh(self.repo.path, "git", "add", record)
+        for mode in (("--tree",), ("--files", record), ("--preflight",), ("HEAD", "WORKTREE")):
+            with self.subTest(mode=mode):
+                code, out = self.repo.run(*mode, "--platform", "macos", "--only", "layer-import")
+                self.assertEqual(code, 0, out)
+
+        # The index and committed comparison must not use this unstaged replacement.
+        self.repo.write(domain, "public struct GapCard: SwiftUI.View {}\n")
+        code, out = self.repo.run("--staged", "--platform", "ios", "--only", "layer-import")
+        self.assertEqual(code, 0, out)
+        sh(self.repo.path, "git", "commit", "-qm", "record conformance")
+        code, out = self.repo.run(base, "HEAD", "--platform", "ios", "--only", "layer-import")
+        self.assertEqual(code, 0, out)
+        code, out = self.repo.run("--tree", "--platform", "ios", "--only", "layer-import")
+        self.assertEqual(code, 1, out)
+        self.assertIn(record + ":2:layer-import", out)
+
+    def test_same_named_types_resolve_to_the_imported_or_qualified_target(self):
+        self.repo.write("Sources/Domain/Value.swift", "public struct SummaryCard {}\n")
+        self.repo.write("Sources/Display/Component.swift", "public struct SummaryCard: View {}\n")
+        self.repo.commit("a value and a view share a name")
+        path = "Sources/Records/Storage.swift"
+        for imports, name, expected in (("import Domain", "SummaryCard", 0),
+                                        ("import Domain\nimport Display", "Domain.SummaryCard", 0),
+                                        ("import Display", "SummaryCard", 1)):
+            with self.subTest(imports=imports, name=name):
+                self.repo.write(path, f"import GRDB\n{imports}\nextension {name}: FetchableRecord {{}}\n")
+                code, out = self.repo.run("--files", path, "--platform", "ios", "--only", "layer-import")
+                self.assertEqual(code, expected, out)
+
+    def test_an_external_view_keeps_its_guard_when_only_examples_declare_the_name(self):
+        self.repo.write("Tests/Fake.swift", "struct SearchPanel {}\n")
+        self.repo.write("Sources/Domain/Examples.swift",
+                        '// struct SearchPanel {}\nlet example = "struct SearchPanel {}"\n')
+        self.repo.write("Sources/Records/Storage.swift", "import GRDB\nextension SearchPanel {}\n")
+        code, out = self.repo.run("--tree", "--platform", "ios", "--only", "layer-import")
+        self.assertEqual(code, 1, out)
+        self.assertIn("Storage.swift:1:layer-import", out)
+
     def test_an_innocent_filename_cannot_hide_storage_in_a_screen_target(self):
         screen = "Sources/Display/First.swift"
         helper = "Sources/Display/Internal/Other.swift"
