@@ -1,6 +1,6 @@
 # Options
 
-*Last updated: 2026-12-24*
+*Last updated: 2026-12-25*
 
 Every setting you can change, and where it lives. The installer creates all of these files in a `.coast-eng-standards/` folder in your project.
 
@@ -306,6 +306,12 @@ A person edits `.coast-eng-standards/module-kinds.json`. Use folder paths or pat
 ```
 
 Explicit entries override name conventions. For example, putting `src/modules/*` under `module` also classifies `src/modules/core` as a feature. Use [the module inventory](what-gets-checked.md#check-which-files-the-module-check-sees) to confirm each root, kind and public entry.
+
+### Swift storage ownership
+
+For iOS and macOS, a project owner can add `"storage": ["Records"]` to the existing `.coast-eng-standards/module-kinds.json` object. Use exact target names. Keep the existing module classifications. A project with one database owner lists only that target. An empty list prohibits detected storage access everywhere. Omit the field to retain UI and API checks without restricting other targets.
+
+The list adds a restriction. It never permits direct access in a UI target or exposure of raw handles. Confirm each listed target exists and owns the named responsibility. Do not add a failing caller to silence the check. The scanner recognizes common frameworks and operations and cannot prove every storage path.
 
 ## Baselines
 

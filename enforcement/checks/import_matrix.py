@@ -135,6 +135,13 @@ def read_kinds_file(path=None):
 def migrated(declared):
     """A kinds table in the version-2 shape: ``feature`` (version 1) becomes ``module``."""
     table = {"version": KINDS_VERSION}
+    if "storage" in declared:
+        # An optional additional restriction, never a waiver of a screen or import check.
+        storage = declared["storage"]
+        if not isinstance(storage, list) or not all(isinstance(e, str) and re.fullmatch(r"[\w.-]+", e)
+                                                   for e in storage):
+            raise ValueError(f"{KINDS_FILE}: storage must list exact Swift target names")
+        table["storage"] = storage
     for kind in KINDS:
         entries = [e for e in declared.get(kind) or [] if isinstance(e, str)]
         if kind == "module":

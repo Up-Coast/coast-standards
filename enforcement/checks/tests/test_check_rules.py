@@ -186,6 +186,58 @@ class PreflightTests(unittest.TestCase):
             self.assertEqual(0, code, out)
 
 
+    def test_record_names_do_not_make_a_storage_target_a_screen(self):
+        self.repo.write("Sources/Archive/LedgerReader.swift",
+                        "public import Foundation\nimport GRDB\nextension PlanItemRow {}\n")
+        self.repo.write("Sources/Archive/RunHosting.swift", "import GRDB\nextension RunLeaseRow {}\n")
+        self.repo.write("Sources/Archive/SummaryRow.swift", "import GRDB\nstruct SummaryRow {}\n")
+        self.repo.write("Sources/Display/Panel.swift",
+                        "import Archive\nstruct Home: SwiftUI.View { var body: some View { EmptyView() } }\n")
+        code, out = self.repo.run("--tree", "--platform", "macos", "--only", "layer-import")
+        self.assertEqual(code, 0, out)
+
+    def test_an_innocent_filename_cannot_hide_storage_in_a_screen_target(self):
+        screen = "Sources/Display/First.swift"
+        helper = "Sources/Display/Internal/Other.swift"
+        self.repo.write(screen, "struct Home: SwiftUI.View {}\n")
+        self.repo.commit("screen")
+        self.repo.write(helper, "import GRDB\n")
+        sh(self.repo.path, "git", "add", helper)
+        self.repo.write(screen, "struct Home {}\n")
+        for mode in ("--staged", "--preflight"):
+            code, out = self.repo.run(mode, "--platform", "macos", "--only", "layer-import")
+            self.assertEqual(code, 1, out)
+            self.assertIn(helper + ":1:layer-import", out)
+            self.assertIn(screen, out)
+        self.assertEqual(self.repo.run("--tree", "--platform", "macos", "--only", "layer-import")[0], 0)
+
+    def test_new_screen_checks_its_existing_siblings_in_the_commit(self):
+        self.repo.write("Sources/Mixed/Old.swift", "import SwiftData\n")
+        base = self.repo.commit("storage")
+        self.repo.write("Sources/Mixed/New.swift", "struct Detail: View {}\n")
+        head = self.repo.commit("mix concerns")
+        self.repo.write("Sources/Mixed/Old.swift", "")
+        code, out = self.repo.run(base, head, "--platform", "ios", "--only", "layer-import")
+        self.assertEqual(code, 1, out)
+        self.assertIn("Old.swift:1:layer-import", out)
+
+    def test_only_declared_targets_can_use_storage_and_their_handles_stay_internal(self):
+        self.repo.write(".coast-eng-standards/module-kinds.json", {"version": 2, "storage": ["Archive"]})
+        self.repo.write("Sources/Other/Processing.swift", "import SwiftData\n")
+        self.repo.write("Sources/Archive/Store.swift",
+                        "import SwiftData\npackage let context: ModelContext\n"
+                        "public typealias StoredID = PersistentIdentifier\n"
+                        "public func open() -> DatabaseQueue { fatalError() }\n")
+        self.repo.write("Sources/Archive/Leak.swift", "@_exported import GRDB\n")
+        code, out = self.repo.run("--tree", "--platform", "ios", "--only", "layer-import")
+        self.assertEqual(1, code, out)
+        self.assertIn("Processing.swift:1:layer-import", out)
+        self.assertNotIn("Store.swift:1:layer-import", out)
+        for number in (2, 3, 4):
+            self.assertIn(f"Store.swift:{number}:layer-import", out)
+        self.assertIn("Leak.swift:1:layer-import", out)
+
+
 class GlobAndClassTests(unittest.TestCase):
     def test_glob_semantics_match_coast(self):
         self.assertTrue(cr.glob_matches("docs/**", "docs"))

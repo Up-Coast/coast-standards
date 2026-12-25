@@ -1,6 +1,6 @@
 ## Architecture (A)
 
-- **A-1** Screens display, view models prepare display state, only services hold business rules, repositories access data; the UI never touches storage. [check: scan:layer-import, review]
+- **A-1** Screens display values, view models prepare display state, services own business rules and the storage module owns database access. A target containing screens never opens a database or queries it through a sibling helper. Inject operations and observable results through the public API. Keep contexts, queries, database handles and framework-specific identifiers inside storage, including in background work and app actions. The app may assemble the service. Verify updates, errors and transaction behaviour through the API. [check: scan:layer-import, review]
 - **A-2** Modules depend on each other only through designed interfaces, in one direction and with no cycles, and the app wires them together; the Modules section (MOD) says how, and [the research](https://github.com/Up-Coast/coast-engineering-standards/blob/main/docs/research/modular-architecture.md) says why. [check: scan:import-matrix]
 - **A-3** One job per type or module; split rather than add a second. Size warnings are hints, not failures. [check: advisory:type-size, review]
 - **A-4** Add a protocol only for a second implementation, a test fake or a module boundary. [check: review]

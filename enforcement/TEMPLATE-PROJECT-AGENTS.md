@@ -9,6 +9,8 @@ Before planning, open each matching guide in `{{RULES_DIR}}/`. Revisit the list 
 
 Document each module and named function as you work. Follow the [project documentation guide]({{STANDARDS_URL}}/docs/project-documentation.md). Refresh the local reference with `python3 "{{CHECKS_DIR}}/project_docs.py" --write` after source edits. Verify user instructions in the product.
 
+Apply the priority rule on failed checks. A failure on the default branch establishes when it occurred. Diagnose, repair and verify it within the authorized scope, or state the concrete blocker. Keep unrelated fixes separate. Verify each module through its public API and check that consumers cannot reach its internals.
+
 Check the actual effects of functions you rely on. Follow MOD-14 for deferred work. On adoption or audit run `python3 "{{CHECKS_DIR}}/project_docs.py" --deferred`. Report missing effects without starting unrelated features.
 
 ### Check the change

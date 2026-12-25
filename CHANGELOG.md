@@ -4,6 +4,20 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.11.0 — 2026-12-25
+
+Check Swift storage boundaries by target and take responsibility for existing test failures.
+
+### Changed
+
+- Swift storage checks group files by target, so a non-UI record extension no longer trips the screen check and a helper in a screen target cannot hide database access. Projects can restrict storage to explicitly named targets in `module-kinds.json`.
+- Module rules require a closed implementation and verification of the public API from a consumer. Swift checks flag common database handles and aliases exposed across the boundary.
+- Agents must diagnose, repair and verify failed project checks within their authority even when the failure predates the change. Explicit exclusions still apply.
+
+### Upgrading
+
+Run the installer again. Review the target membership and storage ownership guidance before the preflight. Keep the original test and compare any older failure against the default branch when useful.
+
 ## 4.10.1 — 2026-12-24
 
 Build a Swift package's tests before the finish-time limit starts.

@@ -1,6 +1,6 @@
 # Priority rules — the non-negotiables
 
-*Last updated: 2026-12-22*
+*Last updated: 2026-12-25*
 
 Always loaded with the platform rules file (`docs/domain-rules.md`). Other numbered files are reference for their area. Higher rules win.
 
@@ -34,7 +34,14 @@ Start from the outcome and the contracts people rely on. Choose the simplest des
 
 ## 2b-1. Fix the class, not the instance
 
-Search for the same defect across sibling paths (error, cancel, keyboard, cold load). Fix the shared cause within the assigned scope and add a guard. Report relevant unrelated findings once and leave them untouched.
+Search for the same defect across sibling paths (error, cancel, keyboard, cold load). Fix the shared cause within the assigned scope and add a guard. Handle failed checks under the rule below. Report other unrelated findings once and leave them untouched.
+[check: review, process]
+
+## Own failures found during verification
+
+During implementation, treat a failed project check as work to resolve even if it also fails on the default branch. Reproduce it, compare the base when useful and diagnose the cause. Repairing a confirmed failure found during project verification is part of implementation unless the owner limits that work. Keep an older fix separate from the requested change. Prove the repair with the original failing case and rerun affected checks. A stale test may change only with independent evidence of the intended behaviour. Never weaken coverage or dismiss a failure because someone else introduced it.
+
+Respect explicit exclusions, read-only work and limits on product decisions, infrastructure and access. If a repair crosses one of these boundaries, report the specific blocker, evidence and smallest decision needed. Continue authorized work. Treat an unresolved check as unverified or failing. Never report a clean result while it remains open.
 [check: review, process]
 
 ## 2c. A coding agent never changes infrastructure unless told to
