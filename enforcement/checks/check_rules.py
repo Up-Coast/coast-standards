@@ -799,35 +799,6 @@ def signature_hits(signature, lines, text=None):
     return hits[:1] if signature.get("once") else hits
 
 
-# SwiftUI screens can reach storage without importing the framework themselves.
-SWIFT_SCREEN = re.compile(
-    r"\b(?:struct|extension|class)\s+\w+(?:\s*<[^{};]*>)?\s*:[^{};]*\bView\b"
-    r"|\bextension\s+\w*(?:View|Screen|Sheet|Panel|Row|Card)\b"
-    r"|\b(?:some|any)\s+(?:SwiftUI\s*\.\s*)?View\b|@ViewBuilder\b")
-SWIFT_STORE = re.compile(
-    r"@(?:(?:SwiftData|CoreData)\s*\.\s*)?(?:Query|FetchRequest|SectionedFetchRequest)\b"
-    r"|@Environment\s*\(\s*\\\s*\.\s*(?:managedObjectContext|modelContext|dataContext)\b"
-    r"|\b(?:NSManagedObjectContext|ModelContext|NSFetchRequest|FetchDescriptor)\b"
-    r"|\b(?:context|modelContext|dataContext|managedObjectContext|viewContext|dbContext)\s*[?!]?\s*\.\s*"
-    r"(?:fetch|fetchCount|insert|delete|save|rollback|execute|registeredModel|model)\s*\(")
-
-
-def swift_storage_hits(signature, path, text, path_class):
-    """Check screen code and split extensions, including files outside the UI globs."""
-    import literals
-
-    if not text:
-        return []
-    code = literals.swift_code(text)
-    if (path_class not in ("ui", "ui_lib") and not SWIFT_SCREEN.search(code)
-            and not re.search(r"(?:View|Screen|Sheet|Panel|Row|Card)\+[^/]+\.swift$", path)):
-        return []
-    imports = re.compile(signature["pattern"], re.MULTILINE)
-    numbers = {code.count("\n", 0, m.start()) + 1
-               for pattern in (imports, SWIFT_STORE) for m in pattern.finditer(code)}
-    return [(number, "") for number in sorted(numbers)]
-
-
 # ---------------------------------------------------------------- the run
 
 
@@ -925,13 +896,17 @@ class Scan:
         contents = {}
         for signature in tree_signatures:
             hits = []
+            if signature.get("swift_ui_storage"):
+                import swift_storage
+
+                hits = swift_storage.findings(signature, files, self.paths, snapshots, head)
+                self.report_tree_hits(signature, [hit for hit in hits if not self.excepted(signature, hit[0], head, [])],
+                                      baselines)
+                continue
             for path in files:
                 if not files_match(signature, path, self.paths.extensions) or not class_applies(signature, self.paths.classify(path)):
                     continue
-                if signature.get("swift_ui_storage"):
-                    change = (snapshots or {}).get(path) or Change(path, [])
-                    matches = swift_storage_hits(signature, path, change.text(), self.paths.classify(path))
-                elif signature.get("kind") == "builtin":
+                if signature.get("kind") == "builtin":
                     # An added-line check configured as a ratchet must see every line.
                     # The secret-file check only needs the path, including for binary files.
                     text = "" if signature["id"] == "secret-file" else Change(path, []).text()

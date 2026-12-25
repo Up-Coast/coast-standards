@@ -1,6 +1,6 @@
 # Documentation, git, and process
 
-*Last updated: 2026-12-22*
+*Last updated: 2026-12-25*
 
 Read this when a task commits, pushes, reviews or writes docs.
 
@@ -15,7 +15,7 @@ Read this when a task commits, pushes, reviews or writes docs.
 
 - **A server deploy that device testing needs goes out at once.** When new work cannot be tried on the builder's own device until the server has it, and the product is not live and has no test server, the session runs the project's listed test deploy command (`deploy.test_commands`) straight from its work. It does not wait for the push checks or the whole set, and does not wait to be asked. Report exactly what was deployed. Follow the assigned branch and any stricter limits from the builder. Only the listed commands go out this way; every other deploy still needs the builder's ask. The whole set runs in the nightly run or before a release build. The owner lists the commands and empties the list once the product is live or a test server exists. [check: session:deploy-needs-ask]
 - **Follow the authorized ticket workflow.** Close a ticket when its agreed criteria are met and the work reaches its intended destination. Record the revision and verification. A merge alone cannot prove the outcome. [check: process]
-- **An update applies within the assignment.** Report unrelated findings once. An update gives no permission for product changes. For an assigned migration, size remediation first. A 3 or less covers a small mechanical change in one area with existing tests. A 5 or more covers multiple areas, significant unknowns or broader regression work and needs approval. Use existing approval for the assigned scope. [check: process]
+- **An update applies within the assignment.** Follow the priority rule on failures found during verification. Report other unrelated findings once. An update gives no permission for product changes. For an assigned migration, size remediation first. A 3 or less covers a small mechanical change in one area with existing tests. A 5 or more covers multiple areas, significant unknowns or broader regression work and needs approval. Use existing approval for the assigned scope. [check: process]
 - **Retire task worktrees safely.** Confirm integration and check for active users, newer commits, local edits, untracked files and ignored work. Remove only your own idle, clean worktree with Git. Never force removal. Branch deletion needs separate authorization for the local or remote branch. Recheck its tip immediately before deletion. [check: process]
 - **Protect the default branch where the platform allows it.** Require a pull request. Prevent deletion and force-pushes. Keep the bypass list empty. [check: tool:gh-ruleset]
 - **Versions and build numbers.** One file holds the version, raised only per release with a dated change-log section. Builds get an increasing number from one source and record their commit. Git-installed repos raise and tag the version every merge to main. The build number is a separate counter that rises on every upload; it is never part of the version and never the patch number. [check: review]

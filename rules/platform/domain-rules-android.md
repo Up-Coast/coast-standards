@@ -1,4 +1,4 @@
-<!-- coast-standards-release: 4.8.0 -->
+<!-- coast-standards-release: 4.11.0 -->
 # Project rules
 
 Your project's rules: edit, delete or add any; reviewers check every change against this file. Each rule ends with what checks it: `review` a reviewer, `scan:` the scanner refuses it, `ratchet:` a count that may only fall, `advisory:` reported only, `tool:`, `ktlint`, `detekt` or `androidlint` the pre-push hook, `process` the pipeline or a person. Write every rule so a reviewer can answer yes or no.
@@ -100,7 +100,7 @@ DRY comes before every other rule: each piece of knowledge lives in one place.
 Why, with every source and where practitioners disagree: [Research: modular architecture](https://github.com/Up-Coast/coast-engineering-standards/blob/main/docs/research/modular-architecture.md).
 
 - **MOD-1** Split every project into modules, each named for what it does. A project with no modules gets an advisory on every push, never a refusal. [check: advisory:no-modules, review]
-- **MOD-2** Each module has a public interface designed around what it does, as if it were published as a public API: never every function, never its internals. [check: review]
+- **MOD-2** Each module owns one responsibility and is closed by default. Name its supported operations, inputs, outputs, errors and permission requirements. Expose only that deliberate public API. Keep implementation types, storage and helpers private to the module. Verify from a consumer that the API works and that reaching an internal detail fails. Folder names and a passing scan alone cannot prove separation. [check: review]
 - **MOD-3** Other modules use a module only through its interface (its front door), never a file or type inside it. [check: scan:import-matrix]
 - **MOD-4** A module's implementation depends only on other modules' interfaces, never on another module's implementation. [check: scan:import-matrix]
 - **MOD-5** No dependency cycles between modules, direct or indirect; break one with a lower shared module or an interface. [check: scan:import-matrix]

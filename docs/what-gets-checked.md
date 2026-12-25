@@ -1,14 +1,18 @@
 # What gets checked
 
-*Last updated: 2026-12-23*
+*Last updated: 2026-12-25*
 
 A summary of what the checks look for. The exact rules for your platform are in your project's `docs/domain-rules.md`. Each rule there names the check that enforces it.
 
 ## Swift screens and storage
 
-For iOS and macOS, `layer-import` checks SwiftUI screens and recognizable view extensions for direct database queries, context access, reads and writes even without a framework import. Changed files are checked in full, and the tree scan covers untouched screens too. Move storage behind the data module and keep live updates, ordering and error handling intact. Removing an import alone leaves the dependency in place.
+On iOS and macOS, `layer-import` groups Swift files using the module check's target map. If one file declares a screen, the check looks for database access throughout that target, including helpers with unrelated names. It also checks for common public and package-visible database handles, identifier aliases and framework re-exports. A record named `ReceiptRow` alone does not make its target a screen.
 
-This source scan recognizes common SwiftUI declarations, view filenames, context names and SwiftData and Core Data APIs. It cannot resolve arbitrary aliases or trace every call. During review, follow each screen's read and write paths through to storage, including helpers in other files. Check the [preflight](quickstart.md#5-review-the-changes) before expensive verification.
+Keep the storage implementation in its own target. A screen can consume a designed service API. When a separate interface target exists, import it and let the app wire the implementation. A module import alone does not establish which operations a caller used. Verify the contract and compile a consumer that can call the API but cannot access storage internals.
+
+Use the [storage target list](options.md#swift-storage-ownership) to restrict non-UI targets too. Without a list, separate headless targets can each open a database. A pass does not establish that the project has a single storage owner.
+
+Discovery uses source declarations and project conventions. Outside recognized modules the check retains file and folder hints. Isolated extensions may need type-name clues. Custom target layouts, implicit access and aliases require review. Confirm actual target membership, live updates and error paths. Run the [preflight](quickstart.md#5-review-the-changes) before expensive verification.
 
 ## Text and translation
 

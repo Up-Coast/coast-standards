@@ -1,4 +1,4 @@
-<!-- coast-standards-release: 4.8.0 -->
+<!-- coast-standards-release: 4.11.0 -->
 # Project rules
 
 Your project's rules: edit, delete or add any; reviewers check every change against this file. Each rule ends with what checks it: `review` a reviewer, `scan:` the scanner refuses it, `ratchet:` a count that may only fall, `advisory:` reported only, `tool:`, `swiftlint` or `swiftformat` the pre-push hook, `process` the pipeline or a person. Write every rule so a reviewer can answer yes or no.
@@ -98,7 +98,7 @@ DRY comes before every other rule: each piece of knowledge lives in one place.
 <!-- shared-section: shared/apple-architecture.md -->
 ## Architecture (A)
 
-- **A-1** Screens display, view models prepare display state, only services hold business rules, repositories access data; the UI never touches storage. [check: scan:layer-import, review]
+- **A-1** Screens display values, view models prepare display state, services own business rules and the storage module owns database access. A target containing screens never opens a database or queries it through a sibling helper. Inject operations and observable results through the public API. Keep contexts, queries, database handles and framework-specific identifiers inside storage, including in background work and app actions. The app may assemble the service. Verify updates, errors and transaction behaviour through the API. [check: scan:layer-import, review]
 - **A-2** Modules depend on each other only through designed interfaces, in one direction and with no cycles, and the app wires them together; the Modules section (MOD) says how, and [the research](https://github.com/Up-Coast/coast-engineering-standards/blob/main/docs/research/modular-architecture.md) says why. [check: scan:import-matrix]
 - **A-3** One job per type or module; split rather than add a second. Size warnings are hints, not failures. [check: advisory:type-size, review]
 - **A-4** Add a protocol only for a second implementation, a test fake or a module boundary. [check: review]
@@ -113,7 +113,7 @@ DRY comes before every other rule: each piece of knowledge lives in one place.
 Why, with every source and where practitioners disagree: [Research: modular architecture](https://github.com/Up-Coast/coast-engineering-standards/blob/main/docs/research/modular-architecture.md).
 
 - **MOD-1** Split every project into modules, each named for what it does. A project with no modules gets an advisory on every push, never a refusal. [check: advisory:no-modules, review]
-- **MOD-2** Each module has a public interface designed around what it does, as if it were published as a public API: never every function, never its internals. [check: review]
+- **MOD-2** Each module owns one responsibility and is closed by default. Name its supported operations, inputs, outputs, errors and permission requirements. Expose only that deliberate public API. Keep implementation types, storage and helpers private to the module. Verify from a consumer that the API works and that reaching an internal detail fails. Folder names and a passing scan alone cannot prove separation. [check: review]
 - **MOD-3** Other modules use a module only through its interface (its front door), never a file or type inside it. [check: scan:import-matrix]
 - **MOD-4** A module's implementation depends only on other modules' interfaces, never on another module's implementation. [check: scan:import-matrix]
 - **MOD-5** No dependency cycles between modules, direct or indirect; break one with a lower shared module or an interface. [check: scan:import-matrix]
@@ -126,7 +126,7 @@ Why, with every source and where practitioners disagree: [Research: modular arch
 <!-- end shared-section -->
 
 <!-- shared-section: shared/apple-modules.md -->
-- **MOD-12** A module is a Swift package target. Its interface is an `<Name>Interface` target, a deliberately designed `public` API, or a struct-of-closures dependency the app fills in; everything else is `internal`. Each package keeps its own `Localizable.xcstrings`, read with `Bundle.module`. [check: scan:import-matrix, review]
+- **MOD-12** A module is a Swift package or Xcode target with a compiler-enforced boundary. Its interface is an `<Name>Interface` target, a deliberately designed `public` API, or a struct-of-closures dependency the app fills in; keep everything else `internal` or narrower. Swift `package` exposes members to sibling targets. Never use it, a type alias, a re-export or a wrapper around a raw context to bypass the boundary. Check target membership and imports and compile a consumer against the intended API. Each package keeps its own `Localizable.xcstrings`, read with `Bundle.module`. [check: scan:import-matrix, review]
 - **MOD-13** UI state uses Observation (`@Observable`, iOS 17 and macOS 14 or later; `ObservableObject` before that). One-off work is `async`/`await`; streams are `AsyncSequence` or `AsyncStream`; one owner's callbacks are a delegate or a closure. `NotificationCenter` is only for system and app-wide broadcasts. Combine only where an Apple API hands out a publisher. [check: review]
 <!-- end shared-section -->
 
