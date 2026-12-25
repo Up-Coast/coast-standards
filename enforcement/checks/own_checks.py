@@ -28,7 +28,8 @@ Their fingerprint (sha256 over the sorted paths and content hashes) is compared 
 session's last results: the last fingerprint that passed exits 0 without running anything, the
 last one that failed exits 2 with the stored lines without running again, while nothing else in
 the tree has changed either. Otherwise the machine
-lock is taken and ``pre-push --own <listing>`` runs under ``own_checks.seconds``:
+lock is taken and ``pre-push --own <listing>`` runs. ``own_checks.seconds`` limits its tests, counted
+from the battery's ``gate-tests-start`` line; format, lint and the build are not counted:
 
 * pass: exit 0, and each path and content hash joins this checkout’s ``passed.json`` for the current inputs;
 * fail: exit 2 with one line per failing piece, the failure lines and the closing sentence on
@@ -39,9 +40,9 @@ lock is taken and ``pre-push --own <listing>`` runs under ``own_checks.seconds``
   after 8 consecutive stop-hook blocks;
 * not judged: exit 0, and stdout says NOT JUDGED with the reason and the command that judges
   the files. The session stays usable; the commit of those files is what refuses. The causes: the
-  time limit passed (the run's process group is killed; the lock wait and the run share the one
-  limit, so the hook ends inside its own timeout), another run held the machine lock for the whole
-  limit, a signal stopped this run or the battery, no pre-push hook was found, the selected tests
+  tests passed the time limit (the run's process group is killed), the whole run passed what a turn's
+  end may take (``STOP_SECONDS``, so the hook ends inside its own timeout; a commit and a push have no
+  such limit), another run held the machine lock for ``own_checks.seconds``, a signal stopped this run or the battery, no pre-push hook was found, the selected tests
   ran nothing (``gate-no-tests``), the battery named a piece it could not judge
   (``gate-unjudged <piece> <why>``), or it ended without a ``gate-time`` line for each of format,
   lint, types and tests.
@@ -59,7 +60,7 @@ otherwise it runs ``pre-push --own`` on them (same lock, same limit) and exits 1
 
 Every run appends one JSON line to ``<git common dir>/coast-eng-standards-gate/own-checks.jsonl``:
 ``{"date", "session", "files", "result": pass|fail|cached-pass|cached-fail|not-judged, "failed", "seconds"}``,
-and ``"why"`` on a not-judged line (timeout, lock-busy, interrupted, no-hook, no-tests, unjudged, incomplete).
+and ``"why"`` on a not-judged line (timeout, turn-limit, lock-busy, interrupted, no-hook, no-tests, unjudged, incomplete).
 
 ``<prefix>OWN_COMMAND`` (the layout's env prefix, ``COAST_STANDARDS_`` by default) replaces the battery
 command ``sh <hooks dir>/pre-push`` (the tests use it). GOVERNING: agents never edit the files
@@ -92,6 +93,10 @@ CLOSING = f"{HOOK_ID}: fix these, or say plainly which you could not fix and why
 MOST_LINES = 60
 GATE_TIME = re.compile(r"^gate-time (\S+) (\d+) (ok|failed|skipped)\s*$")
 GATE_UNJUDGED = re.compile(r"^gate-unjudged (\S+) (.*\S)\s*$")
+TESTS_START = "gate-tests-start"   # the battery's line when its tests start: the time limit counts from here
+# The longest a turn's end may take, waits and builds included: under the 900 s Claude Code gives the hook
+# (hooks/claude-settings.json), so the run is recorded and its processes end before Claude Code stops it.
+STOP_SECONDS = 840
 PIECES = ("format", "lint", "types", "tests")   # a finished battery prints one gate-time line for each
 STOPPED_STATUSES = (129, 130, 143)             # a shell that ended on HUP, INT or TERM
 
@@ -358,8 +363,10 @@ def recovery(checkout, result, flag):
     """What ends a not-judged state: the exact command, then the step that fits the cause."""
     config = checkout.layout.state_file("config.json")
     advice = {
-        "timeout": f"The time limit is own_checks.seconds in {config} ({checkout.seconds} s). "
-                   "If the checks need longer, the owner raises it.",
+        "timeout": f"The time limit on the tests is own_checks.seconds in {config} ({checkout.seconds} s). "
+                   "If the tests need longer, the owner raises it.",
+        "turn-limit": "The build took most of that time. The command has no such limit: it stops only the tests, "
+                      "and it reuses what is already built.",
         "lock-busy": "Another check on this machine held the lock. Wait for it to end, then run the command.",
         "interrupted": "The run was stopped before it ended. Run the command to finish it.",
         "no-hook": "The checks are not installed in this checkout. Run enforcement/adopt.py from the "
@@ -415,35 +422,37 @@ def failure_lines(checkout, log, failed):
         if line.startswith("gate: "):
             keep = any(line.startswith(f"gate: {piece}") for piece in failed) and not line.endswith(" failed")
             continue
-        if keep and line.strip() and not GATE_TIME.match(line):
+        if keep and line.strip() and line != TESTS_START and not GATE_TIME.match(line):
             section.append(line)
     return section[-MOST_LINES:]
 
 
-def run_checks(checkout, key, files):
-    """pre-push --own on the files, under the lock and the time limit."""
+def run_checks(checkout, key, files, most=None):
+    """pre-push --own on the files, under the lock and the time limit on its tests. ``most`` also limits
+    the whole run in seconds, the wait for the lock included."""
     command = checkout.battery()
     if command is None:
         return unjudged("no-hook", "no pre-push hook was found to run the checks")
     os.makedirs(checkout.own_dir, exist_ok=True)
-    deadline = time.time() + checkout.seconds
+    end = time.time() + most if most else float("inf")
+    waiting = min(checkout.seconds, most or checkout.seconds)
     lock = lock_path(checkout)
     try:
-        held = take_lock(lock, deadline)
+        held = take_lock(lock, time.time() + waiting)
     except Interrupted as stopped:
         remove_lock(lock, os.getpid())
         return unjudged("interrupted", f"the run was stopped ({stopped}) while it waited for the machine lock")
     if not held:
         pid = holder(lock)
         return unjudged("lock-busy", f"another run{f' (pid {pid})' if pid else ''} held the machine lock ({lock}) "
-                                     f"for the whole {checkout.seconds} s")
+                                     f"for the whole {waiting} s")
     try:
         with tempfile.TemporaryDirectory(dir=checkout.own_dir) as scratch:
             listing = os.path.join(scratch, "files")
             with open(listing, "w", encoding="utf-8") as handle:
                 handle.writelines(path + "\n" for path in files)
             log = os.path.join(scratch, "output")
-            result = check_listing(checkout, command, listing, log, deadline)
+            result = check_listing(checkout, command, listing, log, end, most)
             if result.kind != "pass":
                 # Keep the diagnostic available at the reported path across a successful retry.
                 result.log = os.path.join(checkout.own_dir, f"{key}.log")
@@ -455,19 +464,41 @@ def run_checks(checkout, key, files):
         release_lock(lock)
 
 
-def check_listing(checkout, command, listing, log, deadline):
+def wait_for(process, log, seconds, end):
+    """The battery's exit status; or ``"timeout"`` when its tests ran for ``seconds``, or ``"turn-limit"``
+    when the clock reached ``end``. The tests' clock starts at the battery's ``gate-tests-start`` line."""
+    tests_end, tail = float("inf"), ""
+    with open(log, encoding="utf-8", errors="replace") as output:
+        while True:
+            try:
+                return process.wait(timeout=0.2)
+            except subprocess.TimeoutExpired:
+                pass
+            lines = (tail + output.read()).split("\n")
+            tail = lines.pop()
+            if TESTS_START in lines:
+                tests_end = time.time() + seconds
+            if time.time() >= tests_end:
+                return "timeout"
+            if time.time() >= end:
+                return "turn-limit"
+
+
+def check_listing(checkout, command, listing, log, end, most):
     """Run the selected checks and read their private output before releasing the lock."""
     with open(log, "w", encoding="utf-8") as output:
         process = subprocess.Popen(command + ["--own", listing], cwd=checkout.root, stdin=subprocess.DEVNULL,
                                    stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
         try:
-            status = process.wait(timeout=max(1.0, deadline - time.time()))
-        except subprocess.TimeoutExpired:
-            kill_group(process)
-            return unjudged("timeout", f"the checks did not finish in {checkout.seconds} s")
+            status = wait_for(process, log, checkout.seconds, end)
         except Interrupted as stopped:
             kill_group(process)
             return unjudged("interrupted", f"the run was stopped ({stopped}) before the checks ended")
+        if status in ("timeout", "turn-limit"):
+            kill_group(process)
+            if status == "timeout":
+                return unjudged(status, f"the tests did not finish in {checkout.seconds} s")
+            return unjudged(status, f"the checks did not finish in {most} s, the longest a turn's end may take")
     seconds, failed, unmatched, open_pieces = {}, [], False, []
     with open(log, encoding="utf-8", errors="replace") as handle:
         for line in handle:
@@ -690,7 +721,7 @@ def stop_in(checkout, event):
         sys.stderr.write(f"{HOOK_ID}: the same files as the last check, unchanged, so it was not run again:\n"
                          + "\n".join(lines) + "\n")
         return 2
-    result = run_checks(checkout, key, files)
+    result = run_checks(checkout, key, files, most=STOP_SECONDS)
     record(checkout, key, files, result)
     if result.kind == "pass":
         state.update(passed=print_now, passed_context=passes.context)

@@ -21,6 +21,11 @@ import unittest
 
 CHECKS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OWN_CHECKS = os.path.join(CHECKS_DIR, "own_checks.py")
+sys.path.insert(0, CHECKS_DIR)
+sys.dont_write_bytecode = True
+
+from own_checks import STOP_SECONDS  # noqa: E402
+
 GIT_REDIRECT_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
                           "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_NAMESPACE", "COAST_STANDARDS_PLATFORM",
                           "COAST_STANDARDS_OWN_COMMAND")
@@ -29,6 +34,8 @@ STUB = """#!/bin/sh
 # A stand-in for `sh pre-push --own <listing>`.
 printf 'start %s %s\\n' "$(date +%s)" "$(tr '\\n' ' ' < "$2")" >> "$STUB_CALLS"
 echo $$ > "$STUB_CALLS.pid"
+if [ -n "${STUB_BUILD_SLEEP:-}" ]; then sleep "$STUB_BUILD_SLEEP"; fi
+echo "gate-tests-start"
 if [ -n "${STUB_SLEEP:-}" ]; then sleep "$STUB_SLEEP"; fi
 printf 'end %s\\n' "$(date +%s)" >> "$STUB_CALLS"
 if [ -n "${STUB_STATUS:-}" ]; then exit "$STUB_STATUS"; fi
@@ -352,7 +359,7 @@ class Stop(OwnChecksCase):
         result = p.stop(STUB_SLEEP="60")
         self.assertLess(time.time() - started, 20)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("own-checks-at-stop: NOT JUDGED — the checks did not finish in 2 s", result.stdout)
+        self.assertIn("own-checks-at-stop: NOT JUDGED — the tests did not finish in 2 s", result.stdout)
         folder = Path(p.git_dir, "coast-eng-standards-gate", "own")
         self.assertTrue((folder / "s1.log").is_file())
         self.assertFalse(list(folder.glob("*.listing")))
@@ -362,6 +369,38 @@ class Stop(OwnChecksCase):
         with self.assertRaises(ProcessLookupError, msg="the stub's process is gone"):
             os.kill(pid, 0)
         self.assertEqual(p.log()[-1]["result"], "not-judged")
+
+
+    def test_time_before_the_tests_start_is_not_counted(self):
+        # Criterion: the limit is on the tests. A build that takes longer than it is never stopped by it.
+        p = self.project
+        p.write(".coast-eng-standards/config.json", json.dumps({"own_checks": {"seconds": 2}}))
+        p.write("src/a.ts", "export const a = 9;\n")
+        git(p.path, "add", "-A")
+        result = p.own("--staged", STUB_BUILD_SLEEP="4")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(p.log()[-1]["result"], "pass")
+
+    def test_the_end_of_a_turn_stops_before_claude_code_would_stop_it(self):
+        # Criterion: a long build at a turn's end is recorded as not judged and its process ends.
+        p = self.project
+        p.touch("src/a.ts")
+        code = (f"import sys; sys.dont_write_bytecode = True; sys.path.insert(0, {CHECKS_DIR!r}); import own_checks; "
+                "own_checks.STOP_SECONDS = 2; sys.exit(own_checks.main(['--stop']))")
+        done = subprocess.run([sys.executable, "-c", code], cwd=p.path, capture_output=True, text=True,
+                              env=p.env(STUB_BUILD_SLEEP="60"), input=json.dumps(p.event("Stop")), timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("NOT JUDGED — the checks did not finish in 2 s, the longest a turn's end may take", done.stdout)
+        self.assertEqual(p.log()[-1]["why"], "turn-limit")
+
+    def test_the_turn_s_own_limit_is_under_the_hook_s_timeout(self):
+        # Criterion: Claude Code's timeout for the hook is longer than the longest run the check allows itself.
+        settings = Path(CHECKS_DIR, "..", "hooks", "claude-settings.json").read_text(encoding="utf-8")
+        hooks = json.loads(settings)["hooks"]
+        limits = [each["timeout"] for event in ("Stop", "SubagentStop") for group in hooks[event]
+                  for each in group["hooks"] if each["command"].endswith("own-checks-at-stop")]
+        self.assertEqual(len(limits), 2)
+        self.assertLess(STOP_SECONDS, min(limits))
 
 
 class MachineLock(OwnChecksCase):
@@ -561,7 +600,7 @@ class NotJudged(OwnChecksCase):
         p = self.stage()
         p.write(".coast-eng-standards/config.json", json.dumps({"own_checks": {"seconds": 2}}))
         result = p.own("--staged", STUB_SLEEP="60")
-        self.assert_refused_unjudged(result, "the checks did not finish in 2 s", "timeout")
+        self.assert_refused_unjudged(result, "the tests did not finish in 2 s", "timeout")
         self.assertIn("own_checks.seconds in .coast-eng-standards/config.json (2 s)", result.stderr)
         self.assert_recovers()
 
@@ -677,7 +716,7 @@ class NotJudged(OwnChecksCase):
         p.touch("src/a.ts")
         result = p.stop(STUB_SLEEP="60")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("own-checks-at-stop: NOT JUDGED — the checks did not finish in 2 s", result.stdout)
+        self.assertIn("own-checks-at-stop: NOT JUDGED — the tests did not finish in 2 s", result.stdout)
         self.assertIn("own_checks.py --worktree", result.stdout)
         self.assertIn("a commit of these files is refused until they are judged", result.stdout)
         git(p.path, "add", "src/a.ts")
