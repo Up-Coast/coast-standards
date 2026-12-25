@@ -4,6 +4,10 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.10.0 — 2026-12-24
+
+Count only the tests against the finish-time limit, and stop recompiling an Xcode app's unchanged code.
+
 ### Changed
 
 - **`own_checks.seconds` limits the tests, not the build.** A commit of an Xcode app could be refused as not judged because compiling took most of the limit. The clock now starts when the tests start. The wait for another session's check has a clock of its own. At the end of a turn the whole check still stops before Claude Code's own limit on the hook.
