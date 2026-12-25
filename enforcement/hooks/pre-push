@@ -602,7 +602,7 @@ running_deferred=1 run $(quote_args "$name" "$@")
   esac
   printf 'gate: %s\n' "$name"
   case "$name $*" in
-    tests*xcode_tests*) ;;   # xcode_test_run says when, after its build
+    tests*xcode_tests*|tests*swift_tests*) ;;   # xcode_test_run and swift_tests say when, after their build
     tests*) own_tests_start ;;
   esac
   if [ "$keep_going" = 1 ]; then
@@ -940,9 +940,15 @@ xcode_tests() {  # <scheme> [-only-testing:<Target>[/<Class>]…]
   rm -rf "$bundle"
   return $status
 }
-swift_tests() {  # [<swift test argument>…]: swift test, then the count its output carries
+# [<swift test argument>…]: swift test, then the count its output carries. The finish-time check builds the
+# test targets first, so that its time limit leaves the build out (own_tests_start).
+swift_tests() {
   log=$(mktemp "$gate_scratch/tests.XXXXXX") || return 1
-  swift test "$@" > "$log" 2>&1
+  if [ "$mode" = own ]; then
+    swift build --build-tests > "$log" 2>&1 && own_tests_start && swift test --skip-build "$@" >> "$log" 2>&1
+  else
+    swift test "$@" > "$log" 2>&1
+  fi
   status=$?
   cat "$log"
   if [ $status -eq 0 ]; then

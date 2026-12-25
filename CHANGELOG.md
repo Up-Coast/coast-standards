@@ -4,6 +4,18 @@ What changes for a project that upgrades, one section per version. Every merge t
 
 ## Unreleased
 
+## 4.10.1 — 2026-12-24
+
+Build a Swift package's tests before the finish-time limit starts.
+
+### Changed
+
+- **`own_checks.seconds` no longer counts compiling a Swift package's tests.** The finish-time check ran `swift test`, which compiled the test targets after the clock had started. It now runs `swift build --build-tests`, starts the clock, then runs `swift test --skip-build`. A test target that does not compile still fails the check. The push and the full run are unchanged.
+
+### Upgrading
+
+- Re-run `adopt.py <project>`. No other changes are needed.
+
 ## 4.10.0 — 2026-12-24
 
 Count only the tests against the finish-time limit, and stop recompiling an Xcode app's unchanged code.

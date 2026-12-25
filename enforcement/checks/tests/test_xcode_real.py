@@ -118,6 +118,15 @@ class RealXcodeTests(unittest.TestCase):
         status, out = self.run_tool("swift", "test", "--filter", "NoSuchTests")
         self.assertIn(xcode_graph.counted(out), (0, None), out[-4000:])
 
+    def test_a_real_package_built_with_its_tests_then_tested_without_building(self):
+        # Criterion: the finish-time check's two commands run the selected tests and compile nothing in the second.
+        status, out = self.run_tool("swift", "build", "--build-tests")
+        self.assertEqual(status, 0, out[-4000:])
+        status, out = self.run_tool("swift", "test", "--skip-build", "--filter", "ThrowawayTests.ThrowawayTests/testOne")
+        self.assertEqual(status, 0, out[-4000:])
+        self.assertEqual(xcode_graph.counted(out), 1, out[-4000:])
+        self.assertNotIn("Compiling", out)
+
     def test_the_real_simulator_list_is_read_and_no_simulator_is_touched(self):
         def simulators():
             status, out = self.run_tool("xcrun", "simctl", "list", "devices", "-j", cwd=self.root)

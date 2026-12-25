@@ -394,7 +394,7 @@ When the checks cannot tell which tests a change reaches, the tests piece runs t
 | Platform | Format | Lint | Types | Tests |
 |---|---|---|---|---|
 | Web, React Native | `prettier --check` on the files | `eslint --max-warnings 0` on the files | `tsc --noEmit --incremental` on the project, with its own build-info file | the test files the agent changed, and the test file named after each changed file |
-| Swift package | `swift-format lint` on the files | `swiftlint` on the files | `swift build` (incremental) | `swift test --filter` for the test targets that depend on the changed targets |
+| Swift package | `swift-format lint` on the files | `swiftlint` on the files | `swift build` (incremental) | `swift build --build-tests`, then `swift test --skip-build --filter` for the test targets that depend on the changed targets |
 | Xcode project | `swift-format lint` on the files | `swiftlint` on the files | `xcodebuild build` (incremental, for this Mac's processor only) | `xcodebuild build-for-testing`, then `xcodebuild test-without-building`, with `-only-testing:` for the test targets that depend on the changed targets ([Xcode projects](#xcode-projects)) |
 | Android | `ktlint` on the files | not run | not run (the test task compiles) | `gradlew :<module>:test` for the affected modules |
 | Python | `ruff format --check` on the files | `ruff check` on the files | `mypy` on the files | the test files whose imports reach the changed files |
@@ -402,7 +402,7 @@ When the checks cannot tell which tests a change reaches, the tests piece runs t
 - The check can reuse a pass for matching paths, contents and checkout inputs.
 - Checks from several sessions on one machine run one at a time.
 - Tests that have not finished after `own_checks.seconds` are stopped, and the check is reported as not judged. The turn ends, and a commit of those files is refused until they are judged.
-- The build is not counted against the limit. For an Xcode project the tests are built first and the clock starts when they run. For the other platforms it starts with the test command, which may compile first.
+- The build is not counted against the limit. For an Xcode project and a Swift package the tests are built first and the clock starts when they run. For the other platforms it starts with the test command, which may compile first.
 - At the end of a turn the whole check, its build included, is stopped after 14 minutes, because Claude Code stops a hook after 15. A commit has no such limit.
 - Switch off one piece with `own_checks.off`, or the whole check with `session_hooks.off`.
 

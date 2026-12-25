@@ -966,9 +966,35 @@ class AdoptTests(unittest.TestCase):
             self.assertRegex(out, rf"(?m)^gate-time {piece} \d+ ok$")
         calls = self._calls(record)
         self.assertIn("swift build", calls, "incremental, errors only")
-        self.assertIn("swift test --filter ^(AppTests)\\.", calls)
+        self.assertIn("swift test --skip-build --filter ^(AppTests)\\.", calls)
         self.assertFalse(any("-warnings-as-errors" in call for call in calls))
         self.assertIn("tests: 3 test(s) ran (swift test)", out)
+
+    def test_own_mode_builds_a_swift_package_and_its_tests_before_the_tests_start(self):
+        # Criterion: the time limit counts from gate-tests-start, so all compiling comes before that line.
+        overrides, record = self._stub_tools()
+        self.project.adopt()
+        self.project.commit("adopt")
+        code, out = self.project.hook("pre-push", "--own", self._listing("Sources/App/One.swift"),
+                                      env=clean_env(**overrides))
+        self.assertEqual(code, 0, out)
+        calls = [call for call in self._calls(record) if call.startswith(("swift build", "swift test"))]
+        self.assertEqual(calls, ["swift build", "swift build --build-tests", "swift test --skip-build --filter ^(AppTests)\\."])
+        self.assertEqual(out.count("gate-tests-start\n"), 1, out)
+        self.assertLess(out.index("gate-time types"), out.index("gate-tests-start"))
+
+    def test_own_mode_fails_a_swift_package_whose_tests_do_not_compile(self):
+        # Criterion: a test build that fails is a failed tests piece with its own error, and no test runs.
+        overrides, record = self._stub_tools()
+        self.project.adopt()
+        self.project.commit("adopt")
+        code, out = self.project.hook("pre-push", "--own", self._listing("Sources/App/One.swift"),
+                                      env=clean_env(STUB_TEST_BUILD_FAILS="1", **overrides))
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"(?m)^gate-time tests \d+ failed$")
+        self.assertIn("Tests/AppTests/OneTests.swift:1:1: error: stubbed test build error", out)
+        self.assertNotIn("gate-tests-start", out)
+        self.assertFalse(any(call.startswith("swift test") for call in self._calls(record)))
 
     def test_own_mode_does_not_pass_a_swift_test_filter_that_ran_nothing(self):
         # Criterion: verify the selected tests actually ran. A filter that matches no test exits 0.
@@ -992,7 +1018,7 @@ class AdoptTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("gate: tests — the whole suite: the package graph gave no test selection "
                       "(Loose/Stray.swift belongs to no target of the package, so everything runs)", out)
-        self.assertIn("swift test", self._calls(record))
+        self.assertIn("swift test --skip-build", self._calls(record))
         self.assertRegex(out, r"(?m)^gate-time tests \d+ ok$")
         self.assertNotIn("tests SKIPPED", out)
 
@@ -1188,6 +1214,8 @@ class AdoptTests(unittest.TestCase):
                              "if [ \"$1\" = package ]; then echo '" + json.dumps(STUB_GRAPH) + "'; exit 0; fi\n"
                              # As the real `swift test` ends: the count of tests that ran (STUB_RAN, empty for no count line).
                              "if [ \"$1\" = test ] && [ -n \"${STUB_RAN-3}\" ]; then echo \"Executed ${STUB_RAN-3} tests, with 0 failures\"; fi\n"
+                             "if [ \"$2\" = --build-tests ] && [ -n \"${STUB_TEST_BUILD_FAILS:-}\" ]; then\n"
+                             "  echo 'Tests/AppTests/OneTests.swift:1:1: error: stubbed test build error'; exit 1\nfi\n"
                              "i=0\nwhile [ $i -lt ${" + var + ":-0} ]; do\n"
                              "  echo \"Sources/App/One.swift:$((i+1)):5: " + kind + " $i\"\n  i=$((i+1))\ndone\nexit 0\n")
             os.chmod(os.path.join(stub_dir, name), 0o755)
