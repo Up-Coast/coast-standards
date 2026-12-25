@@ -11,10 +11,12 @@ import literals
 
 # A type's conformance is evidence of UI. An extension of a record named Row is not.
 SCREEN = re.compile(
-    r"\b(?:struct|extension|class|enum)\s+\w+(?:\s*<[^{};]*>)?\s*:[^{};]*"
+    r"\b(?:struct|extension|class|enum)\s+(?P<name>\w+)(?:\s*<[^{};]*>)?\s*:[^{};]*"
     r"\b(?:View|ViewModifier|UIViewRepresentable|NSViewRepresentable|UIViewControllerRepresentable|"
     r"NSViewControllerRepresentable|UIViewController|NSViewController|UIView|NSView)\b"
     r"|\b(?:some|any)\s+(?:SwiftUI\s*\.\s*)?View\b|@ViewBuilder\b")
+DECLARATION = re.compile(r"\b(?:struct|class|enum|actor|protocol)\s+(\w+)")
+EXTENSION = re.compile(r"\bextension\s+(?:(\w+)\s*\.\s*)?(\w*(?:View|Screen|Sheet|Panel|Card))\b")
 SWIFT_STORE = re.compile(
     r"@(?:(?:SwiftData|CoreData)\s*\.\s*)?(?:Query|FetchRequest|SectionedFetchRequest)\b"
     r"|@Environment\s*\(\s*\\\s*\.\s*(?:managedObjectContext|modelContext|dataContext)\b"
@@ -58,6 +60,37 @@ def snapshot_texts(paths, ref):
             offset += size + 1
 
 
+class SwiftTypes:
+    """Resolve extension names using declarations from the same source snapshot."""
+
+    def __init__(self):
+        self.declared = {}
+        self.views = {}
+
+    def index(self, owner, code):
+        """Record named types and UI conformances. Return whether this file contains UI."""
+        for name in DECLARATION.findall(code):
+            self.declared.setdefault(name, set()).add(owner)
+        screen = False
+        for match in SCREEN.finditer(code):
+            screen = True
+            if match["name"]:
+                self.views.setdefault(match["name"], set()).add(owner)
+        return screen
+
+    def is_ui(self, owner, qualifier, name, imported):
+        """Prefer a qualified, local or imported declaration over an unrelated namesake."""
+        targets = self.declared.get(name, set())
+        if qualifier:
+            targets = targets.intersection({qualifier})
+        elif owner in targets:
+            targets = {owner}
+        else:
+            targets = targets.intersection(imported) or targets
+        # Only an unresolved extension still needs the conservative suffix fallback.
+        return not targets or bool(targets.intersection(self.views.get(name, ())))
+
+
 def findings(signature, files, classes, snapshots, head):
     """Evaluate every relevant member in a changed target, even on a one-file commit."""
     import check_rules as rules
@@ -82,29 +115,32 @@ def findings(signature, files, classes, snapshots, head):
     kinds = import_matrix.read_kinds_file()
     storage = kinds.get("storage")
     modules = import_matrix.walk_swift(kinds, listing)
-    groups = []
+    groups, other_targets = [], []
     loose = requested.copy()
     for module in modules.values():
         if not requested.intersection(module.files):
+            other_targets.append(module)
             continue
         loose.difference_update(module.files)
         groups.append((module.name, [p for p in module.files if eligible(p)]))
     groups.extend((None, [path]) for path in sorted(loose))
 
     imports = re.compile(signature["pattern"], re.MULTILINE)
-    failures = []
+    types = SwiftTypes()
+    pending = []
+    unresolved = set()
     for owner, members in groups:
         screen = None
         accesses, leaks, network = set(), set(), set()
-        extensions, declarations = {}, set()
+        extensions = []
         for path, src in snapshot_texts(members, ref):
             code = literals.swift_code(src)
-            if SCREEN.search(code) or (owner is None and classes.classify(path) in ("ui", "ui_lib")):
+            if types.index(owner, code) or (owner is None and classes.classify(path) in ("ui", "ui_lib")):
                 screen = screen or path
-            # An isolated UI extension may belong to a type declared outside the project.
-            extensions.update((name, path) for name in re.findall(
-                r"\bextension\s+(\w*(?:View|Screen|Sheet|Panel|Card))\b", code))
-            declarations.update(re.findall(r"\b(?:struct|class|enum|actor|protocol)\s+(\w+)", code))
+            candidates = EXTENSION.findall(code)
+            if candidates:
+                imported = set(import_matrix.imports_in(code))
+                extensions.extend((path, qualifier, name, imported) for qualifier, name in candidates)
             for match in imports.finditer(code):
                 line = code.count("\n", 0, match.start()) + 1
                 if match.group(1) == "Alamofire":
@@ -118,7 +154,25 @@ def findings(signature, files, classes, snapshots, head):
             for pattern in (EXPOSED, ALIAS):
                 for match in pattern.finditer(code):
                     leaks.add((path, code.count("\n", 0, match.start()) + 1))
-        screen = screen or next((path for name, path in extensions.items() if name not in declarations), None)
+        if not (accesses or network or leaks):
+            continue
+        if not screen:
+            unresolved.update(name for _, qualifier, name, _ in extensions
+                              if qualifier or owner not in types.declared.get(name, ()))
+        pending.append((owner, screen, extensions, accesses, network, leaks))
+
+    # A diff can change only the conformance. Resolve names across unchanged targets
+    # without judging those targets or reading the entire project on ordinary edits.
+    if unresolved and other_targets:
+        owners = {p: module.name for module in other_targets for p in module.files if eligible(p)}
+        for path, src in snapshot_texts(sorted(owners), ref):
+            if any(name in src for name in unresolved):
+                types.index(owners[path], literals.swift_code(src))
+
+    failures = []
+    for owner, screen, extensions, accesses, network, leaks in pending:
+        screen = screen or next((path for path, qualifier, name, imported in extensions
+                                 if types.is_ui(owner, qualifier, name, imported)), None)
         if screen:
             message = (f"{owner} contains UI in {screen}. " if owner else "") + signature["words"]
             failures.extend((path, line, message) for path, line in sorted(accesses | network))
